@@ -1,11 +1,22 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import Transcript from '#lib/components/Transcript.svelte';
+	import { IDLE } from '#lib/conversation/recorder.ts';
 	import { live } from '#lib/state/live.svelte.ts';
+	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import type { PageProps } from './$types';
 
-	const snapshot = $derived(live.snapshot);
+	let { data }: PageProps = $props();
+
+	const project = $derived(projects.get(data.projectId));
+	/** The live (or last) conversation belongs to this project. */
+	const mine = $derived(live.projectId === data.projectId);
+	/** A session is running in another project. */
+	const busyElsewhere = $derived(live.active && !mine);
+	const snapshot = $derived(mine ? live.snapshot : IDLE);
 	const status = $derived(snapshot.status);
+	const otherProject = $derived(live.projectId ? projects.get(live.projectId) : undefined);
 
 	const statusText: Record<typeof status, string> = {
 		idle: 'Ready',
@@ -19,9 +30,10 @@
 	let starting = $state(false);
 
 	async function start() {
+		if (!project) return;
 		starting = true;
 		try {
-			await live.start($state.snapshot(settings.current));
+			await live.start($state.snapshot(settings.current), $state.snapshot(project));
 		} finally {
 			starting = false;
 		}
@@ -29,17 +41,34 @@
 </script>
 
 <svelte:head>
-	<title>New conversation · Planning colleague</title>
+	<title>{project?.name ?? 'Project'} · Planning colleague</title>
 </svelte:head>
 
 <section class="pane">
 	<header>
-		<h1>{status === 'idle' ? 'New conversation' : 'Conversation'}</h1>
+		<div>
+			<p class="project">
+				{project?.name}
+				<a href={resolve('/p/[projectId]/settings', { projectId: data.projectId })}>
+					Project settings
+				</a>
+			</p>
+			<h1>{status === 'idle' ? 'New conversation' : 'Conversation'}</h1>
+		</div>
 		<span class={['status', status]} role="status">{statusText[status]}</span>
 	</header>
 
 	{#if snapshot.error}
 		<p class="error" role="alert">{snapshot.error}</p>
+	{/if}
+
+	{#if busyElsewhere && live.projectId}
+		<p class="notice">
+			A conversation is running in
+			<a href={resolve('/p/[projectId]', { projectId: live.projectId })}>
+				{otherProject?.name ?? 'another project'}
+			</a>. Stop it before starting one here.
+		</p>
 	{/if}
 
 	{#if status === 'idle' && !settings.ready}
@@ -61,7 +90,7 @@
 	{/if}
 
 	<footer>
-		{#if live.active}
+		{#if live.active && mine}
 			<button
 				type="button"
 				class="primary stop"
@@ -80,7 +109,7 @@
 				type="button"
 				class="primary"
 				onclick={start}
-				disabled={!settings.ready || starting}
+				disabled={!settings.ready || starting || busyElsewhere || !project}
 				title={settings.ready ? undefined : 'Set your OpenAI API key in Settings first'}
 			>
 				Start
@@ -108,7 +137,14 @@
 	}
 	h1 {
 		font-size: 1.3rem;
-		margin: 0.5rem 0;
+		margin: 0 0 0.5rem;
+	}
+	.project {
+		margin: 0.5rem 0 0;
+		font-size: 0.85rem;
+		color: var(--fg-muted);
+		display: flex;
+		gap: 0.75rem;
 	}
 	.status {
 		font-size: 0.85rem;

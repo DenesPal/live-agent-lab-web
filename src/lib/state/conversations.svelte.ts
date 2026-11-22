@@ -1,6 +1,6 @@
 // The sidebar's conversation list.
 import { liveConversationIds } from '#lib/conversation/locks.ts';
-import { repairUnfinished } from '#lib/conversation/repair.ts';
+import { adoptOrphans, repairUnfinished } from '#lib/conversation/repair.ts';
 import { getStore, type Conversation } from '#lib/store/index.ts';
 
 class ConversationsState {
@@ -12,6 +12,7 @@ class ConversationsState {
 		try {
 			const live = await liveConversationIds();
 			await repairUnfinished(getStore(), Date.now(), (id) => live.has(id));
+			await adoptOrphans(getStore());
 		} catch {
 			// Storage problems are reported by the settings banner.
 		}

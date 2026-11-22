@@ -77,8 +77,8 @@ ChatGPT/Claude-like layout:
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
 
-Built in #8: routes `/` (new or live conversation), `/c/[id]` (read-only
-past conversation) and `/settings`. A live session survives navigating
+Built in #8: routes for the new or live conversation, `/c/[id]` (read-only
+past conversation) and `/settings` (project routes in §5). A live session survives navigating
 around the app (state lives in `src/lib/state/live.svelte.ts`, not in a
 page). `ConversationRecorder` (`src/lib/conversation`) is the UI-independent
 glue between the session module and the Store: it creates the conversation on
@@ -112,7 +112,20 @@ storage interface so Google Drive or a backend can replace it later.
 | `issueDraft` | id, conversationId, repo, title, body, status, githubNumber? |
 
 Project-level `reasoningModel` and `conversationLanguage` override the global
-defaults when set.
+defaults when set (`effectiveSettings()` in `src/lib/projects.ts`; blank means
+"use the global").
+
+Projects (#11): schema v2 adds `projects` and a `projectId` index on
+conversations. A default project, **General** (id `default`), is created on
+first run and receives the M1 conversations in the upgrade. `listProjects()`
+recreates it if every project was deleted, so there is always one. Deleting a
+project deletes its conversations. It is refused while one of them is live in any tab
+(checked through the conversation Web Locks), and so is Clear all data while a
+session runs. On startup, conversations whose project no longer exists move
+to the first project, so nothing becomes invisible. Routes: `/p/[projectId]` (new or live
+conversation), `/p/[projectId]/settings`; `/` redirects to the live
+conversation's project or the first project. Only one session runs at a time;
+other projects show a notice while it does.
 
 Implemented in `src/lib/store` (#5). Decisions made while building it:
 

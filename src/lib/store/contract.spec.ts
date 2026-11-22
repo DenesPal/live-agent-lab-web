@@ -2,7 +2,14 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { createIndexedDbStore } from './indexeddb';
 import { createMemoryStore } from './memory';
-import { DEFAULT_SETTINGS, type Conversation, type Store, type TranscriptFragment } from './types';
+import {
+	DEFAULT_PROJECT_ID,
+	DEFAULT_SETTINGS,
+	defaultProject,
+	type Conversation,
+	type Store,
+	type TranscriptFragment
+} from './types';
 
 let dbCounter = 0;
 const implementations: [string, () => Store][] = [
@@ -10,7 +17,11 @@ const implementations: [string, () => Store][] = [
 	['indexeddb', () => createIndexedDbStore(`contract-${++dbCounter}`)]
 ];
 
-const conversation = (id: string, startedAt: number): Conversation => ({ id, startedAt });
+const conversation = (id: string, startedAt: number, projectId = 'default'): Conversation => ({
+	id,
+	projectId,
+	startedAt
+});
 const fragment = (
 	conversationId: string,
 	seq: number,
@@ -68,7 +79,7 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		await store.saveConversation(conversation('a', 1));
 		await store.saveConversation({ ...conversation('a', 1), endedAt: 5, usage: { total: 3 } });
 		expect(await store.listConversations()).toEqual([
-			{ id: 'a', startedAt: 1, endedAt: 5, usage: { total: 3 } }
+			{ id: 'a', projectId: 'default', startedAt: 1, endedAt: 5, usage: { total: 3 } }
 		]);
 		expect(await store.getConversation('missing')).toBeUndefined();
 	});
@@ -106,6 +117,7 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(y?.summary).toBe('We planned.');
 		expect(await store.getConversation('a')).toEqual({
 			id: 'a',
+			projectId: 'default',
 			startedAt: 1,
 			endedAt: 9,
 			endReason: 'stopped',
@@ -125,6 +137,49 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect((await store.listConversations()).map((c) => c.id)).toEqual(['b']);
 		expect(await store.listFragments('a')).toEqual([]);
 		expect(await store.listFragments('b')).toHaveLength(1);
+	});
+
+	it('creates the default project when there is none', async () => {
+		const store = create();
+		const projects = await store.listProjects();
+		expect(projects.map((p) => p.id)).toEqual([DEFAULT_PROJECT_ID]);
+		expect(await store.listProjects()).toHaveLength(1);
+	});
+
+	it('saves projects, lists them oldest first and filters conversations', async () => {
+		const store = create();
+		await store.listProjects();
+		await store.saveProject({
+			...defaultProject(),
+			id: 'p2',
+			name: 'Two',
+			createdAt: Date.now() + 10
+		});
+		await store.saveProject({
+			...defaultProject(),
+			id: 'p1',
+			name: 'One',
+			createdAt: Date.now() + 5
+		});
+		expect((await store.listProjects()).map((p) => p.id)).toEqual([DEFAULT_PROJECT_ID, 'p1', 'p2']);
+		expect((await store.getProject('p1'))?.name).toBe('One');
+		await store.saveConversation(conversation('a', 1, 'p1'));
+		await store.saveConversation(conversation('b', 2, 'p2'));
+		await store.saveConversation(conversation('c', 3, 'p1'));
+		expect((await store.listConversations('p1')).map((c) => c.id)).toEqual(['c', 'a']);
+		expect((await store.listConversations()).map((c) => c.id)).toEqual(['c', 'b', 'a']);
+	});
+
+	it('deletes a project with its conversations', async () => {
+		const store = create();
+		await store.saveProject({ ...defaultProject(), id: 'p1', name: 'One', createdAt: 1 });
+		await store.saveConversation(conversation('a', 1, 'p1'));
+		await store.saveConversation(conversation('b', 2, 'default'));
+		await store.saveFragment(fragment('a', 0, 'x'));
+		await store.deleteProject('p1');
+		expect(await store.getProject('p1')).toBeUndefined();
+		expect((await store.listConversations()).map((c) => c.id)).toEqual(['b']);
+		expect(await store.listFragments('a')).toEqual([]);
 	});
 
 	it('clears all data', async () => {
@@ -157,5 +212,31 @@ describe('IndexedDB store persistence', () => {
 		await store.saveConversation(conversation('a', 1));
 		store.close();
 		expect(await store.getConversation('a')).toEqual(conversation('a', 1));
+	});
+});
+
+describe('IndexedDB schema upgrade v1 → v2', () => {
+	it('moves M1 conversations into the default project', async () => {
+		const { openDB } = await import('idb');
+		const name = 'upgrade-test';
+		// Schema v1 as shipped in #5.
+		const v1 = await openDB(name, 1, {
+			upgrade(db) {
+				db.createObjectStore('kv');
+				const c = db.createObjectStore('conversations', { keyPath: 'id' });
+				c.createIndex('startedAt', 'startedAt');
+				db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
+			}
+		});
+		await v1.put('conversations', { id: 'old', startedAt: 1 });
+		await v1.put('fragments', fragment('old', 0, 'kept'));
+		v1.close();
+
+		const store = createIndexedDbStore(name);
+		expect((await store.listProjects()).map((p) => p.id)).toEqual([DEFAULT_PROJECT_ID]);
+		expect(await store.listConversations(DEFAULT_PROJECT_ID)).toEqual([
+			{ id: 'old', startedAt: 1, projectId: DEFAULT_PROJECT_ID }
+		]);
+		expect((await store.listFragments('old'))[0].text).toBe('kept');
 	});
 });

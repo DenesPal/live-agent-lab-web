@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { apiBaseProblem, normalizeSettings } from '#lib/settings.ts';
+	import { conversations } from '#lib/state/conversations.svelte.ts';
+	import { live } from '#lib/state/live.svelte.ts';
+	import { projects } from '#lib/state/projects.svelte.ts';
 	import { errorText, settings } from '#lib/state/settings.svelte.ts';
 	import type { Settings } from '#lib/store/index.ts';
 
@@ -35,6 +38,10 @@
 	}
 
 	async function clearAll() {
+		if (live.active) {
+			status = { kind: 'error', text: 'Stop the running conversation first.' };
+			return;
+		}
 		if (
 			!confirm(
 				'Delete all settings, keys and conversations stored in this browser? This cannot be undone.'
@@ -44,6 +51,8 @@
 		}
 		try {
 			await settings.clearAll();
+			live.reset();
+			await Promise.all([projects.refresh(), conversations.refresh()]);
 			draft = snapshot();
 			status = { kind: 'info', text: 'All data cleared.' };
 		} catch (e) {

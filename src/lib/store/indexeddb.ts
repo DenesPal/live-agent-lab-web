@@ -1,28 +1,38 @@
 // IndexedDB Store, via `idb`. Versioned schema; add a case to `upgrade` for
 // every new version and never edit an old one.
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import {
+	openDB,
+	type DBSchema,
+	type IDBPDatabase,
+	type IDBPTransaction,
+	type StoreNames
+} from 'idb';
 import {
 	byNewest,
 	StoreError,
 	toPlain,
 	withDefaults,
+	DEFAULT_PROJECT_ID,
+	defaultProject,
 	type Conversation,
+	type Project,
 	type Settings,
 	type Store,
 	type TranscriptFragment
 } from './types';
 
 export const DB_NAME = 'svelte-gpt-live';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 const SETTINGS_KEY = 'settings';
 
 interface Schema extends DBSchema {
 	kv: { key: string; value: Partial<Settings> };
+	projects: { key: string; value: Project };
 	conversations: {
 		key: string;
 		value: Conversation;
-		indexes: { startedAt: number };
+		indexes: { startedAt: number; projectId: string };
 	};
 	fragments: {
 		key: [string, number];
@@ -42,13 +52,20 @@ export interface OpenHooks {
 export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> {
 	return new Promise<Db>((resolve, reject) => {
 		openDB<Schema>(name, DB_VERSION, {
-			upgrade(db, oldVersion) {
+			upgrade(db, oldVersion, _newVersion, tx) {
 				if (oldVersion < 1) {
 					db.createObjectStore('kv');
 					const conversations = db.createObjectStore('conversations', { keyPath: 'id' });
 					conversations.createIndex('startedAt', 'startedAt');
 					// Key [conversationId, seq]: a key range lists one conversation in seq order.
 					db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
+				}
+				if (oldVersion < 2) {
+					// Projects (#11). M1 conversations move into the default project.
+					db.createObjectStore('projects', { keyPath: 'id' });
+					tx.objectStore('conversations').createIndex('projectId', 'projectId');
+					// Request errors abort the upgrade anyway; this keeps them from being unhandled.
+					migrateToProjects(tx).catch(() => tx.abort());
 				}
 			},
 			blocked() {
@@ -67,6 +84,20 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 			}
 		}).then(resolve, reject);
 	});
+}
+
+/** v2: adds the default project and moves project-less (M1) conversations into it. */
+async function migrateToProjects(
+	tx: IDBPTransaction<Schema, ArrayLike<StoreNames<Schema>>, 'versionchange'>
+): Promise<void> {
+	await tx.objectStore('projects').put(defaultProject(Date.now()));
+	let cursor = await tx.objectStore('conversations').openCursor();
+	while (cursor) {
+		if (!cursor.value.projectId) {
+			await cursor.update({ ...cursor.value, projectId: DEFAULT_PROJECT_ID });
+		}
+		cursor = await cursor.continue();
+	}
 }
 
 /** All fragments of one conversation, in seq order. */
@@ -110,8 +141,41 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		async saveSettings(s) {
 			await (await db()).put('kv', toPlain(s), SETTINGS_KEY);
 		},
-		async listConversations() {
-			return (await (await db()).getAll('conversations')).sort(byNewest);
+		async listProjects() {
+			const d = await db();
+			const all = await d.getAll('projects');
+			if (all.length === 0) {
+				const p = defaultProject(Date.now());
+				await d.put('projects', p);
+				return [p];
+			}
+			return all.sort((a, b) => a.createdAt - b.createdAt);
+		},
+		async getProject(id) {
+			return (await db()).get('projects', id);
+		},
+		async saveProject(p) {
+			await (await db()).put('projects', toPlain(p));
+		},
+		async deleteProject(id) {
+			const tx = (await db()).transaction(['projects', 'conversations', 'fragments'], 'readwrite');
+			const ids = await tx.objectStore('conversations').index('projectId').getAllKeys(id);
+			await Promise.all([
+				tx.objectStore('projects').delete(id),
+				...ids.flatMap((cid) => [
+					tx.objectStore('conversations').delete(cid),
+					tx.objectStore('fragments').delete(fragmentRange(cid))
+				]),
+				tx.done
+			]);
+		},
+		async listConversations(projectId) {
+			const d = await db();
+			const all =
+				projectId === undefined
+					? await d.getAll('conversations')
+					: await d.getAllFromIndex('conversations', 'projectId', projectId);
+			return all.sort(byNewest);
 		},
 		async getConversation(id) {
 			return (await db()).get('conversations', id);
