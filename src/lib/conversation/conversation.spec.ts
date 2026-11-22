@@ -12,6 +12,9 @@ import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from '
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
 import { adoptOrphans, repairUnfinished } from './repair';
+import { appendNote } from '#lib/memory.ts';
+import { createRegistry } from '#lib/tools/registry.ts';
+import { saveMemoryTool } from '#lib/tools/save-memory.ts';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
 const project = {
@@ -153,6 +156,66 @@ async function live() {
 }
 
 describe('ConversationRecorder', () => {
+	it('runs save_memory from a backend call and stores the activity', async () => {
+		const t = setup();
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				tools: (p) =>
+					createRegistry([
+						saveMemoryTool({
+							projectId: p.id,
+							append: (scope, text) =>
+								t.store.updateMemory(scope, (body) => appendNote(body, text), 1)
+						})
+					])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: { instructions: string; delegation: { responses: { tools: { name: string }[] } } };
+		};
+		expect(body.session.delegation.responses.tools.map((x) => x.name)).toEqual(['save_memory']);
+		expect(body.session.instructions).toContain('save_memory');
+
+		t.dc().receive({
+			type: 'session.input_transcript.delta',
+			delta: 'Remember that we use SvelteKit'
+		});
+		const item = {
+			type: 'function_call',
+			call_id: 'call_1',
+			name: 'save_memory',
+			arguments: JSON.stringify({ scope: 'project', text: 'We use SvelteKit' })
+		};
+		t.dc().receive({
+			type: 'response.event',
+			delegation_id: 'item_1',
+			event: { type: 'response.output_item.done', item }
+		});
+		// Let the tool finish before Stop (a result sent after close is dropped).
+		await new Promise((r) => setTimeout(r, 0));
+		const stopping = recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+
+		expect((await t.store.getMemory(project.id)).body).toBe('- We use SvelteKit\n');
+		const sent = t.dc().sent.map((e) => e.type);
+		expect(sent).toEqual(['response.item.create', 'response.create', 'session.close']);
+		expect(t.dc().sent[0]).toMatchObject({
+			item: { type: 'function_call_output', call_id: 'call_1' }
+		});
+		expect(t.last().toolCalls).toMatchObject([
+			{ status: 'done', label: 'Saved to project memory: We use SvelteKit' }
+		]);
+		expect(await t.store.listToolCalls('conv_1')).toMatchObject([
+			{ name: 'save_memory', status: 'done', args: { scope: 'project' } }
+		]);
+	});
+
 	it('starts without memory when it cannot be read', async () => {
 		const t = setup();
 		const warnings: string[] = [];

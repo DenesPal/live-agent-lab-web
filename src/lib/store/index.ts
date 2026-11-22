@@ -17,6 +17,8 @@ export {
 	type Project,
 	type Settings,
 	type Speaker,
+	type ToolCall,
+	type ToolCallStatus,
 	type Store,
 	type TranscriptFragment
 } from './types';

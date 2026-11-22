@@ -83,6 +83,28 @@ export function defaultProject(createdAt = 0): Project {
 	};
 }
 
+export type ToolCallStatus = 'running' | 'done' | 'error';
+
+/** One tool call during a conversation: a function tool run by the page, or a hosted MCP call. */
+export interface ToolCall {
+	conversationId: string;
+	/** The API's `call_id` (function tools) or item id (MCP calls). */
+	callId: string;
+	/** `save_memory`, or `github.<tool>` for MCP calls. */
+	name: string;
+	kind: 'function' | 'mcp';
+	/** Arguments as sent by the model (parsed when they were JSON). */
+	args: JsonValue;
+	status: ToolCallStatus;
+	/** The activity line shown while it runs, e.g. "Saving to project memory…". */
+	label: string;
+	result?: JsonValue;
+	error?: string;
+	/** Milliseconds since the conversation started. */
+	startMs: number;
+	endMs?: number;
+}
+
 export interface Conversation {
 	id: string;
 	/** Owning project. M1 conversations were migrated to DEFAULT_PROJECT_ID. */
@@ -160,7 +182,11 @@ export interface Store {
 	 */
 	updateMemory(scope: MemoryScope, update: (body: string) => string, now: number): Promise<Memory>;
 
-	// TODO(M2 #14): tool calls stored with the conversation.
+	/** Insert or replace by (conversationId, callId). */
+	saveToolCall(call: ToolCall): Promise<void>;
+	/** In start order. */
+	listToolCalls(conversationId: string): Promise<ToolCall[]>;
+
 	// TODO(M3 #17): issue drafts.
 }
 
@@ -175,6 +201,11 @@ export function toPlain<T>(value: T): T {
 /** Newest first; ties broken by id so every Store orders the same way. */
 export function byNewest(a: Conversation, b: Conversation): number {
 	return b.startedAt - a.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/** Tool calls in start order (ties by id). */
+export function byStart(a: ToolCall, b: ToolCall): number {
+	return a.startMs - b.startMs || (a.callId < b.callId ? -1 : a.callId > b.callId ? 1 : 0);
 }
 
 export class StoreError extends Error {
