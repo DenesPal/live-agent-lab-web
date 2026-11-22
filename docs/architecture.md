@@ -58,6 +58,10 @@ Everything depends on these. See [browser-spike.md](browser-spike.md).
 
 If 1 fails → add the minimal SvelteKit session endpoint (option A shape).
 
+✅ **Result 2026-11-21: all checks passed in direct mode.** Details and
+follow-ups in [browser-spike.md](browser-spike.md#results--run-of-2026-11-21).
+No session endpoint needed for the PoC.
+
 ## 4. UI
 
 ChatGPT/Claude-like layout:
@@ -120,7 +124,7 @@ Two levels: **global** and **project**. Each is one markdown document.
 
 | Prompt | Contents |
 |---|---|
-| **Voice prompt** (short) | persona, conversation style (backchannel, interruptions, when to delegate), project name, brief recap |
+| **Voice prompt** (short) | persona, conversation style (backchannel, interruptions, when to delegate), **the available tools and the phrases that should trigger them**, project name, brief recap |
 | **Backend prompt** | global instructions, project instructions, full global + project memory, repo list, how to use `save_memory` and GitHub tools |
 
 ## 8. Tools
@@ -131,9 +135,28 @@ Two levels: **global** and **project**. Each is one markdown document.
 | `draft_issues` | browser (function tool) | shows draft cards |
 | GitHub MCP | OpenAI (hosted MCP) | read issues/milestones; writes gated |
 
-❗ Write gate for GitHub creation is still open (see §10): with hosted MCP the
-browser doesn't execute the write, so confirmation must come from MCP
-approval settings or by routing writes through a browser function tool.
+**No write gate in the PoC.** The model writes to GitHub directly via hosted
+MCP. Safety comes from scoping, three layers:
+
+1. **Token (hard limit):** fine-grained PAT, only a throwaway test repo;
+   Issues read/write, Contents read-only, Metadata read-only (automatic);
+   everything else none. Project boards are out of reach (personal-account
+   boards need a classic token).
+2. **MCP server:** `https://api.githubcopilot.com/mcp/` (all toolsets, so file
+   reading is available); `…/mcp/x/<toolset>` narrows it.
+3. **OpenAI MCP tool config:** `allowed_tools` lists only the GitHub tools
+   used, so the model sees nothing else.
+
+Layers 2 and 3 narrow what the model sees; only layer 1 is enforced.
+Later: confirmation via MCP approval mode, or browser-side create tool after
+a click on the draft card.
+
+### Tool-call UI and errors
+
+- Each tool call shows an **activity line** in the transcript
+  ("Listing issues…") that turns into the result or an error.
+- On **connection drop**: end the session cleanly, save the transcript so
+  far, run the Stop hook. No automatic reconnect.
 
 ## 9. Stack
 
@@ -146,18 +169,24 @@ approval settings or by routing writes through a browser function tool.
 
 ## 10. Open questions
 
-- ❓ Spike results (§3).
-- ❓ GitHub write confirmation with hosted MCP (approval mode vs. browser-side
-  create tool).
-- ❓ GitHub's MCP server auth from OpenAI's side with a fine-grained PAT.
-- ❓ UI during tool calls; error handling and reconnects.
-- ❓ Hungarian with English technical terms (test at spike).
+- ❓ GitHub issue creation via MCP not yet tried; minimal `allowed_tools`
+  list still to be recorded.
+- ❓ Echo on laptop speakers not tested explicitly.
+
+Resolved 2026-11-21: no write gate (§8); token scoping (§8); tool-call UI and
+error handling (§8); spike checks 0–8 passed in direct mode, including
+fine-grained PAT auth for GitHub MCP and Hungarian with English terms (§3).
+
+Learned from the spike: the voice model only delegates reliably when the voice
+prompt names the tools (§7).
 
 ## 11. Risks
 
 - ❗ API key in IndexedDB: anyone with the browser profile or an XSS gets it.
   Use a **separate OpenAI project with a spend cap**; never share your key.
-- ❗ GitHub token in the browser and in session config: scope it to test repos.
+- ❗ GitHub token in the browser and in session config, and no write gate: a
+  misheard request can create or edit issues. Scope the token to a throwaway
+  test repo (§8).
 - ❗ Memory is per device until a sync backend exists.
 
 ## 12. Later
