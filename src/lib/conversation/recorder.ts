@@ -100,27 +100,30 @@ export class ConversationRecorder {
 			this.changed();
 			return;
 		}
-		const context = await loadPromptContext(
-			this.deps.store,
-			settings,
-			project,
-			this.deps.tools?.(project, settings) ?? [],
-			(m) => this.deps.warn?.(m)
-		);
-		if (this.stopRequested) {
-			// Stopped before connecting: nothing was said, so nothing is kept.
-			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
-			this.unlock();
-			this.conversation = undefined;
-			this.status = 'ended';
-			this.changed();
+		let session: LiveSession;
+		try {
+			const context = await loadPromptContext(
+				this.deps.store,
+				settings,
+				project,
+				this.deps.tools?.(project, settings) ?? [],
+				(m) => this.deps.warn?.(m)
+			);
+			if (this.stopRequested) {
+				// Stopped before connecting: nothing was said, so nothing is kept.
+				await this.discard(conversation.id, 'ended');
+				return;
+			}
+			session = this.deps.createSession({
+				apiBase: settings.apiBase,
+				apiKey: settings.openaiKey,
+				session: assembleSessionConfig(context)
+			});
+		} catch (e) {
+			this.error = `Could not prepare the conversation: ${e instanceof Error ? e.message : String(e)}`;
+			await this.discard(conversation.id, 'error');
 			return;
 		}
-		const session = this.deps.createSession({
-			apiBase: settings.apiBase,
-			apiKey: settings.openaiKey,
-			session: assembleSessionConfig(context)
-		});
 		this.session = session;
 		session.on((event) => this.onEvent(event));
 		try {
@@ -189,6 +192,15 @@ export class ConversationRecorder {
 		} finally {
 			this.unlock();
 		}
+	}
+
+	/** Before any session existed: drop the empty record and end. */
+	private async discard(id: string, status: 'ended' | 'error') {
+		await this.safely(() => this.deps.store.deleteConversation(id));
+		this.unlock();
+		this.conversation = undefined;
+		this.status = status;
+		this.changed();
 	}
 
 	private unlock() {

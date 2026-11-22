@@ -8,7 +8,7 @@ import {
 	type Store,
 	type TranscriptFragment
 } from '#lib/store/index.ts';
-import { ConversationRecorder, type RecorderSnapshot } from './recorder';
+import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
 import { adoptOrphans, repairUnfinished } from './repair';
@@ -120,22 +120,21 @@ function setup(env: FakeEnv = fakeEnv()) {
 	let ids = 0;
 	const snapshots: RecorderSnapshot[] = [];
 	const held = new Set<string>();
-	const recorder = new ConversationRecorder(
-		{
-			store,
-			createSession: (options) => createSession(options, env.deps),
-			now: () => clock,
-			newId: () => `conv_${++ids}`,
-			lock: (id) => {
-				held.add(id);
-				return Promise.resolve(() => held.delete(id));
-			}
-		},
-		(s) => snapshots.push(s)
-	);
+	const deps: RecorderDeps = {
+		store,
+		createSession: (options) => createSession(options, env.deps),
+		now: () => clock,
+		newId: () => `conv_${++ids}`,
+		lock: (id) => {
+			held.add(id);
+			return Promise.resolve(() => held.delete(id));
+		}
+	};
+	const recorder = new ConversationRecorder(deps, (s) => snapshots.push(s));
 	return {
 		env,
 		store,
+		deps,
 		recorder,
 		snapshots,
 		held,
@@ -154,6 +153,56 @@ async function live() {
 }
 
 describe('ConversationRecorder', () => {
+	it('starts without memory when it cannot be read', async () => {
+		const t = setup();
+		const warnings: string[] = [];
+		t.store.getMemory = () => Promise.reject(new Error('disk on fire'));
+		const recorder = new ConversationRecorder({ ...t.deps, warn: (m) => warnings.push(m) }, (s) =>
+			t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		expect(t.env.requests).toHaveLength(1);
+		expect(warnings.join('\n')).toContain('disk on fire');
+	});
+
+	it('creates no session when Stop lands while memory loads', async () => {
+		const t = setup();
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const getMemory = t.store.getMemory.bind(t.store);
+		t.store.getMemory = async (scope) => {
+			await gate;
+			return getMemory(scope);
+		};
+		const starting = t.recorder.start(settings, project);
+		await Promise.resolve();
+		await t.recorder.stop();
+		release();
+		await starting;
+		expect(t.env.requests).toHaveLength(0);
+		expect(t.last().status).toBe('ended');
+		expect(await t.store.listConversations()).toEqual([]);
+		expect(t.held.size).toBe(0);
+	});
+
+	it('fails cleanly when the tools cannot be prepared', async () => {
+		const t = setup();
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				tools: () => {
+					throw new Error('no token');
+				}
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		expect(t.last()).toMatchObject({ status: 'error' });
+		expect(t.last().error).toContain('no token');
+		expect(await t.store.listConversations()).toEqual([]);
+		expect(t.held.size).toBe(0);
+	});
+
 	it('starts the session with global and project memory and the last summary', async () => {
 		const t = setup();
 		await t.store.saveMemory({ scope: 'global', body: '- Prefers short answers', updatedAt: 1 });

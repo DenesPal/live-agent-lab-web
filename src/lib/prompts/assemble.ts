@@ -3,7 +3,7 @@
 // (docs/architecture.md §7, docs/gpt-live-protocol.md §2). Pure.
 import type { JsonObject, LiveSessionConfig } from '#lib/live/index.ts';
 import type { Project, Settings } from '#lib/store/index.ts';
-import { BACKEND_INTRO, reposBody, section, toolsBody } from './backend';
+import { BACKEND_INTRO, oneLine, reposBody, section, toolsBody, userText } from './backend';
 import {
 	DEFAULT_VOICE_PROMPT,
 	VOICE_STYLE,
@@ -46,45 +46,50 @@ const join = (parts: (string | false | undefined)[]) =>
 
 export function voicePrompt(ctx: PromptContext): string {
 	const recap = ctx.recap?.trim();
+	const instructions = ctx.settings.globalInstructions.trim();
 	return join([
 		DEFAULT_VOICE_PROMPT,
 		languageLine(ctx.settings.conversationLanguage),
 		VOICE_STYLE,
 		voiceToolsSection(ctx.tools.map((t) => t.voiceHint)),
-		projectLine(ctx.project.name),
+		projectLine(oneLine(ctx.project.name)),
 		// Kept in the voice prompt too: they often shape how to speak ("be brief").
-		ctx.settings.globalInstructions.trim() &&
-			standingInstructions(ctx.settings.globalInstructions.trim()),
-		recap && recapSection(clip(recap, RECAP_LIMIT))
+		instructions && standingInstructions(userText('standing_instructions', instructions)),
+		recap && recapSection(userText('recap', clip(recap, RECAP_LIMIT)))
 	]);
 }
 
 export function backendPrompt(ctx: PromptContext): string {
+	const name = oneLine(ctx.project.name);
 	return join([
 		BACKEND_INTRO,
-		section("User's standing instructions", ctx.settings.globalInstructions),
-		section(`Project: ${ctx.project.name}`, ctx.project.instructions),
+		section(
+			"User's standing instructions",
+			userText('standing_instructions', ctx.settings.globalInstructions)
+		),
+		section(`Project: ${name}`, userText('project_instructions', ctx.project.instructions)),
 		section('Repositories', reposBody(ctx.project.repos)),
-		section('Memory (global)', ctx.globalMemory),
-		section(`Memory (project ${ctx.project.name})`, ctx.projectMemory),
+		section('Memory (global)', userText('global_memory', ctx.globalMemory)),
+		section(`Memory (project ${name})`, userText('project_memory', ctx.projectMemory)),
 		section('Tools', toolsBody(ctx.tools.map((t) => t.backendHint)))
 	]);
 }
 
 export function assembleSessionConfig(ctx: PromptContext): LiveSessionConfig {
+	const responses: JsonObject = {
+		model: ctx.settings.reasoningModel,
+		instructions: backendPrompt(ctx)
+	};
+	// The spike always sent tools; with none, leave the tool fields out rather than send `[]`.
+	if (ctx.tools.length > 0) {
+		responses.tools = ctx.tools.map((t) => t.definition);
+		responses.tool_choice = 'auto';
+		responses.parallel_tool_calls = false;
+	}
 	const config: LiveSessionConfig = {
 		model: ctx.settings.voiceModel,
 		instructions: voicePrompt(ctx),
-		delegation: {
-			type: 'responses',
-			responses: {
-				model: ctx.settings.reasoningModel,
-				instructions: backendPrompt(ctx),
-				tools: ctx.tools.map((t) => t.definition),
-				tool_choice: 'auto',
-				parallel_tool_calls: false
-			}
-		}
+		delegation: { type: 'responses', responses }
 	};
 	// ❓ The voice field's name and place aren't confirmed for GPT-Live; only sent when set.
 	const voice = ctx.settings.voice.trim();
