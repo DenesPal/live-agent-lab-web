@@ -183,6 +183,21 @@ Layers 2 and 3 narrow what the model sees; only layer 1 is enforced.
 Later: confirmation via MCP approval mode, or browser-side create tool after
 a click on the draft card.
 
+### Session module (`src/lib/live`, #7)
+
+- `createSession(options, deps)` returns a controller; listeners subscribe
+  with `on()` before `start()`, so no early event is missed. All browser APIs
+  (mic, `RTCPeerConnection`, `fetch`, audio playback, timers) come in through
+  `deps`, so the module is unit-tested with fakes.
+- State: `idle → connecting → live` (on `session.started`) `→ closing → ended`.
+  Every path ends with exactly one `ended { reason: stopped | dropped | error }`.
+- Connection drop: `failed`/`closed` end at once; `disconnected` gets a 3 s
+  grace period (it often recovers by itself), then ends. A closed data channel
+  also ends the session. No reconnect.
+- Tolerant dispatcher: transcript text is read from `delta ?? text ??
+  content`; any `session.usage*` event counts as usage; the first event of
+  every type is logged (redacted) in dev so the ❓ names can be pinned.
+
 ### Tool-call UI and errors
 
 - Each tool call shows an **activity line** in the transcript
