@@ -211,13 +211,21 @@ describe('MCP tool lists', () => {
 			})
 		);
 		t.tracker.handle(done({ type: 'mcp_list_tools', id: 'l2', server_label: 'github', tools: [] }));
+		t.tracker.handle(done({ type: 'mcp_list_tools', id: 'l3', server_label: 'other', tools: [] }));
+		// Once per server, however often the tools are listed.
 		expect(t.tracker.list().map((c) => [c.name, c.status, c.error])).toEqual([
 			['github.list_tools', 'error', 'Bad credentials'],
 			[
-				'github.list_tools',
+				'other.list_tools',
 				'error',
-				"No github tools available (the allowed tool names may not match the server's)."
+				"No other tools available (the allowed tool names may not match the server's)."
 			]
 		]);
+		expect(ToolCallTracker.startsCall(done({ type: 'mcp_list_tools', id: 'x', tools: [] }))).toBe(
+			true
+		);
+		expect(
+			ToolCallTracker.startsCall(done({ type: 'mcp_list_tools', id: 'x', tools: [{ name: 'a' }] }))
+		).toBe(false);
 	});
 });

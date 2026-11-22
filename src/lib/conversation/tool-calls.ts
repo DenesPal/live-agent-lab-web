@@ -80,7 +80,13 @@ export class ToolCallTracker {
 	/** Whether this item starts an activity line (the transcript closes open utterances first). */
 	static startsCall(envelope: BackendEnvelope): boolean {
 		const type = envelope.item?.type;
+		const item = envelope.item;
+		const failedList =
+			type === 'mcp_list_tools' &&
+			envelope.eventType === 'response.output_item.done' &&
+			((item?.error ?? null) !== null || !Array.isArray(item?.tools) || item.tools.length === 0);
 		return (
+			failedList ||
 			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
 			(type === 'mcp_call' && envelope.eventType === 'response.output_item.added')
 		);
@@ -151,7 +157,8 @@ export class ToolCallTracker {
 		this.deps.debug?.(`MCP tools offered by ${server}: ${names.join(', ') || '(none)'}`);
 		const error = errorOf(item.error);
 		if (!error && names.length > 0) return;
-		const callId = str(item.id) ?? `${server}.list_tools`;
+		// Once per server: every delegated turn may list the tools again.
+		const callId = `${server}.list_tools`;
 		if (this.calls.has(callId)) return;
 		this.add({
 			callId,

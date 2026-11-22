@@ -321,8 +321,10 @@ Built in #16 (`src/lib/tools/github.ts`):
   because the build sandbox can't reach OpenAI or api.githubcopilot.com. The
   names offered are logged in dev (`mcp_list_tools`), and a failed or empty
   list shows as an error line in the transcript, so a mismatch is visible.
-- The repos are named in both prompts (voice: one line; backend: the list
-  with "use these names exactly").
+- The repos are named in both prompts (backend: the list with "use these
+  names exactly", default to the first; voice: one line, only when a tool can
+  reach them, so the voice never promises GitHub access it doesn't have).
+- A failed or empty `mcp_list_tools` shows once per server per conversation.
 - Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They

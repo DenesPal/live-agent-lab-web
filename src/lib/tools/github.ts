@@ -36,6 +36,7 @@ export function githubTool(token: string, repos: readonly string[]): ToolSpec | 
 			allowed_tools: [...GITHUB_ALLOWED_TOOLS]
 		},
 		voiceHint: GITHUB.voiceHint,
-		backendHint: GITHUB.backendHint
+		backendHint: GITHUB.backendHint,
+		usesRepos: true
 	};
 }
