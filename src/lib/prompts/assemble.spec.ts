@@ -92,10 +92,10 @@ describe('voicePrompt', () => {
 		expect(text).toContain(saveMemory.voiceHint);
 	});
 
-	it('stays short: no memory or repos', () => {
+	it('stays short: no memory, but the repo names (so the model never guesses)', () => {
 		const text = voicePrompt(full);
 		expect(text).not.toContain('Launch date');
-		expect(text).not.toContain('acme/beta');
+		expect(text).toContain('Its GitHub repositories: acme/beta, acme/docs.');
 		expect(text).toContain('the project: Beta launch.');
 		expect(text).toContain('Speak Hungarian');
 	});

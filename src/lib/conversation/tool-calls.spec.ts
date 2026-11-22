@@ -185,3 +185,39 @@ describe('ToolCallTracker answers', () => {
 		expect(ToolCallTracker.startsCall(done(mcp))).toBe(false);
 	});
 });
+
+describe('MCP tool lists', () => {
+	it('logs the offered names and stays quiet when there are some', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'mcp_list_tools',
+				id: 'l1',
+				server_label: 'github',
+				tools: [{ name: 'list_issues' }]
+			})
+		);
+		expect(t.tracker.list()).toEqual([]);
+	});
+
+	it('shows an error line for a failed or empty list', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'mcp_list_tools',
+				id: 'l1',
+				server_label: 'github',
+				error: { message: 'Bad credentials' }
+			})
+		);
+		t.tracker.handle(done({ type: 'mcp_list_tools', id: 'l2', server_label: 'github', tools: [] }));
+		expect(t.tracker.list().map((c) => [c.name, c.status, c.error])).toEqual([
+			['github.list_tools', 'error', 'Bad credentials'],
+			[
+				'github.list_tools',
+				'error',
+				"No github tools available (the allowed tool names may not match the server's)."
+			]
+		]);
+	});
+});

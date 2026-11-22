@@ -10,6 +10,7 @@ import {
 	languageLine,
 	projectLine,
 	recapSection,
+	reposLine,
 	standingInstructions,
 	voiceToolsSection
 } from './voice';
@@ -53,6 +54,7 @@ export function voicePrompt(ctx: PromptContext): string {
 		VOICE_STYLE,
 		voiceToolsSection(ctx.tools.map((t) => t.voiceHint)),
 		projectLine(oneLine(ctx.project.name)),
+		reposLine(ctx.project.repos.map(oneLine)),
 		// Kept in the voice prompt too: they often shape how to speak ("be brief").
 		instructions && standingInstructions(userText('standing_instructions', instructions)),
 		recap && recapSection(userText('recap', clip(recap, RECAP_LIMIT)))

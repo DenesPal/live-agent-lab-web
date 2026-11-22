@@ -308,6 +308,22 @@ Built in #14:
   does the same for calls left running by a reload.
 - An activity line closes the open utterances, so words after a tool call
   start a new utterance and the line sits between them.
+
+Built in #16 (`src/lib/tools/github.ts`):
+
+- The hosted MCP tool is added only when the GitHub token is set **and** the
+  project lists repos; the token goes in `headers.Authorization`.
+- `allowed_tools` is one constant, `GITHUB_ALLOWED_TOOLS`: `list_issues`,
+  `search_issues`, `issue_read`, `issue_write`, `add_issue_comment`,
+  `get_file_contents`, `search_code`. ❓ These are the current
+  github-mcp-server names (issue_read / issue_write replaced get_issue /
+  create_issue / update_issue); they could not be read from a session log
+  because the build sandbox can't reach OpenAI or api.githubcopilot.com. The
+  names offered are logged in dev (`mcp_list_tools`), and a failed or empty
+  list shows as an error line in the transcript, so a mismatch is visible.
+- The repos are named in both prompts (voice: one line; backend: the list
+  with "use these names exactly").
+- Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
   are deleted with their conversation or project. The transcript shows them
