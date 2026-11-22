@@ -64,16 +64,28 @@ export class ToolCallTracker {
 		}
 	}
 
-	/** Waits for running function tools (used before the final save). */
-	async settled(): Promise<void> {
-		while (this.pending.size > 0) await Promise.all([...this.pending]);
+	/** Waits for running function tools (used before the final save), at most `timeout`. */
+	async settled(timeout?: Promise<void>): Promise<void> {
+		const all = (async () => {
+			while (this.pending.size > 0) await Promise.all([...this.pending]);
+		})();
+		await (timeout ? Promise.race([all, timeout]) : all);
 		await this.saving;
 	}
 
-	/** At session end: hosted calls still running will never report back. */
-	endRunning(reason: string): void {
+	/** Whether this item starts an activity line (the transcript closes open utterances first). */
+	static startsCall(envelope: BackendEnvelope): boolean {
+		const type = envelope.item?.type;
+		return (
+			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
+			(type === 'mcp_call' && envelope.eventType === 'response.output_item.added')
+		);
+	}
+
+	/** At session end: calls still running will never report back (or are given up on). */
+	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp']): void {
 		for (const call of this.calls.values()) {
-			if (call.status === 'running' && call.kind === 'mcp') {
+			if (call.status === 'running' && kinds.includes(call.kind)) {
 				this.update(call.callId, { status: 'error', error: reason, endMs: this.deps.sinceStart() });
 			}
 		}
@@ -99,18 +111,27 @@ export class ToolCallTracker {
 		if (!ok) return fail('The arguments were not valid JSON.');
 
 		const run = (async () => {
+			let result: JsonValue;
 			try {
-				const result = await tool.run(args);
-				this.update(callId, {
-					status: 'done',
-					result,
-					label: tool.doneLabel?.(args, result) ?? label.replace(/…$/, ''),
-					endMs: this.deps.sinceStart()
-				});
-				this.send(callId, result);
+				result = await tool.run(args);
 			} catch (e) {
 				fail(errorText(e));
+				return;
 			}
+			let doneLabel = label.replace(/…$/, '');
+			try {
+				doneLabel = tool.doneLabel?.(args, result) ?? doneLabel;
+			} catch {
+				// keep the default
+			}
+			this.update(callId, {
+				status: 'done',
+				result,
+				label: doneLabel,
+				endMs: this.deps.sinceStart()
+			});
+			// Exactly one answer per call_id: nothing after run() can send a second one.
+			this.send(callId, result);
 		})();
 		this.pending.add(run);
 		void run.finally(() => this.pending.delete(run));

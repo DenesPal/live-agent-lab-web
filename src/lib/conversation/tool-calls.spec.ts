@@ -159,3 +159,29 @@ describe('ToolCallTracker', () => {
 		expect(before.status).toBe('running');
 	});
 });
+
+describe('ToolCallTracker answers', () => {
+	it('sends exactly one answer even if the done label throws', async () => {
+		const t = setup([
+			{
+				...echo(() => Promise.resolve('ok')),
+				doneLabel: () => {
+					throw new Error('label bug');
+				}
+			}
+		]);
+		t.tracker.handle(done(fnCall('a', 'echo', '{}')));
+		await t.tracker.settled();
+		expect(t.sent).toEqual([['a', 'ok']]);
+		expect(t.tracker.list()[0]).toMatchObject({ status: 'done', label: 'Echoing' });
+	});
+
+	it('starts an activity line only for added MCP calls and done function calls', () => {
+		const fn = fnCall('a', 'echo', '{}');
+		const mcp = { type: 'mcp_call', id: 'm' };
+		expect(ToolCallTracker.startsCall(done(fn))).toBe(true);
+		expect(ToolCallTracker.startsCall(added(fn))).toBe(false);
+		expect(ToolCallTracker.startsCall(added(mcp))).toBe(true);
+		expect(ToolCallTracker.startsCall(done(mcp))).toBe(false);
+	});
+});

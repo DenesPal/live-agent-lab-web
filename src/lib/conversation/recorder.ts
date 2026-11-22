@@ -45,7 +45,12 @@ export interface RecorderDeps {
 	/** Tools for this conversation (none by default). */
 	tools?(project: Project, settings: Settings): ToolRegistry;
 	debug?(message: string): void;
+	/** Resolves after `ms` (default: setTimeout); bounds waiting for tools at the end. */
+	sleep?(ms: number): Promise<void>;
 }
+
+/** How long the end of a conversation waits for local tools still running. */
+export const TOOL_SETTLE_MS = 5000;
 
 export const IDLE: RecorderSnapshot = Object.freeze({
 	status: 'idle',
@@ -119,7 +124,9 @@ export class ConversationRecorder {
 				conversationId: conversation.id,
 				registry,
 				sinceStart: () => this.deps.now() - startedAt,
-				sendResult: (callId, output) => this.session?.sendFunctionResult(callId, output) ?? false,
+				// Only while live: after session.close a result could start a new response.
+				sendResult: (callId, output) =>
+					this.session?.state === 'live' && this.session.sendFunctionResult(callId, output),
 				save: (call) => this.deps.store.saveToolCall(call),
 				onChange: () => this.changed(),
 				debug: (m) => this.deps.debug?.(m),
@@ -204,6 +211,8 @@ export class ConversationRecorder {
 				this.finished = this.onEnded(event.reason, event.detail);
 				break;
 			case 'backendEvent':
+				// Words after the activity line start a new utterance, so the line sits between them.
+				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
 				this.toolCalls?.handle(event.envelope);
 				break;
 		}
@@ -236,7 +245,10 @@ export class ConversationRecorder {
 		if (!conversation) return;
 		// Hosted calls can't report back any more; local tools finish (they're quick and local).
 		this.toolCalls?.endRunning('The session ended before the call finished.');
-		await this.toolCalls?.settled();
+		const sleep = (ms: number) =>
+			this.deps.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms));
+		await this.toolCalls?.settled(sleep(TOOL_SETTLE_MS));
+		this.toolCalls?.endRunning('The call did not finish before the session ended.', ['function']);
 		await this.writer.flush();
 		const fragments = this.transcript?.fragments ?? [];
 

@@ -17,6 +17,16 @@ export async function repairUnfinished(
 			await store.deleteConversation(c.id);
 		} else {
 			const last = fragments.reduce((m, f) => Math.max(m, f.endMs), 0);
+			// Calls in flight at the reload will never report back.
+			for (const call of await store.listToolCalls(c.id)) {
+				if (call.status !== 'running') continue;
+				await store.saveToolCall({
+					...call,
+					status: 'error',
+					error: 'The page was closed before the call finished.',
+					endMs: Math.max(call.startMs, last)
+				});
+			}
 			await store.updateConversation(c.id, {
 				endedAt: Math.min(now, c.startedAt + last),
 				endReason: 'dropped',

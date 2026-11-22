@@ -117,12 +117,12 @@ async function migrateToProjects(
 	}
 }
 
-/** All fragments of one conversation, in seq order. */
 /** All tool calls of one conversation: string ids sort before any array key. */
 function callRange(conversationId: string): IDBKeyRange {
 	return IDBKeyRange.bound([conversationId, ''], [conversationId, []]);
 }
 
+/** All fragments of one conversation, in seq order. */
 function fragmentRange(conversationId: string): IDBKeyRange {
 	return IDBKeyRange.bound([conversationId, -Infinity], [conversationId, Infinity]);
 }

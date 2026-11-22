@@ -271,7 +271,12 @@ Built in #14:
   names are logged in dev.
 - **save_memory** appends one bullet through the shared memory state and
   `Store.updateMemory`; scope is `project` unless the model passes `global`.
-  A result that finishes after Stop is still saved, just not sent.
+  A result that finishes after Stop is still saved, just not sent (results
+  are sent only while the session is live). At the end the recorder waits up
+  to 5 s for local tools, then marks what's left as failed; startup repair
+  does the same for calls left running by a reload.
+- An activity line closes the open utterances, so words after a tool call
+  start a new utterance and the line sits between them.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
   are deleted with their conversation or project. The transcript shows them
