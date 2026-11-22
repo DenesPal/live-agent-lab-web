@@ -21,16 +21,20 @@ WORKDIR /app
 RUN mkdir -p node_modules && chown -R node:node /app
 
 COPY --chmod=755 docker/dev-entrypoint.sh /usr/local/bin/dev-entrypoint.sh
+# Strip CRLF in case a Windows checkout converted the line endings.
+RUN sed -i 's/\r$//' /usr/local/bin/dev-entrypoint.sh
 
 USER node
 
 COPY --chown=node:node package.json package-lock.json .npmrc ./
 # `prepare` runs `svelte-kit sync`, which needs the source; it tolerates the
 # failure here and the dev server runs the sync on start.
+# The stamp matches what dev-entrypoint.sh computes, so the first start skips
+# a second install.
 RUN npm ci --no-audit --no-fund \
-	&& sha256sum package-lock.json | cut -d' ' -f1 > node_modules/.package-lock.sha256
+	&& echo "$(sha256sum package-lock.json | cut -d' ' -f1) $(node -v) $(uname -m)" \
+		> node_modules/.install-stamp
 
-ENV NODE_ENV=development
 EXPOSE 5173
 
 ENTRYPOINT ["dev-entrypoint.sh"]

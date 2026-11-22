@@ -2,8 +2,6 @@
 # reload. Usage: `docker compose up`, then open http://localhost:5173.
 # See README, "Develop in Docker". Do not add API keys or tokens here: the app
 # takes them in the browser and stores them there.
-name: svelte-gpt-live
-
 services:
   dev:
     build:
@@ -14,7 +12,6 @@ services:
         # Linux; set DEV_UID=$(id -u) DEV_GID=$(id -g) if yours isn't 1000.
         UID: ${DEV_UID:-1000}
         GID: ${DEV_GID:-1000}
-    image: svelte-gpt-live-dev
     ports:
       # Loopback only. The microphone needs a secure context, and plain
       # http://localhost is one; a LAN address over http is not.
@@ -28,7 +25,7 @@ services:
     environment:
       # File change events may not cross the bind mount (Docker Desktop on
       # Windows/WSL with the code on the Windows side, some network drives).
-      # If edits don't reload, run with CHOKIDAR_USEPOLLING=true.
+      # If edits don't reload, set CHOKIDAR_USEPOLLING=true (shell or .env).
       CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
     init: true
 

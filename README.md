@@ -41,15 +41,24 @@ docker compose up    # http://localhost:5173, Ctrl+C to stop
   `package-lock.json` changes, the container runs `npm ci` on its next start.
 - Linux: the container user is UID/GID 1000. If yours differ (`id -u`), run
   `DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose up --build`, so the
-  `.svelte-kit/` folder the dev server writes into the checkout is yours.
-  Docker also creates an empty, root-owned `node_modules/` here as a mount
-  point; `rmdir node_modules` if you later want to run npm on the host.
+  `.svelte-kit/` folder the dev server writes into the checkout is yours. If
+  you change the UID after a run, reset first:
+  `docker compose down -v && sudo rm -rf .svelte-kit` (the container says so when
+  it detects this). Docker also creates an empty, root-owned `node_modules/`
+  here as a mount point; `rmdir node_modules` if you later want to run npm on
+  the host. Rootless Docker and Podman remap user IDs, so writes into the
+  checkout may fail there (Podman: add `userns_mode: keep-id`).
 - If edits don't reload (Docker Desktop with the code on a Windows drive,
   network shares), use polling: `CHOKIDAR_USEPOLLING=true docker compose up`.
+- The `VAR=value docker compose up` form is for POSIX shells. In PowerShell
+  use `$env:CHOKIDAR_USEPOLLING='true'`, or put the settings (`DEV_PORT`,
+  `DEV_UID`, `DEV_GID`, `CHOKIDAR_USEPOLLING`) in a `.env` file next to
+  `compose.yaml`; it is git-ignored. Never put API keys there.
 - Run the checks in the container the same way, for example
   `docker compose run --rm dev npm test`.
 - `docker compose down -v` removes the container and the `node_modules`
-  volume.
+  volume. The Compose project is named after the folder, so separate
+  checkouts (or worktrees) get separate containers and volumes.
 
 No API keys go into the image or the Compose file: the app asks for your key
 in Settings and keeps it in the browser.
