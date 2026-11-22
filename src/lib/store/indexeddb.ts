@@ -228,6 +228,14 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		async saveMemory(m) {
 			await (await db()).put('memory', toPlain(m));
 		},
+		async updateMemory(scope, update, now) {
+			const tx = (await db()).transaction('memory', 'readwrite');
+			const current = (await tx.store.get(scope)) ?? emptyMemory(scope);
+			const next: Memory = { scope, body: update(current.body), updatedAt: now };
+			await tx.store.put(toPlain(next));
+			await tx.done;
+			return next;
+		},
 		async clearAll() {
 			const d = await db();
 			const names = [...d.objectStoreNames];

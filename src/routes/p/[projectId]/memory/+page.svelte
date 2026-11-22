@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import MemoryEditor from '#lib/components/MemoryEditor.svelte';
-	import { estimateTokens, MEMORY_TOKEN_BUDGET } from '#lib/memory.ts';
+	import { MEMORY_TOKEN_BUDGET } from '#lib/memory.ts';
 	import { memory } from '#lib/state/memory.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { GLOBAL_MEMORY } from '#lib/store/index.ts';
@@ -12,7 +12,10 @@
 	const project = $derived(projects.get(data.projectId));
 	const globalDoc = $derived(memory.get(GLOBAL_MEMORY));
 	const projectDoc = $derived(memory.get(data.projectId));
-	const total = $derived(estimateTokens(globalDoc.body) + estimateTokens(projectDoc.body));
+	// From the drafts, so the warning follows unsaved edits.
+	let projectTokens = $state(0);
+	let globalTokens = $state(0);
+	const total = $derived(projectTokens + globalTokens);
 
 	$effect(() => {
 		void memory.load(GLOBAL_MEMORY);
@@ -47,6 +50,8 @@
 			title="Project memory: {project?.name ?? ''}"
 			hint="Facts, decisions and notes for this project only."
 			doc={projectDoc}
+			ready={memory.isLoaded(data.projectId)}
+			bind:tokens={projectTokens}
 			onsave={async (body: string) => {
 				await memory.save(data.projectId, body);
 			}}
@@ -56,6 +61,8 @@
 		title="Global memory"
 		hint="About you and how you work, shared by every project. Changed only when you ask."
 		doc={globalDoc}
+		ready={memory.isLoaded(GLOBAL_MEMORY)}
+		bind:tokens={globalTokens}
 		onsave={async (body: string) => {
 			await memory.save(GLOBAL_MEMORY, body);
 		}}

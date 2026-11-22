@@ -194,6 +194,18 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect((await store.getMemory('global')).body).toBe('- likes short answers');
 	});
 
+	it('appends to memory atomically, even when calls overlap', async () => {
+		const store = create();
+		const add = (note: string) => (body: string) => `${body}${note}\n`;
+		await Promise.all([
+			store.updateMemory('p1', add('- a'), 1),
+			store.updateMemory('p1', add('- b'), 2),
+			store.updateMemory('p1', add('- c'), 3)
+		]);
+		const { body } = await store.getMemory('p1');
+		expect(body.split('\n').filter(Boolean).sort()).toEqual(['- a', '- b', '- c']);
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
@@ -252,5 +264,33 @@ describe('IndexedDB schema upgrade v1 → v2', () => {
 			{ id: 'old', startedAt: 1, projectId: DEFAULT_PROJECT_ID }
 		]);
 		expect((await store.listFragments('old'))[0].text).toBe('kept');
+	});
+});
+
+describe('IndexedDB schema upgrade v2 → v3', () => {
+	it('adds memory and keeps projects and conversations', async () => {
+		const { openDB } = await import('idb');
+		const name = 'upgrade-test-v2';
+		// Schema v2 as shipped in #11.
+		const v2 = await openDB(name, 2, {
+			upgrade(db) {
+				db.createObjectStore('kv');
+				const c = db.createObjectStore('conversations', { keyPath: 'id' });
+				c.createIndex('startedAt', 'startedAt');
+				c.createIndex('projectId', 'projectId');
+				db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
+				db.createObjectStore('projects', { keyPath: 'id' });
+			}
+		});
+		await v2.put('projects', { ...defaultProject(), id: 'p1', name: 'Beta' });
+		await v2.put('conversations', { id: 'c', projectId: 'p1', startedAt: 1 });
+		v2.close();
+
+		const store = createIndexedDbStore(name);
+		expect((await store.listProjects()).map((p) => p.name)).toEqual(['Beta']);
+		expect((await store.listConversations('p1')).map((c) => c.id)).toEqual(['c']);
+		expect((await store.getMemory('p1')).body).toBe('');
+		await store.saveMemory({ scope: 'p1', body: '- kept', updatedAt: 1 });
+		expect((await store.getMemory('p1')).body).toBe('- kept');
 	});
 });

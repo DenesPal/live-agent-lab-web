@@ -153,6 +153,12 @@ export interface Store {
 	/** The memory document for `'global'` or a project id; empty when never saved. */
 	getMemory(scope: MemoryScope): Promise<Memory>;
 	saveMemory(memory: Memory): Promise<void>;
+	/**
+	 * Read-modify-write of one memory document in a single transaction, so
+	 * concurrent writers (save_memory, the stop hook, another tab) can't drop
+	 * each other's notes. `update` must be synchronous.
+	 */
+	updateMemory(scope: MemoryScope, update: (body: string) => string, now: number): Promise<Memory>;
 
 	// TODO(M2 #14): tool calls stored with the conversation.
 	// TODO(M3 #17): issue drafts.

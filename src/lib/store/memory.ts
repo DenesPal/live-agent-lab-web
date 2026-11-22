@@ -94,6 +94,15 @@ export function createMemoryStore(): Store {
 		async saveMemory(m) {
 			memories.set(m.scope, toPlain(m));
 		},
+		async updateMemory(scope, update, now) {
+			const next: Memory = {
+				scope,
+				body: update(memories.get(scope)?.body ?? ''),
+				updatedAt: now
+			};
+			memories.set(scope, toPlain(next));
+			return toPlain(next);
+		},
 		async clearAll() {
 			settings = undefined;
 			for (const c of collections) c.clear();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { beforeNavigate } from '$app/navigation';
 	import { estimateTokens } from '#lib/memory.ts';
 	import type { Memory } from '#lib/store/index.ts';
 
@@ -6,12 +7,18 @@
 		title,
 		hint,
 		doc,
-		onsave
+		ready,
+		onsave,
+		tokens = $bindable(0)
 	}: {
 		title: string;
 		hint: string;
 		doc: Memory;
+		/** False until the stored document has been read: typing before that would look like a conflict. */
+		ready: boolean;
 		onsave: (body: string) => Promise<void>;
+		/** Token estimate of the draft, for the page's budget warning. */
+		tokens?: number;
 	} = $props();
 
 	const initial = () => doc.body;
@@ -23,7 +30,17 @@
 	const dirty = $derived(draft !== base);
 	/** Someone else (a tool, the stop hook) changed the document while editing. */
 	const changedElsewhere = $derived(doc.body !== base && dirty);
-	const tokens = $derived(estimateTokens(draft));
+	$effect(() => {
+		tokens = estimateTokens(draft);
+	});
+
+	beforeNavigate((nav) => {
+		if (!dirty) return;
+		// On reload or tab close, cancel() shows the browser's own prompt.
+		if (nav.type === 'leave' || !confirm(`Discard unsaved changes to ${title.toLowerCase()}?`)) {
+			nav.cancel();
+		}
+	});
 
 	// Follow outside changes while there are no local edits.
 	$effect.pre(() => {
@@ -35,11 +52,19 @@
 	});
 
 	async function save() {
+		if (
+			changedElsewhere &&
+			!confirm('This memory changed while you were editing. Replace it with your version?')
+		) {
+			return;
+		}
+		// What was sent: text typed while saving stays a local edit.
+		const body = draft;
 		saving = true;
 		error = '';
 		try {
-			await onsave(draft);
-			base = draft;
+			await onsave(body);
+			base = body;
 		} catch (e) {
 			error = `Could not save: ${e instanceof Error ? e.message : String(e)}`;
 		} finally {
@@ -59,8 +84,12 @@
 		<span class="tokens">≈ {tokens.toLocaleString()} tokens</span>
 	</header>
 	<p class="hint">{hint}</p>
-	<textarea bind:value={draft} rows="12" spellcheck="true" placeholder="Nothing remembered yet."
-	></textarea>
+	<textarea
+		bind:value={draft}
+		rows="12"
+		spellcheck="true"
+		disabled={!ready}
+		placeholder={ready ? 'Nothing remembered yet.' : 'Loading…'}></textarea>
 	{#if changedElsewhere}
 		<p class="warn">
 			This memory was updated while you were editing.
@@ -69,7 +98,9 @@
 	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<div class="actions">
-		<button type="button" class="primary" onclick={save} disabled={!dirty || saving}>Save</button>
+		<button type="button" class="primary" onclick={save} disabled={!dirty || saving}>
+			{changedElsewhere ? 'Overwrite' : 'Save'}
+		</button>
 		{#if dirty}<button type="button" onclick={discard}>Discard changes</button>{/if}
 		{#if doc.updatedAt}
 			<span class="updated">Updated {new Date(doc.updatedAt).toLocaleString()}</span>

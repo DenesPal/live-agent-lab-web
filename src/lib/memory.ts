@@ -9,6 +9,7 @@ export function estimateTokens(text: string): number {
 	return text.trim() ? Math.ceil(text.length / 4) : 0;
 }
 
+/** Whether these documents together pass the startup budget. */
 export function overBudget(...bodies: string[]): boolean {
 	return bodies.reduce((n, b) => n + estimateTokens(b), 0) > MEMORY_TOKEN_BUDGET;
 }
