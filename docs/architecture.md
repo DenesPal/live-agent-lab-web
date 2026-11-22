@@ -86,23 +86,52 @@ storage interface so Google Drive or a backend can replace it later.
 | `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage |
-| `transcriptFragment` | conversationId, speaker, startMs, endMs, text |
+| `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
 | `issueDraft` | id, conversationId, repo, title, body, status, githubNumber? |
 
 Project-level `reasoningModel` and `conversationLanguage` override the global
 defaults when set.
 
+Implemented in `src/lib/store` (#5). Decisions made while building it:
+
+- A **transcript fragment is one utterance** of one speaker, keyed by
+  `(conversationId, seq)`. It is saved again (upsert) each time it grows, so a
+  dropped connection keeps everything said so far without one record per
+  delta. Hence `saveFragment` (upsert) instead of `appendFragment`.
+- IndexedDB schema v1 has `kv` (settings), `conversations` (index
+  `startedAt`) and `fragments` (key `[conversationId, seq]`). Every later
+  entity is added by a new schema version in `upgrade`; old cases are never
+  edited.
+- Stores deep-copy plain data on write (`toPlain`), which also strips Svelte
+  `$state` proxies that IndexedDB can't clone.
+- `getSettings()` merges stored values over `DEFAULT_SETTINGS`, so new
+  settings fields get defaults without a migration.
+- `getStore()` returns the IndexedDB store, or the in-memory one where
+  IndexedDB doesn't exist (tests).
+- `updateConversation(id, patch)` merges fields in one transaction, so the
+  session end (`endedAt`, usage) and the stop hook (`summary`) can't overwrite
+  each other.
+- Schema upgrades across tabs: an open older tab closes its connection when a
+  newer version needs it (`blocking`); if it can't, the new tab shows "close
+  the other tabs". A failed or terminated connection is reopened on the next
+  call. `clearAll` clears every object store, including ones added later.
+
 ```ts
 interface Store {
   getSettings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<void>;
-  listProjects(): Promise<Project[]>;
-  saveProject(p: Project): Promise<void>;
-  getMemory(scope: 'global' | string): Promise<Memory>;
-  saveMemory(m: Memory): Promise<void>;
-  listConversations(projectId: string): Promise<Conversation[]>;
+  listProjects(): Promise<Project[]>;               // M2
+  saveProject(p: Project): Promise<void>;           // M2
+  getMemory(scope: 'global' | string): Promise<Memory>;  // M2
+  saveMemory(m: Memory): Promise<void>;             // M2
+  listConversations(): Promise<Conversation[]>;     // newest first
+  getConversation(id: string): Promise<Conversation | undefined>;
   saveConversation(c: Conversation): Promise<void>;
-  appendFragment(f: TranscriptFragment): Promise<void>;
+  updateConversation(id: string, patch: Partial<Conversation>): Promise<Conversation | undefined>;
+  deleteConversation(id: string): Promise<void>;   // with its fragments
+  saveFragment(f: TranscriptFragment): Promise<void>;   // upsert by (conversationId, seq)
+  listFragments(conversationId: string): Promise<TranscriptFragment[]>;
+  clearAll(): Promise<void>;
   // drafts…
 }
 ```
