@@ -4,6 +4,7 @@ import type { ToolSpec } from '#lib/prompts/assemble.ts';
 import { GITHUB } from '#lib/prompts/tools.ts';
 
 export const GITHUB_MCP_URL = 'https://api.githubcopilot.com/mcp/';
+export const GITHUB_SERVER_LABEL = 'github';
 
 /**
  * The only GitHub tools the model sees: issues and reading files.
@@ -28,7 +29,7 @@ export function githubTool(token: string, repos: readonly string[]): ToolSpec | 
 	return {
 		definition: {
 			type: 'mcp',
-			server_label: 'github',
+			server_label: GITHUB_SERVER_LABEL,
 			server_url: GITHUB_MCP_URL,
 			headers: { Authorization: `Bearer ${t}` },
 			// No write gate in the PoC: the token's scope is the safety limit.

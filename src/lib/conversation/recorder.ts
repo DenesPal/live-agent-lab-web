@@ -9,6 +9,7 @@ import type {
 	Project,
 	Settings,
 	Store,
+	IssueDraft,
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
@@ -16,6 +17,7 @@ import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
 import { loadPromptContext } from './context';
+import { DraftBook } from './drafts';
 import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter, type FragmentWriter } from './writer';
@@ -31,6 +33,13 @@ export interface RecorderSnapshot {
 	fragments: readonly TranscriptFragment[];
 	/** Activity lines, in start order. */
 	toolCalls: readonly ToolCall[];
+	/** Issue draft cards, in the order drafted. */
+	drafts: readonly IssueDraft[];
+}
+
+/** What a tool factory gets about the conversation it serves. */
+export interface ToolContext {
+	drafts: DraftBook;
 }
 
 export interface RecorderDeps {
@@ -43,7 +52,7 @@ export interface RecorderDeps {
 	/** Marks the conversation live (for other tabs' startup repair) until the release is called. */
 	lock?(conversationId: string): Promise<() => void>;
 	/** Tools for this conversation (none by default). */
-	tools?(project: Project, settings: Settings): ToolRegistry;
+	tools?(project: Project, settings: Settings, context: ToolContext): ToolRegistry;
 	debug?(message: string): void;
 	/** Resolves after `ms` (default: setTimeout); bounds waiting for tools at the end. */
 	sleep?(ms: number): Promise<void>;
@@ -55,7 +64,8 @@ export const TOOL_SETTLE_MS = 5000;
 export const IDLE: RecorderSnapshot = Object.freeze({
 	status: 'idle',
 	fragments: [],
-	toolCalls: []
+	toolCalls: [],
+	drafts: []
 });
 
 export class ConversationRecorder {
@@ -71,6 +81,7 @@ export class ConversationRecorder {
 	private stopRequested = false;
 	private releaseLock: (() => void) | undefined;
 	private toolCalls: ToolCallTracker | undefined;
+	private drafts: DraftBook | undefined;
 
 	constructor(
 		private readonly deps: RecorderDeps,
@@ -87,7 +98,8 @@ export class ConversationRecorder {
 			error: this.error,
 			conversation: this.conversation && { ...this.conversation },
 			fragments: [...(this.transcript?.fragments ?? [])],
-			toolCalls: this.toolCalls?.list() ?? []
+			toolCalls: this.toolCalls?.list() ?? [],
+			drafts: this.drafts?.list() ?? []
 		};
 	}
 
@@ -119,7 +131,15 @@ export class ConversationRecorder {
 		}
 		let session: LiveSession;
 		try {
-			const registry = this.deps.tools?.(project, settings) ?? EMPTY_REGISTRY;
+			const drafts = new DraftBook({
+				conversationId: conversation.id,
+				sinceStart: () => this.deps.now() - startedAt,
+				save: (d) => this.deps.store.saveDraft(d),
+				onChange: () => this.changed(),
+				warn: (m) => this.deps.warn?.(m)
+			});
+			this.drafts = drafts;
+			const registry = this.deps.tools?.(project, settings, { drafts }) ?? EMPTY_REGISTRY;
 			this.toolCalls = new ToolCallTracker({
 				conversationId: conversation.id,
 				registry,
@@ -214,6 +234,8 @@ export class ConversationRecorder {
 				// Words after the activity line start a new utterance, so the line sits between them.
 				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
 				this.toolCalls?.handle(event.envelope);
+				// An issue created through GitHub turns its draft card into a link.
+				this.drafts?.observe(event.envelope);
 				break;
 		}
 	}
@@ -250,6 +272,7 @@ export class ConversationRecorder {
 		await this.toolCalls?.settled(sleep(TOOL_SETTLE_MS));
 		this.toolCalls?.endRunning('The call did not finish before the session ended.', ['function']);
 		await this.writer.flush();
+		await this.drafts?.flush();
 		const fragments = this.transcript?.fragments ?? [];
 
 		if (fragments.length === 0) {

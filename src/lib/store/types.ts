@@ -105,6 +105,25 @@ export interface ToolCall {
 	endMs?: number;
 }
 
+/** An issue drafted in a conversation (`draft_issues`), shown as a card until it's created. */
+export interface IssueDraft {
+	conversationId: string;
+	/** Short id the model can refer to, e.g. "D1". */
+	id: string;
+	/** `owner/name`. */
+	repo: string;
+	title: string;
+	/** Markdown. */
+	body: string;
+	labels: string[];
+	status: 'draft' | 'created';
+	/** Set once the model created it through GitHub. */
+	number?: number;
+	url?: string;
+	/** Milliseconds since the conversation started. */
+	atMs: number;
+}
+
 export interface Conversation {
 	id: string;
 	/** Owning project. M1 conversations were migrated to DEFAULT_PROJECT_ID. */
@@ -187,7 +206,10 @@ export interface Store {
 	/** In start order. */
 	listToolCalls(conversationId: string): Promise<ToolCall[]>;
 
-	// TODO(M3 #17): issue drafts.
+	/** Insert or replace by (conversationId, id). */
+	saveDraft(draft: IssueDraft): Promise<void>;
+	/** In the order they were drafted. */
+	listDrafts(conversationId: string): Promise<IssueDraft[]>;
 }
 
 /**
@@ -201,6 +223,11 @@ export function toPlain<T>(value: T): T {
 /** Newest first; ties broken by id so every Store orders the same way. */
 export function byNewest(a: Conversation, b: Conversation): number {
 	return b.startedAt - a.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/** Drafts in the order they were made (ties by id, numerically: D2 before D10). */
+export function byDrafted(a: IssueDraft, b: IssueDraft): number {
+	return a.atMs - b.atMs || a.id.localeCompare(b.id, undefined, { numeric: true });
 }
 
 /** Tool calls in start order (ties by id). */

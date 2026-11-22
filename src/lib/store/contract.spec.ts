@@ -7,6 +7,7 @@ import {
 	DEFAULT_SETTINGS,
 	defaultProject,
 	type Conversation,
+	type IssueDraft,
 	type Store,
 	type ToolCall,
 	type TranscriptFragment
@@ -234,6 +235,32 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(await store.listToolCalls('b')).toEqual([]);
 		await store.deleteProject('p1');
 		expect(await store.listToolCalls('a')).toEqual([]);
+	});
+
+	it('saves issue drafts per conversation and deletes them with it', async () => {
+		const store = create();
+		await store.saveConversation(conversation('a', 1));
+		const draft = (id: string, atMs: number): IssueDraft => ({
+			conversationId: 'a',
+			id,
+			repo: 'o/r',
+			title: `Issue ${id}`,
+			body: '',
+			labels: [],
+			status: 'draft',
+			atMs
+		});
+		await store.saveDraft(draft('D10', 5));
+		await store.saveDraft(draft('D2', 5));
+		await store.saveDraft(draft('D1', 1));
+		await store.saveDraft({ ...draft('D1', 1), status: 'created', number: 7 });
+		expect((await store.listDrafts('a')).map((d) => [d.id, d.status])).toEqual([
+			['D1', 'created'],
+			['D2', 'draft'],
+			['D10', 'draft']
+		]);
+		await store.deleteConversation('a');
+		expect(await store.listDrafts('a')).toEqual([]);
 	});
 
 	it('clears all data', async () => {

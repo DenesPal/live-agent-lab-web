@@ -1,19 +1,25 @@
 <script lang="ts">
-	import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+	import type { IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+	import DraftCard from './DraftCard.svelte';
 
 	let {
 		fragments,
 		toolCalls = [],
+		drafts = [],
 		live = false
 	}: {
 		fragments: readonly TranscriptFragment[];
 		toolCalls?: readonly ToolCall[];
+		drafts?: readonly IssueDraft[];
 		live?: boolean;
 	} = $props();
 
 	type Entry =
 		| { kind: 'utterance'; key: string; at: number; fragment: TranscriptFragment }
-		| { kind: 'tool'; key: string; at: number; call: ToolCall };
+		| { kind: 'tool'; key: string; at: number; call: ToolCall }
+		| { kind: 'draft'; key: string; at: number; draft: IssueDraft };
+
+	const order: Record<Entry['kind'], number> = { utterance: 0, tool: 1, draft: 2 };
 
 	// Utterances and activity lines in time order (a tool call sits after the words that triggered it).
 	const entries = $derived(
@@ -29,8 +35,9 @@
 				key: `t${c.callId}`,
 				at: c.startMs,
 				call: c
-			}))
-		].sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === 'utterance' ? -1 : 1))
+			})),
+			...drafts.map((d): Entry => ({ kind: 'draft', key: `d${d.id}`, at: d.atMs, draft: d }))
+		].sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind])
 	);
 
 	let container: HTMLElement | undefined = $state();
@@ -41,6 +48,7 @@
 		// Any growth, including an earlier utterance still streaming or a call finishing.
 		void fragments.reduce((n, f) => n + f.text.length, 0);
 		void toolCalls.map((c) => c.status).join();
+		void drafts.map((d) => d.status).join();
 		container.scrollTop = container.scrollHeight;
 	});
 
@@ -56,6 +64,8 @@
 				<span class="speaker">{label(entry.fragment.speaker)}</span>
 				<span class="text">{entry.fragment.text}</span>
 			</p>
+		{:else if entry.kind === 'draft'}
+			<DraftCard draft={entry.draft} />
 		{:else}
 			<p class="activity {entry.call.status}" title={entry.call.name}>
 				<span aria-hidden="true">{icon[entry.call.status]}</span>

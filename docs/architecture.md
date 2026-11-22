@@ -325,6 +325,28 @@ Built in #16 (`src/lib/tools/github.ts`):
   names exactly", default to the first; voice: one line, only when a tool can
   reach them, so the voice never promises GitHub access it doesn't have).
 - A failed or empty `mcp_list_tools` shows once per server per conversation.
+
+Built in #17 (issue draft cards):
+
+- `draft_issues` (function tool, offered when the project lists repos, with
+  or without a token): `{ repo, issues: [{ title, body, labels }] }`, strict
+  schema. The repo must be one of the project's. Drafts get short ids (D1,
+  D2…), are stored per conversation (schema v5 `drafts`, key
+  `[conversationId, id]`) and show as cards in the transcript. Without a
+  GitHub token the prompts and the tool result say the cards are to copy and
+  never offer to create them.
+- **Matching by title** (the simpler option): when an `mcp_call` to
+  `issue_write` (method `create`) or `create_issue` finishes without error,
+  a draft with the same repo and title (case and spacing ignored) becomes
+  "Created #N" with a link. If the model drafted a revised list, the newest
+  list's draft wins. Only calls from the `github` server count. Number and
+  link are read from the call's output (JSON `number` and the `html_url`/`url`
+  fields, or an issue URL in plain text); the link is always rebuilt as
+  `https://github.com/owner/name/issues/N`, so the output never lands in an
+  href as is.
+- The convention (draft first, read the titles back, create after a yes) is
+  in the prompts and in the tool's result text; it is not enforced.
+- Bodies are shown as written (pre-wrapped text), not rendered as HTML.
 - Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
