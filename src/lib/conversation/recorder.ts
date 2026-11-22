@@ -45,6 +45,8 @@ export class ConversationRecorder {
 	private session: LiveSession | undefined;
 	private usage: JsonValue | undefined;
 	private finished: Promise<void> | undefined;
+	/** Stop pressed before the session object existed (during the first save). */
+	private stopRequested = false;
 
 	constructor(
 		private readonly deps: RecorderDeps,
@@ -76,7 +78,23 @@ export class ConversationRecorder {
 		this.transcript = new TranscriptBuilder(this.conversation.id, startedAt);
 		this.status = 'connecting';
 		this.changed();
-		await this.deps.store.saveConversation(this.conversation);
+		try {
+			await this.deps.store.saveConversation(this.conversation);
+		} catch (e) {
+			this.conversation = undefined;
+			this.status = 'error';
+			this.error = `Could not save the conversation: ${e instanceof Error ? e.message : String(e)}`;
+			this.changed();
+			return;
+		}
+		if (this.stopRequested) {
+			// Stopped before connecting: nothing was said, so nothing is kept.
+			await this.safely(() => this.deps.store.deleteConversation(this.conversation!.id));
+			this.conversation = undefined;
+			this.status = 'ended';
+			this.changed();
+			return;
+		}
 
 		const session = this.deps.createSession({
 			apiBase: settings.apiBase,
@@ -95,7 +113,14 @@ export class ConversationRecorder {
 
 	/** Ends the conversation (no-op when already ended). */
 	async stop(): Promise<void> {
-		if (!this.session) return;
+		if (!this.session) {
+			if (this.status === 'connecting') {
+				this.stopRequested = true;
+				this.status = 'closing';
+				this.changed();
+			}
+			return;
+		}
 		if (this.status === 'live' || this.status === 'connecting') {
 			this.status = 'closing';
 			this.changed();
@@ -159,8 +184,7 @@ export class ConversationRecorder {
 			return;
 		}
 
-		const ended: Conversation = {
-			...conversation,
+		const patch: Partial<Conversation> = {
 			endedAt: this.deps.now(),
 			endReason: reason,
 			title: titleFrom(fragments),
@@ -168,12 +192,26 @@ export class ConversationRecorder {
 			...(reason === 'error' && { error: this.error ?? detail }),
 			...(reason === 'dropped' && { error: `Connection lost (${detail ?? 'dropped'}).` })
 		};
-		this.conversation = ended;
-		await this.safely(() => this.deps.store.saveConversation(ended));
-		if (reason === 'dropped')
-			this.error = 'Connection lost. The session ended; the transcript is saved.';
+		this.conversation = { ...conversation, ...patch };
+		// A patch, so a concurrent writer (the stop hook in M2) can't lose fields.
+		await this.safely(async () => {
+			await this.deps.store.updateConversation(conversation.id, patch);
+		});
+		if (reason === 'dropped') {
+			this.error =
+				detail === 'closed by the server'
+					? 'The server ended the session. The transcript is saved.'
+					: 'Connection lost. The session ended; the transcript is saved.';
+		}
+		// A non-fatal server error during a conversation that was then stopped normally is old news.
+		if (reason === 'stopped') this.error = undefined;
 		this.status = reason === 'error' ? 'error' : 'ended';
 		this.changed();
+	}
+
+	/** Page is going away (reload, tab close): tell the server, best effort, without waiting. */
+	abandon(): void {
+		void this.session?.close();
 	}
 
 	private async safely(fn: () => Promise<void>) {

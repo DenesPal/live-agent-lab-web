@@ -9,8 +9,8 @@
 	// Follow the conversation while it's live.
 	$effect(() => {
 		if (!live || !container) return;
-		void fragments.length;
-		void fragments.at(-1)?.text;
+		// Any growth, including an earlier utterance still streaming.
+		void fragments.reduce((n, f) => n + f.text.length, 0);
 		container.scrollTop = container.scrollHeight;
 	});
 

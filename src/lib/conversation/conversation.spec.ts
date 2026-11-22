@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, type Store, type TranscriptFragment } from '#lib/stor
 import { ConversationRecorder, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
+import { repairUnfinished } from './repair';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
 
@@ -226,5 +227,92 @@ describe('ConversationRecorder', () => {
 	it('can only start once', async () => {
 		const t = await live();
 		await expect(t.recorder.start(settings)).rejects.toThrow(/already started/);
+	});
+});
+
+describe('ConversationRecorder: early failures', () => {
+	it('shows an error when the first save fails, and stays stoppable', async () => {
+		const env = fakeEnv();
+		const base = createMemoryStore();
+		const store: Store = {
+			...base,
+			saveConversation: () => Promise.reject(new Error('QuotaExceededError'))
+		};
+		const snapshots: RecorderSnapshot[] = [];
+		const recorder = new ConversationRecorder(
+			{
+				store,
+				createSession: (o) => createSession(o, env.deps),
+				now: () => 1,
+				newId: () => 'c1'
+			},
+			(s) => snapshots.push(s)
+		);
+		await recorder.start(settings);
+		expect(snapshots.at(-1)).toMatchObject({ status: 'error' });
+		expect(snapshots.at(-1)?.error).toMatch(/Could not save the conversation: QuotaExceededError/);
+		expect(env.requests).toHaveLength(0);
+	});
+
+	it('honours Stop pressed during the first save', async () => {
+		const env = fakeEnv();
+		const base = createMemoryStore();
+		let release!: () => void;
+		const store: Store = {
+			...base,
+			saveConversation: async (c) => {
+				await new Promise<void>((r) => (release = r));
+				await base.saveConversation(c);
+			}
+		};
+		const snapshots: RecorderSnapshot[] = [];
+		const recorder = new ConversationRecorder(
+			{ store, createSession: (o) => createSession(o, env.deps), now: () => 1, newId: () => 'c1' },
+			(s) => snapshots.push(s)
+		);
+		const starting = recorder.start(settings);
+		await Promise.resolve();
+		await recorder.stop();
+		expect(snapshots.at(-1)?.status).toBe('closing');
+		release();
+		await starting;
+		expect(snapshots.at(-1)?.status).toBe('ended');
+		expect(env.requests).toHaveLength(0);
+		expect(await base.listConversations()).toEqual([]);
+	});
+
+	it('clears a stale server error after a normal stop', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		t.dc().receive({ type: 'error', error: { message: 'rate limited, retrying' } });
+		expect(t.last().error).toBe('rate limited, retrying');
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(t.last()).toMatchObject({ status: 'ended', error: undefined });
+	});
+});
+
+describe('repairUnfinished', () => {
+	it('deletes empty unfinished conversations and marks the rest dropped', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'empty', startedAt: 100 });
+		await store.saveConversation({ id: 'talked', startedAt: 200 });
+		await store.saveConversation({ id: 'done', startedAt: 300, endedAt: 400 });
+		await store.saveFragment({
+			conversationId: 'talked',
+			seq: 0,
+			speaker: 'user',
+			startMs: 0,
+			endMs: 5000,
+			text: 'Plan the beta'
+		});
+		expect(await repairUnfinished(store, 1_000_000)).toBe(2);
+		expect((await store.listConversations()).map((c) => c.id)).toEqual(['done', 'talked']);
+		expect(await store.getConversation('talked')).toMatchObject({
+			endedAt: 5200,
+			endReason: 'dropped',
+			title: 'Plan the beta'
+		});
 	});
 });

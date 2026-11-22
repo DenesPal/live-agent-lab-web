@@ -45,6 +45,11 @@ class LiveConversationState {
 		}
 	}
 
+	/** Called on `pagehide`: closes the session best effort; startup repair handles the rest. */
+	abandon(): void {
+		if (this.active) this.recorder?.abandon();
+	}
+
 	async stop(): Promise<void> {
 		await this.recorder?.stop();
 	}
@@ -58,3 +63,7 @@ class LiveConversationState {
 }
 
 export const live = new LiveConversationState();
+
+if (typeof window !== 'undefined') {
+	window.addEventListener('pagehide', () => live.abandon());
+}

@@ -9,7 +9,7 @@ export const prerender = false;
 export const load: LayoutLoad = async () => {
 	await Promise.all([
 		settings.loaded ? undefined : settings.load(),
-		conversations.loaded ? undefined : conversations.refresh()
+		conversations.loaded ? undefined : conversations.init()
 	]);
 	return {};
 };
