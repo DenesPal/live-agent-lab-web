@@ -405,6 +405,7 @@ Tooling choices (decided 2026-11-22, #4):
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
 | Styling | Plain scoped Svelte CSS with CSS custom properties; no UI library |
 | UI language | English first; strings kept simple so a Hungarian UI can follow |
+| Docker (dev only) | `Dockerfile` + `compose.yaml` (project named after the folder) run `npm run dev` with the checkout bind-mounted for hot reload (#35). Vite on `0.0.0.0` in the container, published on `127.0.0.1:5173` (mic needs localhost or HTTPS). `node_modules` in a named volume, re-synced with `npm ci` when `package-lock.json`, Node version or CPU architecture changes; the entrypoint stops with reset instructions if the volume belongs to another UID. Container user UID/GID set by build args to match Linux hosts. Polling via `CHOKIDAR_USEPOLLING`. No production image: the build is static files for any static host. No secrets in image or Compose |
 
 ## 10. Open questions
 

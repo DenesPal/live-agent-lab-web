@@ -1,0 +1,8 @@
+# The dev image only needs package.json, package-lock.json, .npmrc and the
+# entrypoint script; keep everything else (and anything secret) out of the
+# build context.
+*
+!package.json
+!package-lock.json
+!.npmrc
+!docker/dev-entrypoint.sh
