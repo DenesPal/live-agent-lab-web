@@ -34,5 +34,9 @@ reference the issue (`Closes #N`).
 
 ## Commands
 
-Defined in #4. Expected: `npm run dev`, `npm run check`, `npm run lint`,
-`npm test`, `npm run build`. Run check, lint and test before every commit.
+`npm run dev`, `npm run check`, `npm run lint`, `npm test`, `npm run build`
+(`npm run format` fixes formatting). Run check, lint and test before every
+commit; CI runs all five on every PR.
+
+Import project modules with `#lib/...` (SvelteKit 3 subpath imports), not
+`$lib`.

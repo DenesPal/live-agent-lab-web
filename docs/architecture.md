@@ -168,6 +168,21 @@ a click on the draft card.
   `$effect`, `$props`); no legacy `export let` / `$:`.
 - Hosting: any static host.
 
+Tooling choices (decided 2026-11-22, #4):
+
+| Topic | Choice |
+|---|---|
+| Scaffold | `npx sv create` (minimal, TypeScript): SvelteKit 3, Svelte 5, Vite 8 |
+| Kit config | Lives in `vite.config.ts` (SvelteKit 3 has no `svelte.config.js`); runes forced for all project files |
+| Imports | `#lib/...` subpath imports (SvelteKit 3 deprecates `$lib`) |
+| Package manager | npm, `package-lock.json` committed, Node 22+ |
+| Tests | Vitest, node environment; `fake-indexeddb` for store tests |
+| Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
+| IndexedDB wrapper | `idb` |
+| CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
+| Styling | Plain scoped Svelte CSS with CSS custom properties; no UI library |
+| UI language | English first; strings kept simple so a Hungarian UI can follow |
+
 ## 10. Open questions
 
 - ❓ Minimal `allowed_tools` list: record the real GitHub MCP tool names

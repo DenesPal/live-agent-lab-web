@@ -1,0 +1,17 @@
+# Package Managers
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+
+# Miscellaneous
+/static/
+/build/
+/.svelte-kit/
+
+# Hand-written docs and local-only files
+/docs/
+/spike/
+AGENTS.md
+CLAUDE.md
