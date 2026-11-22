@@ -55,6 +55,8 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 	let closing: Promise<void> | undefined;
 	/** Cancels the in-flight session-create request when the session ends early. */
 	let abort: AbortController | undefined;
+	/** close() was called: start() then returns quietly instead of rejecting. */
+	let stoppedByClose = false;
 	/** Reads `state` without TypeScript narrowing: callbacks change it across awaits. */
 	const current = (): LiveState => state;
 
@@ -165,7 +167,12 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			return false;
 		}
 		const withId = event.event_id ? event : { ...event, event_id: deps.newId() };
-		dc.send(JSON.stringify(withId));
+		try {
+			dc.send(JSON.stringify(withId));
+		} catch (e) {
+			deps.logger.warn(`send failed for ${JSON.stringify(event.type)}: ${errorMessage(e)}`);
+			return false;
+		}
 		return true;
 	}
 
@@ -260,6 +267,9 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			await peer.setRemoteDescription({ type: 'answer', sdp: answer });
 			deps.logger.debug(`session created ${sessionId ?? '(no id)'}`);
 		} catch (e) {
+			// A deliberate stop makes pending browser calls (setRemoteDescription, reading the
+			// aborted response, a late mic denial) reject; that's not a failure.
+			if (stoppedByClose) return;
 			const err = e instanceof LiveError ? e : new LiveError(errorMessage(e));
 			if (current() !== 'ended') {
 				emit({ type: 'error', message: err.message, code: err.code });
@@ -270,6 +280,7 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 	}
 
 	function close(): Promise<void> {
+		if (state !== 'ended') stoppedByClose = true;
 		if (closing) return closing;
 		if (state === 'ended') return Promise.resolve();
 		if (state !== 'live') {

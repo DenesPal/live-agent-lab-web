@@ -407,3 +407,52 @@ describe('createSession: server and channel edge cases', () => {
 		expect((err as LiveError).message).toContain('github_pat_…9876');
 	});
 });
+
+describe('createSession: close() during the last steps of start()', () => {
+	it('resolves when setRemoteDescription rejects after close', async () => {
+		const env = fakeEnv();
+		const remote = deferred<void>();
+		env.pc.setRemoteDescription = () => remote.promise;
+		const session = createSession(options, env.deps);
+		const started = session.start();
+		await flush();
+		await flush();
+		await session.close();
+		remote.reject(new Error('InvalidStateError: closed'));
+		await expect(started).resolves.toBeUndefined();
+	});
+
+	it('resolves when reading the aborted response body fails', async () => {
+		const env = fakeEnv();
+		const body = deferred<string>();
+		env.deps = {
+			...env.deps,
+			fetch: () => Promise.resolve({ ok: true, status: 201, text: () => body.promise } as Response)
+		};
+		const session = createSession(options, env.deps);
+		const started = session.start();
+		await flush();
+		await session.close();
+		body.reject(new DOMException('The operation was aborted.', 'AbortError'));
+		await expect(started).resolves.toBeUndefined();
+	});
+
+	it('resolves when the mic is denied after close', async () => {
+		const env = fakeEnv();
+		const mic = deferred<MediaStream>();
+		env.deps = { ...env.deps, getUserMedia: () => mic.promise };
+		const session = createSession(options, env.deps);
+		const started = session.start();
+		await session.close();
+		mic.reject(new Error('Permission denied'));
+		await expect(started).resolves.toBeUndefined();
+	});
+
+	it('reports a throwing dc.send as not sent', async () => {
+		const { session, dc } = await startedSession();
+		dc.send = () => {
+			throw new Error('send queue full');
+		};
+		expect(session.send({ type: 'x' })).toBe(false);
+	});
+});
