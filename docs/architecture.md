@@ -39,6 +39,8 @@ Browser (SvelteKit SPA)
   the page executes them and returns results.
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list
   as the function tools. The GitHub token is sent in the session config.
+- The API base URL is a setting (default `https://api.openai.com`); it must be
+  https (plain http only for localhost), because the key is sent there.
 - Production upgrade path: a SvelteKit server endpoint that does only the
   session setup (SDP in → SDP out with the server-held key). Audio still flows
   browser ↔ OpenAI directly; the server is not an audio relay.

@@ -1,0 +1,271 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { apiBaseProblem, normalizeSettings } from '#lib/settings.ts';
+	import { errorText, settings } from '#lib/state/settings.svelte.ts';
+	import type { Settings } from '#lib/store/index.ts';
+
+	const snapshot = (): Settings => ({ ...settings.current });
+	let draft = $state<Settings>(snapshot());
+	let showKey = $state(false);
+	let showToken = $state(false);
+	let status = $state<{ kind: 'info' | 'error'; text: string }>({ kind: 'info', text: '' });
+
+	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(settings.current));
+
+	// A "Saved." message must not linger over new, unsaved edits.
+	$effect(() => {
+		if (dirty && status.kind === 'info' && status.text) status = { kind: 'info', text: '' };
+	});
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		const next = normalizeSettings($state.snapshot(draft));
+		const problem = apiBaseProblem(next.apiBase);
+		if (problem) {
+			status = { kind: 'error', text: problem };
+			return;
+		}
+		try {
+			await settings.save(next);
+			draft = snapshot();
+			status = { kind: 'info', text: 'Saved.' };
+		} catch (e) {
+			status = { kind: 'error', text: `Could not save: ${errorText(e)}` };
+		}
+	}
+
+	async function clearAll() {
+		if (
+			!confirm(
+				'Delete all settings, keys and conversations stored in this browser? This cannot be undone.'
+			)
+		) {
+			return;
+		}
+		try {
+			await settings.clearAll();
+			draft = snapshot();
+			status = { kind: 'info', text: 'All data cleared.' };
+		} catch (e) {
+			status = { kind: 'error', text: `Could not clear: ${errorText(e)}` };
+		}
+	}
+</script>
+
+<svelte:head>
+	<title>Settings · Planning colleague</title>
+</svelte:head>
+
+{#snippet secretField(
+	id: string,
+	label: string,
+	placeholder: string,
+	shown: boolean,
+	toggle: () => void,
+	describedBy: string
+)}
+	<div class="field">
+		<label for={id}>{label}</label>
+		<div class="secret">
+			{#if id === 'openai-key'}
+				<input
+					{id}
+					type={shown ? 'text' : 'password'}
+					bind:value={draft.openaiKey}
+					autocomplete="new-password"
+					data-1p-ignore
+					data-lpignore="true"
+					spellcheck="false"
+					{placeholder}
+					aria-describedby={describedBy}
+				/>
+			{:else}
+				<input
+					{id}
+					type={shown ? 'text' : 'password'}
+					bind:value={draft.githubToken}
+					autocomplete="new-password"
+					data-1p-ignore
+					data-lpignore="true"
+					spellcheck="false"
+					{placeholder}
+					aria-describedby={describedBy}
+				/>
+			{/if}
+			<button type="button" aria-controls={id} aria-pressed={shown} onclick={toggle}>
+				{shown ? 'Hide' : 'Show'}<span class="visually-hidden"> {label}</span>
+			</button>
+		</div>
+	</div>
+{/snippet}
+
+<main>
+	<p class="back"><a href={resolve('/')}>← Back</a></p>
+	<h1>Settings</h1>
+
+	<form onsubmit={save}>
+		<section>
+			<h2>OpenAI</h2>
+			{@render secretField(
+				'openai-key',
+				'OpenAI API key',
+				'sk-…',
+				showKey,
+				() => (showKey = !showKey),
+				'openai-key-warning'
+			)}
+			<p class="warning" id="openai-key-warning">
+				The key is stored in this browser. Use a separate OpenAI project with a spend cap, and never
+				share the key.
+			</p>
+			<div class="field">
+				<label for="voice-model">Voice model</label>
+				<input id="voice-model" bind:value={draft.voiceModel} spellcheck="false" />
+			</div>
+			<div class="field">
+				<label for="reasoning-model">Reasoning (delegation) model</label>
+				<input id="reasoning-model" bind:value={draft.reasoningModel} spellcheck="false" />
+			</div>
+			<div class="field">
+				<label for="summary-model">Text model for summaries</label>
+				<input id="summary-model" bind:value={draft.summaryModel} spellcheck="false" />
+			</div>
+			<div class="field">
+				<label for="voice">Voice</label>
+				<input
+					id="voice"
+					bind:value={draft.voice}
+					spellcheck="false"
+					placeholder="Provider default"
+				/>
+			</div>
+			<div class="field">
+				<label for="api-base">API base URL</label>
+				<input
+					id="api-base"
+					bind:value={draft.apiBase}
+					spellcheck="false"
+					aria-describedby="api-base-help"
+				/>
+				<small id="api-base-help">
+					Leave as https://api.openai.com unless you run a session endpoint.
+				</small>
+			</div>
+		</section>
+
+		<section>
+			<h2>Conversation</h2>
+			<div class="field">
+				<label for="ui-language">Interface language</label>
+				<select id="ui-language" bind:value={draft.uiLanguage}>
+					<option value="en">English</option>
+				</select>
+			</div>
+			<div class="field">
+				<label for="conversation-language">Conversation language</label>
+				<input
+					id="conversation-language"
+					bind:value={draft.conversationLanguage}
+					placeholder="Empty: the model decides (for example Hungarian)"
+				/>
+			</div>
+			<div class="field">
+				<label for="global-instructions">Global instructions</label>
+				<textarea
+					id="global-instructions"
+					bind:value={draft.globalInstructions}
+					rows="5"
+					placeholder="Anything the colleague should always know or do."></textarea>
+			</div>
+		</section>
+
+		<section>
+			<h2>GitHub</h2>
+			{@render secretField(
+				'github-token',
+				'GitHub token',
+				'github_pat_…',
+				showToken,
+				() => (showToken = !showToken),
+				'github-token-help'
+			)}
+			<small id="github-token-help">
+				Used from milestone 3. Fine-grained token, selected test repos only: Issues read/write,
+				Contents read-only, Metadata read-only, everything else none.
+			</small>
+		</section>
+
+		<div class="actions">
+			<button type="submit" class="primary" disabled={!dirty}>Save</button>
+			<span class={['status', status.kind]} role="status">{status.text}</span>
+		</div>
+	</form>
+
+	<section class="danger-zone">
+		<h2>Data</h2>
+		<p>Everything (settings, keys, conversations) lives only in this browser.</p>
+		<button type="button" class="danger" onclick={clearAll}>Clear all data</button>
+	</section>
+</main>
+
+<style>
+	main {
+		max-width: 40rem;
+		margin: 0 auto;
+		padding: 1.5rem 1rem 4rem;
+	}
+	.back {
+		margin: 0;
+	}
+	section {
+		margin-block: 1.5rem;
+	}
+	h2 {
+		font-size: 1.05rem;
+		margin-bottom: 0.5rem;
+	}
+	.field {
+		margin-block: 0.9rem;
+	}
+	label {
+		display: block;
+		font-weight: 600;
+		margin-bottom: 0.25rem;
+	}
+	small {
+		display: block;
+		color: var(--fg-muted);
+		margin-top: 0.25rem;
+	}
+	.secret {
+		display: flex;
+		gap: 0.5rem;
+	}
+	.warning {
+		background: var(--warning-bg);
+		color: var(--warning-fg);
+		padding: 0.5rem 0.75rem;
+		border-radius: var(--radius);
+		font-size: 0.9rem;
+	}
+	.actions {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+	.status.error {
+		color: var(--danger);
+	}
+	.danger-zone {
+		border-top: 1px solid var(--border);
+		padding-top: 1rem;
+	}
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+</style>

@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '#lib/store/index.ts';
+import { apiBaseProblem, missingForSession, normalizeSettings } from './settings.ts';
+import { redactSecret, redactText } from './redact.ts';
+
+describe('normalizeSettings', () => {
+	it('trims fields and strips trailing slashes from the API base', () => {
+		const s = normalizeSettings({
+			...DEFAULT_SETTINGS,
+			openaiKey: '  key  ',
+			apiBase: 'https://example.test/// '
+		});
+		expect(s.openaiKey).toBe('key');
+		expect(s.apiBase).toBe('https://example.test');
+	});
+});
+
+describe('missingForSession', () => {
+	it('asks for the key by default', () => {
+		expect(missingForSession(DEFAULT_SETTINGS)).toEqual(['OpenAI API key']);
+	});
+	it('is empty when the key is set', () => {
+		expect(missingForSession({ ...DEFAULT_SETTINGS, openaiKey: 'x' })).toEqual([]);
+	});
+	it('reports blank required fields', () => {
+		expect(
+			missingForSession({ ...DEFAULT_SETTINGS, openaiKey: 'x', voiceModel: ' ', apiBase: '' })
+		).toEqual(['voice model', 'API base URL']);
+	});
+});
+
+// Fake values, built at runtime so secret scanners don't flag the source.
+const fakeKey = ['sk', 'proj', 'abcdefghijklmnop1234'].join('-');
+const fakePat = ['github', 'pat', 'ABCDEFGHIJKLMNOP9876'].join('_');
+const fakeGhp = ['ghp', 'abcdefghij5678'].join('_');
+
+describe('redaction', () => {
+	it('keeps only the last four characters', () => {
+		expect(redactSecret(fakeKey)).toBe('sk-…1234');
+		expect(redactSecret(fakePat)).toBe('github_pat_…9876');
+		expect(redactSecret('short')).toBe('…');
+		expect(redactSecret('')).toBe('');
+	});
+	it('redacts secrets inside text', () => {
+		const out = redactText(`Authorization: Bearer ${fakeKey} and ${fakeGhp}`);
+		expect(out).toBe('Authorization: Bearer sk-…1234 and …5678');
+	});
+});
+
+describe('apiBaseProblem', () => {
+	it('accepts https and local http', () => {
+		expect(apiBaseProblem('https://api.openai.com')).toBeUndefined();
+		expect(apiBaseProblem('http://localhost:8787')).toBeUndefined();
+		expect(apiBaseProblem('http://127.0.0.1:8787')).toBeUndefined();
+	});
+	it('rejects plain http elsewhere and junk', () => {
+		expect(apiBaseProblem('http://example.com')).toMatch(/https/);
+		expect(apiBaseProblem('not a url')).toMatch(/not a valid URL/);
+	});
+});

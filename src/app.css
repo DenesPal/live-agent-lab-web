@@ -1,0 +1,99 @@
+:root {
+	--bg: #ffffff;
+	--bg-soft: #f6f6f7;
+	--bg-sidebar: #f0f0f2;
+	--fg: #1d1d1f;
+	--fg-muted: #6b6b73;
+	--border: #dcdce0;
+	--accent: #3b5bdb;
+	--accent-fg: #ffffff;
+	--danger: #c92a2a;
+	--warning-bg: #fff4e5;
+	--warning-fg: #8a4b00;
+	--radius: 8px;
+	--font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #161618;
+		--bg-soft: #1f1f22;
+		--bg-sidebar: #1b1b1e;
+		--fg: #ececf1;
+		--fg-muted: #9a9aa3;
+		--border: #34343a;
+		--accent: #748ffc;
+		--accent-fg: #0b0b0c;
+		--danger: #ff6b6b;
+		--warning-bg: #3a2a10;
+		--warning-fg: #ffd8a8;
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+	background: var(--bg);
+	color: var(--fg);
+	font-family: var(--font);
+	font-size: 15px;
+	line-height: 1.5;
+}
+
+a {
+	color: var(--accent);
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+input,
+select,
+textarea {
+	width: 100%;
+	padding: 0.45rem 0.6rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--bg);
+}
+
+button {
+	padding: 0.45rem 0.9rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--bg-soft);
+	cursor: pointer;
+}
+
+button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-fg);
+}
+
+button.danger {
+	color: var(--danger);
+	border-color: var(--danger);
+	background: transparent;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
