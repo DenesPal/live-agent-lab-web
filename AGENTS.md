@@ -38,5 +38,6 @@ reference the issue (`Closes #N`).
 (`npm run format` fixes formatting). Run check, lint and test before every
 commit; CI runs all five on every PR.
 
-Import project modules with `#lib/...` (SvelteKit 3 subpath imports), not
+Import project modules with `#lib/...` (SvelteKit 3 subpath imports) and the
+file extension (`#lib/store/index.ts`, `#lib/state/settings.svelte.ts`), not
 `$lib`.
