@@ -1,0 +1,13 @@
+// What each model is told about each tool (docs/architecture.md §7–8). The
+// voice lines name the trigger phrases: the voice model only delegates to a
+// tool its own prompt names (spike lesson, docs/gpt-live-protocol.md §3).
+
+export const SAVE_MEMORY = {
+	description:
+		"Save a fact, decision or note to memory. Use scope 'project' unless the user explicitly asks for global memory.",
+	textDescription: 'What to remember, one short statement.',
+	voiceHint:
+		'save_memory: whenever the user says "remember…", "note that…", "don\'t forget…" or "jegyezd meg…" (project memory), or "remember this globally / for every project" (global memory).',
+	backendHint:
+		'save_memory: one short, self-contained statement per call. scope "project" by default; "global" only when the user explicitly asks for global memory or for every project. Don\'t save what memory already says. Confirm in a few words afterwards.'
+};

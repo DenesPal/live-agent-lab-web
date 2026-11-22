@@ -12,6 +12,9 @@ import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from '
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
 import { adoptOrphans, repairUnfinished } from './repair';
+import { appendNote } from '#lib/memory.ts';
+import { createRegistry } from '#lib/tools/registry.ts';
+import { saveMemoryTool } from '#lib/tools/save-memory.ts';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
 const project = {
@@ -153,6 +156,165 @@ async function live() {
 }
 
 describe('ConversationRecorder', () => {
+	it('puts an activity line between the words before and after it', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: "Sure, I'll note that." });
+		t.tick(100);
+		t.dc().receive({
+			type: 'response.event',
+			event: {
+				type: 'response.output_item.added',
+				item: { type: 'mcp_call', id: 'm1', server_label: 'github', name: 'x' }
+			}
+		});
+		t.tick(100);
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Done.' });
+		expect(t.last().fragments.map((f) => f.text)).toEqual(["Sure, I'll note that.", 'Done.']);
+		expect(t.last().toolCalls[0].startMs).toBeGreaterThan(t.last().fragments[0].startMs);
+		expect(t.last().toolCalls[0].startMs).toBeLessThan(t.last().fragments[1].startMs);
+	});
+
+	it('does not send a tool result after Stop, but still records it', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const t = setup();
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				tools: (p) =>
+					createRegistry([
+						saveMemoryTool({
+							projectId: p.id,
+							append: async (scope, text) => {
+								await gate;
+								await t.store.updateMemory(scope, (b) => appendNote(b, text), 1);
+							}
+						})
+					])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Remember X' });
+		t.dc().receive({
+			type: 'response.event',
+			event: {
+				type: 'response.output_item.done',
+				item: {
+					type: 'function_call',
+					call_id: 'call_1',
+					name: 'save_memory',
+					arguments: '{"scope":"project","text":"X"}'
+				}
+			}
+		});
+		const stopping = recorder.stop();
+		release();
+		await new Promise((r) => setTimeout(r, 0));
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(t.dc().sent.map((e) => e.type)).toEqual(['session.close']);
+		expect((await t.store.getMemory(project.id)).body).toBe('- X\n');
+		expect(t.last().toolCalls).toMatchObject([{ status: 'done' }]);
+	});
+
+	it('gives up on a tool that never finishes when the session ends', async () => {
+		const t = setup();
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				sleep: () => Promise.resolve(),
+				tools: (p) =>
+					createRegistry([saveMemoryTool({ projectId: p.id, append: () => new Promise(() => {}) })])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Remember X' });
+		t.dc().receive({
+			type: 'response.event',
+			event: {
+				type: 'response.output_item.done',
+				item: {
+					type: 'function_call',
+					call_id: 'c',
+					name: 'save_memory',
+					arguments: '{"scope":"project","text":"X"}'
+				}
+			}
+		});
+		const stopping = recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(t.last().status).toBe('ended');
+		expect(t.last().toolCalls).toMatchObject([{ status: 'error' }]);
+		expect(t.held.size).toBe(0);
+	});
+
+	it('runs save_memory from a backend call and stores the activity', async () => {
+		const t = setup();
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				tools: (p) =>
+					createRegistry([
+						saveMemoryTool({
+							projectId: p.id,
+							append: (scope, text) =>
+								t.store.updateMemory(scope, (body) => appendNote(body, text), 1)
+						})
+					])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: { instructions: string; delegation: { responses: { tools: { name: string }[] } } };
+		};
+		expect(body.session.delegation.responses.tools.map((x) => x.name)).toEqual(['save_memory']);
+		expect(body.session.instructions).toContain('save_memory');
+
+		t.dc().receive({
+			type: 'session.input_transcript.delta',
+			delta: 'Remember that we use SvelteKit'
+		});
+		const item = {
+			type: 'function_call',
+			call_id: 'call_1',
+			name: 'save_memory',
+			arguments: JSON.stringify({ scope: 'project', text: 'We use SvelteKit' })
+		};
+		t.dc().receive({
+			type: 'response.event',
+			delegation_id: 'item_1',
+			event: { type: 'response.output_item.done', item }
+		});
+		// Let the tool finish before Stop (a result sent after close is dropped).
+		await new Promise((r) => setTimeout(r, 0));
+		const stopping = recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+
+		expect((await t.store.getMemory(project.id)).body).toBe('- We use SvelteKit\n');
+		const sent = t.dc().sent.map((e) => e.type);
+		expect(sent).toEqual(['response.item.create', 'response.create', 'session.close']);
+		expect(t.dc().sent[0]).toMatchObject({
+			item: { type: 'function_call_output', call_id: 'call_1' }
+		});
+		expect(t.last().toolCalls).toMatchObject([
+			{ status: 'done', label: 'Saved to project memory: We use SvelteKit' }
+		]);
+		expect(await t.store.listToolCalls('conv_1')).toMatchObject([
+			{ name: 'save_memory', status: 'done', args: { scope: 'project' } }
+		]);
+	});
+
 	it('starts without memory when it cannot be read', async () => {
 		const t = setup();
 		const warnings: string[] = [];
@@ -433,6 +595,31 @@ describe('repairUnfinished', () => {
 			endReason: 'dropped',
 			title: 'Plan the beta'
 		});
+	});
+
+	it('marks tool calls left running as failed', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'c', projectId: 'p', startedAt: 100 });
+		await store.saveFragment({
+			conversationId: 'c',
+			seq: 0,
+			speaker: 'user',
+			startMs: 0,
+			endMs: 900,
+			text: 'hi'
+		});
+		await store.saveToolCall({
+			conversationId: 'c',
+			callId: 'k',
+			name: 'save_memory',
+			kind: 'function',
+			args: {},
+			status: 'running',
+			label: 'Saving…',
+			startMs: 500
+		});
+		await repairUnfinished(store, 1_000_000);
+		expect(await store.listToolCalls('c')).toMatchObject([{ status: 'error', endMs: 900 }]);
 	});
 
 	it('leaves conversations that are live in another tab alone', async () => {

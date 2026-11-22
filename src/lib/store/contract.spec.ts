@@ -8,6 +8,7 @@ import {
 	defaultProject,
 	type Conversation,
 	type Store,
+	type ToolCall,
 	type TranscriptFragment
 } from './types';
 
@@ -206,6 +207,35 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(body.split('\n').filter(Boolean).sort()).toEqual(['- a', '- b', '- c']);
 	});
 
+	it('saves tool calls per conversation and deletes them with it', async () => {
+		const store = create();
+		await store.saveProject({ ...defaultProject(), id: 'p1', name: 'One', createdAt: 1 });
+		await store.saveConversation({ ...conversation('a', 1), projectId: 'p1' });
+		await store.saveConversation(conversation('b', 2));
+		const call = (conversationId: string, callId: string, startMs: number): ToolCall => ({
+			conversationId,
+			callId,
+			name: 'save_memory',
+			kind: 'function',
+			args: { scope: 'project', text: 'x' },
+			status: 'running',
+			label: 'Saving…',
+			startMs
+		});
+		await store.saveToolCall(call('a', 'c2', 20));
+		await store.saveToolCall(call('a', 'c1', 10));
+		await store.saveToolCall(call('b', 'c1', 5));
+		await store.saveToolCall({ ...call('a', 'c1', 10), status: 'done', result: { ok: true } });
+		expect((await store.listToolCalls('a')).map((t) => [t.callId, t.status])).toEqual([
+			['c1', 'done'],
+			['c2', 'running']
+		]);
+		await store.deleteConversation('b');
+		expect(await store.listToolCalls('b')).toEqual([]);
+		await store.deleteProject('p1');
+		expect(await store.listToolCalls('a')).toEqual([]);
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
@@ -292,5 +322,30 @@ describe('IndexedDB schema upgrade v2 → v3', () => {
 		expect((await store.getMemory('p1')).body).toBe('');
 		await store.saveMemory({ scope: 'p1', body: '- kept', updatedAt: 1 });
 		expect((await store.getMemory('p1')).body).toBe('- kept');
+	});
+});
+
+describe('IndexedDB schema upgrade v3 → v4', () => {
+	it('adds tool calls and keeps memory', async () => {
+		const { openDB } = await import('idb');
+		const name = 'upgrade-test-v3';
+		// Schema v3 as shipped in #12.
+		const v3 = await openDB(name, 3, {
+			upgrade(db) {
+				db.createObjectStore('kv');
+				const c = db.createObjectStore('conversations', { keyPath: 'id' });
+				c.createIndex('startedAt', 'startedAt');
+				c.createIndex('projectId', 'projectId');
+				db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
+				db.createObjectStore('projects', { keyPath: 'id' });
+				db.createObjectStore('memory', { keyPath: 'scope' });
+			}
+		});
+		await v3.put('memory', { scope: 'global', body: '- kept', updatedAt: 1 });
+		v3.close();
+
+		const store = createIndexedDbStore(name);
+		expect((await store.getMemory('global')).body).toBe('- kept');
+		expect(await store.listToolCalls('c')).toEqual([]);
 	});
 });

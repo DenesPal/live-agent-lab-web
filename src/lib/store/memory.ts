@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/require-await -- synchronous implementation of an async interface */
 import {
 	byNewest,
+	byStart,
 	toPlain,
 	withDefaults,
 	defaultProject,
@@ -11,6 +12,7 @@ import {
 	type Project,
 	type Settings,
 	type Store,
+	type ToolCall,
 	type TranscriptFragment
 } from './types';
 
@@ -21,7 +23,20 @@ export function createMemoryStore(): Store {
 	const fragments = new Map<string, TranscriptFragment>();
 	/** Every collection, so clearAll can't miss one added later. */
 	const memories = new Map<string, Memory>();
-	const collections: Map<string, unknown>[] = [projects, conversations, fragments, memories];
+	const toolCalls = new Map<string, ToolCall>();
+	const collections: Map<string, unknown>[] = [
+		projects,
+		conversations,
+		fragments,
+		memories,
+		toolCalls
+	];
+	const callKey = (conversationId: string, callId: string) => `${conversationId}\u0000${callId}`;
+	const dropConversation = (id: string) => {
+		conversations.delete(id);
+		for (const [key, f] of fragments) if (f.conversationId === id) fragments.delete(key);
+		for (const [key, t] of toolCalls) if (t.conversationId === id) toolCalls.delete(key);
+	};
 	const fragmentKey = (conversationId: string, seq: number) => `${conversationId}\u0000${seq}`;
 
 	return {
@@ -47,11 +62,7 @@ export function createMemoryStore(): Store {
 		async deleteProject(id) {
 			projects.delete(id);
 			memories.delete(id);
-			for (const c of [...conversations.values()]) {
-				if (c.projectId !== id) continue;
-				conversations.delete(c.id);
-				for (const [key, f] of fragments) if (f.conversationId === c.id) fragments.delete(key);
-			}
+			for (const c of [...conversations.values()]) if (c.projectId === id) dropConversation(c.id);
 		},
 		async listConversations(projectId) {
 			return [...conversations.values()]
@@ -74,8 +85,16 @@ export function createMemoryStore(): Store {
 			return toPlain(next);
 		},
 		async deleteConversation(id) {
-			conversations.delete(id);
-			for (const [key, f] of fragments) if (f.conversationId === id) fragments.delete(key);
+			dropConversation(id);
+		},
+		async saveToolCall(call) {
+			toolCalls.set(callKey(call.conversationId, call.callId), toPlain(call));
+		},
+		async listToolCalls(conversationId) {
+			return [...toolCalls.values()]
+				.filter((t) => t.conversationId === conversationId)
+				.sort(byStart)
+				.map((t) => toPlain(t));
 		},
 		async saveFragment(f) {
 			if (!Number.isInteger(f.seq)) throw new TypeError('seq must be an integer');

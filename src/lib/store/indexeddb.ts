@@ -9,6 +9,7 @@ import {
 } from 'idb';
 import {
 	byNewest,
+	byStart,
 	StoreError,
 	toPlain,
 	withDefaults,
@@ -20,11 +21,12 @@ import {
 	type Project,
 	type Settings,
 	type Store,
+	type ToolCall,
 	type TranscriptFragment
 } from './types';
 
 export const DB_NAME = 'svelte-gpt-live';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 const SETTINGS_KEY = 'settings';
 
@@ -40,6 +42,10 @@ interface Schema extends DBSchema {
 	fragments: {
 		key: [string, number];
 		value: TranscriptFragment;
+	};
+	toolCalls: {
+		key: [string, string];
+		value: ToolCall;
 	};
 }
 
@@ -74,6 +80,10 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 					// Memory documents (#12), keyed by scope: 'global' or a project id.
 					db.createObjectStore('memory', { keyPath: 'scope' });
 				}
+				if (oldVersion < 4) {
+					// Tool calls (#14), keyed [conversationId, callId].
+					db.createObjectStore('toolCalls', { keyPath: ['conversationId', 'callId'] });
+				}
 			},
 			blocked() {
 				// Another tab holds an older version open and didn't close it.
@@ -105,6 +115,11 @@ async function migrateToProjects(
 		}
 		cursor = await cursor.continue();
 	}
+}
+
+/** All tool calls of one conversation: string ids sort before any array key. */
+function callRange(conversationId: string): IDBKeyRange {
+	return IDBKeyRange.bound([conversationId, ''], [conversationId, []]);
 }
 
 /** All fragments of one conversation, in seq order. */
@@ -166,7 +181,7 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		},
 		async deleteProject(id) {
 			const tx = (await db()).transaction(
-				['projects', 'conversations', 'fragments', 'memory'],
+				['projects', 'conversations', 'fragments', 'toolCalls', 'memory'],
 				'readwrite'
 			);
 			const ids = await tx.objectStore('conversations').index('projectId').getAllKeys(id);
@@ -175,7 +190,8 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 				tx.objectStore('memory').delete(id),
 				...ids.flatMap((cid) => [
 					tx.objectStore('conversations').delete(cid),
-					tx.objectStore('fragments').delete(fragmentRange(cid))
+					tx.objectStore('fragments').delete(fragmentRange(cid)),
+					tx.objectStore('toolCalls').delete(callRange(cid))
 				]),
 				tx.done
 			]);
@@ -209,10 +225,11 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 			return next;
 		},
 		async deleteConversation(id) {
-			const tx = (await db()).transaction(['conversations', 'fragments'], 'readwrite');
+			const tx = (await db()).transaction(['conversations', 'fragments', 'toolCalls'], 'readwrite');
 			await Promise.all([
 				tx.objectStore('conversations').delete(id),
 				tx.objectStore('fragments').delete(fragmentRange(id)),
+				tx.objectStore('toolCalls').delete(callRange(id)),
 				tx.done
 			]);
 		},
@@ -221,6 +238,13 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		},
 		async listFragments(conversationId) {
 			return (await db()).getAll('fragments', fragmentRange(conversationId));
+		},
+		async saveToolCall(call) {
+			await (await db()).put('toolCalls', toPlain(call));
+		},
+		async listToolCalls(conversationId) {
+			const calls = await (await db()).getAll('toolCalls', callRange(conversationId));
+			return calls.sort(byStart);
 		},
 		async getMemory(scope) {
 			return (await (await db()).get('memory', scope)) ?? emptyMemory(scope);

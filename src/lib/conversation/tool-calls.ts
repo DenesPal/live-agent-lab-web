@@ -1,0 +1,209 @@
+// Turns backend events into tool calls (docs/gpt-live-protocol.md §5): runs
+// function tools from the registry and sends their results back, and tracks
+// hosted MCP calls, which OpenAI runs. Each call is an activity line in the
+// transcript and is stored with the conversation.
+import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
+import { redactText } from '#lib/redact.ts';
+import type { JsonValue, ToolCall } from '#lib/store/index.ts';
+import type { ToolRegistry } from '#lib/tools/registry.ts';
+
+export interface ToolCallDeps {
+	conversationId: string;
+	registry: ToolRegistry;
+	/** Milliseconds since the conversation started. */
+	sinceStart(): number;
+	/** Returns false when the result couldn't be sent (session gone). */
+	sendResult(callId: string, output: JsonValue): boolean;
+	save(call: ToolCall): Promise<void>;
+	onChange(): void;
+	debug?(message: string): void;
+	warn?(message: string): void;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+
+/** Arguments arrive as a JSON string; keep the raw text when it isn't JSON. */
+function parseArgs(raw: unknown): { args: JsonValue; ok: boolean } {
+	if (raw === undefined || raw === null || raw === '') return { args: {}, ok: true };
+	if (typeof raw !== 'string') return { args: raw as JsonValue, ok: true };
+	try {
+		return { args: JSON.parse(raw) as JsonValue, ok: true };
+	} catch {
+		return { args: raw, ok: false };
+	}
+}
+
+const errorText = (e: unknown) => redactText(e instanceof Error ? e.message : String(e));
+
+export class ToolCallTracker {
+	private readonly calls = new Map<string, ToolCall>();
+	/** Saves run in order per call, so a late "running" write never overwrites "done". */
+	private saving = Promise.resolve();
+	private readonly pending = new Set<Promise<void>>();
+
+	constructor(private readonly deps: ToolCallDeps) {}
+
+	/** In start order. */
+	list(): ToolCall[] {
+		return [...this.calls.values()];
+	}
+
+	handle(envelope: BackendEnvelope): void {
+		const item = envelope.item;
+		if (!item) return;
+		const added = envelope.eventType === 'response.output_item.added';
+		const done = envelope.eventType === 'response.output_item.done';
+		if (item.type === 'function_call' && done) this.runFunction(item);
+		else if (item.type === 'mcp_call' && (added || done)) this.trackMcp(item, done);
+		else if (item.type === 'mcp_list_tools' && done) {
+			const tools = Array.isArray(item.tools) ? item.tools : [];
+			const names = tools.map((t) =>
+				t && typeof t === 'object' && !Array.isArray(t) ? str(t.name) : undefined
+			);
+			this.deps.debug?.(`MCP tools offered: ${names.filter(Boolean).join(', ')}`);
+		}
+	}
+
+	/** Waits for running function tools (used before the final save), at most `timeout`. */
+	async settled(timeout?: Promise<void>): Promise<void> {
+		const all = (async () => {
+			while (this.pending.size > 0) await Promise.all([...this.pending]);
+		})();
+		await (timeout ? Promise.race([all, timeout]) : all);
+		await this.saving;
+	}
+
+	/** Whether this item starts an activity line (the transcript closes open utterances first). */
+	static startsCall(envelope: BackendEnvelope): boolean {
+		const type = envelope.item?.type;
+		return (
+			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
+			(type === 'mcp_call' && envelope.eventType === 'response.output_item.added')
+		);
+	}
+
+	/** At session end: calls still running will never report back (or are given up on). */
+	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp']): void {
+		for (const call of this.calls.values()) {
+			if (call.status === 'running' && kinds.includes(call.kind)) {
+				this.update(call.callId, { status: 'error', error: reason, endMs: this.deps.sinceStart() });
+			}
+		}
+	}
+
+	private runFunction(item: JsonObject) {
+		const callId = str(item.call_id);
+		const name = str(item.name) ?? '(unnamed)';
+		if (!callId) {
+			this.deps.warn?.(`function_call without call_id for ${name}`);
+			return;
+		}
+		if (this.calls.has(callId)) return; // the same call delivered twice
+		const { args, ok } = parseArgs(item.arguments);
+		const tool = this.deps.registry.function(name);
+		const label = tool ? tool.label(args) : `Running ${name}…`;
+		this.add({ callId, name, kind: 'function', args, label });
+		const fail = (message: string) => {
+			this.update(callId, { status: 'error', error: message, endMs: this.deps.sinceStart() });
+			this.send(callId, { error: message });
+		};
+		if (!tool) return fail(`Unknown tool: ${name}`);
+		if (!ok) return fail('The arguments were not valid JSON.');
+
+		const run = (async () => {
+			let result: JsonValue;
+			try {
+				result = await tool.run(args);
+			} catch (e) {
+				fail(errorText(e));
+				return;
+			}
+			let doneLabel = label.replace(/…$/, '');
+			try {
+				doneLabel = tool.doneLabel?.(args, result) ?? doneLabel;
+			} catch {
+				// keep the default
+			}
+			this.update(callId, {
+				status: 'done',
+				result,
+				label: doneLabel,
+				endMs: this.deps.sinceStart()
+			});
+			// Exactly one answer per call_id: nothing after run() can send a second one.
+			this.send(callId, result);
+		})();
+		this.pending.add(run);
+		void run.finally(() => this.pending.delete(run));
+	}
+
+	private trackMcp(item: JsonObject, done: boolean) {
+		const id = str(item.id);
+		if (!id) return;
+		const name = `${str(item.server_label) ?? 'mcp'}.${str(item.name) ?? '(unnamed)'}`;
+		const existing = this.calls.get(id);
+		const call =
+			existing ??
+			this.add({
+				callId: id,
+				name,
+				kind: 'mcp',
+				args: parseArgs(item.arguments).args,
+				label: `${name}…`
+			});
+		if (!done || call.status !== 'running') return;
+		const error = item.error;
+		if (error !== undefined && error !== null && error !== '') {
+			const message =
+				typeof error === 'string'
+					? error
+					: (str((error as JsonObject).message) ?? JSON.stringify(error));
+			this.update(id, {
+				status: 'error',
+				error: redactText(message),
+				endMs: this.deps.sinceStart()
+			});
+		} else {
+			this.update(id, {
+				status: 'done',
+				result: item.output ?? null,
+				label: name,
+				endMs: this.deps.sinceStart()
+			});
+		}
+	}
+
+	private add(fields: Pick<ToolCall, 'callId' | 'name' | 'kind' | 'args' | 'label'>): ToolCall {
+		const call: ToolCall = {
+			conversationId: this.deps.conversationId,
+			status: 'running',
+			startMs: this.deps.sinceStart(),
+			...fields
+		};
+		this.calls.set(call.callId, call);
+		this.persist(call);
+		return call;
+	}
+
+	/** Calls are replaced, never mutated: snapshots hold on to them. */
+	private update(callId: string, patch: Partial<ToolCall>) {
+		const current = this.calls.get(callId);
+		if (!current) return;
+		const next = { ...current, ...patch };
+		this.calls.set(callId, next);
+		this.persist(next);
+	}
+
+	private persist(call: ToolCall) {
+		this.saving = this.saving
+			.then(() => this.deps.save(call))
+			.catch((e: unknown) => this.deps.warn?.(`could not save tool call: ${String(e)}`));
+		this.deps.onChange();
+	}
+
+	private send(callId: string, output: JsonValue) {
+		if (!this.deps.sendResult(callId, output)) {
+			this.deps.warn?.(`result for ${callId} not sent: the session has ended`);
+		}
+	}
+}

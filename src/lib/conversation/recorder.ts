@@ -9,11 +9,14 @@ import type {
 	Project,
 	Settings,
 	Store,
+	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
-import { assembleSessionConfig, type ToolSpec } from '#lib/prompts/assemble.ts';
+import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
+import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
 import { loadPromptContext } from './context';
+import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter, type FragmentWriter } from './writer';
 
@@ -26,6 +29,8 @@ export interface RecorderSnapshot {
 	/** Set once the conversation exists in the store. */
 	conversation?: Conversation;
 	fragments: readonly TranscriptFragment[];
+	/** Activity lines, in start order. */
+	toolCalls: readonly ToolCall[];
 }
 
 export interface RecorderDeps {
@@ -37,11 +42,21 @@ export interface RecorderDeps {
 	warn?(message: string): void;
 	/** Marks the conversation live (for other tabs' startup repair) until the release is called. */
 	lock?(conversationId: string): Promise<() => void>;
-	/** Tools offered to the backend for this conversation (none by default). */
-	tools?(project: Project, settings: Settings): ToolSpec[];
+	/** Tools for this conversation (none by default). */
+	tools?(project: Project, settings: Settings): ToolRegistry;
+	debug?(message: string): void;
+	/** Resolves after `ms` (default: setTimeout); bounds waiting for tools at the end. */
+	sleep?(ms: number): Promise<void>;
 }
 
-export const IDLE: RecorderSnapshot = Object.freeze({ status: 'idle', fragments: [] });
+/** How long the end of a conversation waits for local tools still running. */
+export const TOOL_SETTLE_MS = 5000;
+
+export const IDLE: RecorderSnapshot = Object.freeze({
+	status: 'idle',
+	fragments: [],
+	toolCalls: []
+});
 
 export class ConversationRecorder {
 	private status: RecorderStatus = 'idle';
@@ -55,6 +70,7 @@ export class ConversationRecorder {
 	/** Stop pressed before the session object existed (during the first save). */
 	private stopRequested = false;
 	private releaseLock: (() => void) | undefined;
+	private toolCalls: ToolCallTracker | undefined;
 
 	constructor(
 		private readonly deps: RecorderDeps,
@@ -70,7 +86,8 @@ export class ConversationRecorder {
 			status: this.status,
 			error: this.error,
 			conversation: this.conversation && { ...this.conversation },
-			fragments: [...(this.transcript?.fragments ?? [])]
+			fragments: [...(this.transcript?.fragments ?? [])],
+			toolCalls: this.toolCalls?.list() ?? []
 		};
 	}
 
@@ -102,11 +119,24 @@ export class ConversationRecorder {
 		}
 		let session: LiveSession;
 		try {
+			const registry = this.deps.tools?.(project, settings) ?? EMPTY_REGISTRY;
+			this.toolCalls = new ToolCallTracker({
+				conversationId: conversation.id,
+				registry,
+				sinceStart: () => this.deps.now() - startedAt,
+				// Only while live: after session.close a result could start a new response.
+				sendResult: (callId, output) =>
+					this.session?.state === 'live' && this.session.sendFunctionResult(callId, output),
+				save: (call) => this.deps.store.saveToolCall(call),
+				onChange: () => this.changed(),
+				debug: (m) => this.deps.debug?.(m),
+				warn: (m) => this.deps.warn?.(m)
+			});
 			const context = await loadPromptContext(
 				this.deps.store,
 				settings,
 				project,
-				this.deps.tools?.(project, settings) ?? [],
+				registry.specs,
 				(m) => this.deps.warn?.(m)
 			);
 			if (this.stopRequested) {
@@ -181,7 +211,9 @@ export class ConversationRecorder {
 				this.finished = this.onEnded(event.reason, event.detail);
 				break;
 			case 'backendEvent':
-				// Tools and delegation arrive in M2 (#14).
+				// Words after the activity line start a new utterance, so the line sits between them.
+				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
+				this.toolCalls?.handle(event.envelope);
 				break;
 		}
 	}
@@ -211,6 +243,12 @@ export class ConversationRecorder {
 	private async saveOutcome(reason: 'stopped' | 'dropped' | 'error', detail?: string) {
 		const conversation = this.conversation;
 		if (!conversation) return;
+		// Hosted calls can't report back any more; local tools finish (they're quick and local).
+		this.toolCalls?.endRunning('The session ended before the call finished.');
+		const sleep = (ms: number) =>
+			this.deps.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms));
+		await this.toolCalls?.settled(sleep(TOOL_SETTLE_MS));
+		this.toolCalls?.endRunning('The call did not finish before the session ended.', ['function']);
 		await this.writer.flush();
 		const fragments = this.transcript?.fragments ?? [];
 

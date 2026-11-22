@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
+import type { JsonValue, ToolCall } from '#lib/store/index.ts';
+import { createRegistry, ToolError, type FunctionTool } from '#lib/tools/registry.ts';
+import { ToolCallTracker } from './tool-calls';
+
+function deferred<T>() {
+	let resolve!: (v: T) => void;
+	let reject!: (e: unknown) => void;
+	const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+	return { promise, resolve, reject };
+}
+
+const echo = (run: FunctionTool['run']): FunctionTool => ({
+	name: 'echo',
+	spec: { definition: { type: 'function', name: 'echo' }, voiceHint: '', backendHint: '' },
+	label: () => 'Echoing…',
+	run
+});
+
+function setup(tools: FunctionTool[] = []) {
+	let clock = 0;
+	const saved: ToolCall[] = [];
+	const sent: [string, JsonValue][] = [];
+	let sendOk = true;
+	const tracker = new ToolCallTracker({
+		conversationId: 'c1',
+		registry: createRegistry(tools),
+		sinceStart: () => clock,
+		sendResult: (id, out) => (sent.push([id, out]), sendOk),
+		save: (call) => (saved.push(call), Promise.resolve()),
+		onChange: () => {}
+	});
+	return {
+		tracker,
+		saved,
+		sent,
+		tick: (ms: number) => (clock += ms),
+		failSends: () => (sendOk = false)
+	};
+}
+
+const done = (item: JsonObject): BackendEnvelope => ({
+	eventType: 'response.output_item.done',
+	event: { type: 'response.output_item.done', item },
+	item
+});
+const added = (item: JsonObject): BackendEnvelope => ({
+	eventType: 'response.output_item.added',
+	event: { type: 'response.output_item.added', item },
+	item
+});
+const fnCall = (callId: string, name: string, args: string): JsonObject => ({
+	type: 'function_call',
+	call_id: callId,
+	name,
+	arguments: args
+});
+
+describe('ToolCallTracker', () => {
+	it('runs a function tool, sends the result and records the call', async () => {
+		const t = setup([echo((args) => Promise.resolve({ echoed: args }))]);
+		t.tick(1500);
+		t.tracker.handle(done(fnCall('call_1', 'echo', '{"x":1}')));
+		expect(t.tracker.list()).toMatchObject([
+			{ status: 'running', label: 'Echoing…', startMs: 1500 }
+		]);
+		await t.tracker.settled();
+		expect(t.sent).toEqual([['call_1', { echoed: { x: 1 } }]]);
+		expect(t.tracker.list()).toMatchObject([
+			{ callId: 'call_1', status: 'done', label: 'Echoing', result: { echoed: { x: 1 } } }
+		]);
+		expect(t.saved.map((c) => c.status)).toEqual(['running', 'done']);
+	});
+
+	it('runs a call delivered twice only once', async () => {
+		let runs = 0;
+		const t = setup([echo(() => Promise.resolve(++runs))]);
+		t.tracker.handle(done(fnCall('call_1', 'echo', '{}')));
+		t.tracker.handle(done(fnCall('call_1', 'echo', '{}')));
+		await t.tracker.settled();
+		expect(runs).toBe(1);
+		expect(t.sent).toHaveLength(1);
+	});
+
+	it('reports unknown tools, bad JSON and tool errors back to the model', async () => {
+		const t = setup([echo(() => Promise.reject(new ToolError('Nothing to save: text is empty.')))]);
+		t.tracker.handle(done(fnCall('a', 'nope', '{}')));
+		t.tracker.handle(done(fnCall('b', 'echo', '{not json')));
+		t.tracker.handle(done(fnCall('c', 'echo', '{}')));
+		await t.tracker.settled();
+		expect(t.sent).toEqual([
+			['a', { error: 'Unknown tool: nope' }],
+			['b', { error: 'The arguments were not valid JSON.' }],
+			['c', { error: 'Nothing to save: text is empty.' }]
+		]);
+		expect(t.tracker.list().map((c) => c.status)).toEqual(['error', 'error', 'error']);
+	});
+
+	it('ignores function calls that are only added, not done', () => {
+		const t = setup([echo(() => Promise.resolve(1))]);
+		t.tracker.handle(added(fnCall('a', 'echo', '{}')));
+		expect(t.tracker.list()).toEqual([]);
+	});
+
+	it('still records the result when the session is already gone', async () => {
+		const gate = deferred<JsonValue>();
+		const t = setup([echo(() => gate.promise)]);
+		t.tracker.handle(done(fnCall('a', 'echo', '{}')));
+		t.failSends();
+		gate.resolve('late');
+		await t.tracker.settled();
+		expect(t.tracker.list()[0]).toMatchObject({ status: 'done', result: 'late' });
+	});
+
+	it('tracks hosted MCP calls from added to done', () => {
+		const t = setup();
+		const item = {
+			type: 'mcp_call',
+			id: 'mcp_1',
+			server_label: 'github',
+			name: 'list_issues',
+			arguments: '{"repo":"a/b"}'
+		};
+		t.tracker.handle(added(item));
+		expect(t.tracker.list()).toMatchObject([
+			{ name: 'github.list_issues', kind: 'mcp', status: 'running', args: { repo: 'a/b' } }
+		]);
+		t.tick(800);
+		t.tracker.handle(done({ ...item, output: '3 issues' }));
+		expect(t.tracker.list()).toMatchObject([{ status: 'done', result: '3 issues', endMs: 800 }]);
+		expect(t.sent).toEqual([]);
+	});
+
+	it('records MCP errors and ends calls still running at session end', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'mcp_call',
+				id: 'm1',
+				server_label: 'github',
+				name: 'x',
+				error: { message: 'Not Found' }
+			})
+		);
+		t.tracker.handle(added({ type: 'mcp_call', id: 'm2', server_label: 'github', name: 'y' }));
+		t.tracker.endRunning('The session ended before the call finished.');
+		expect(t.tracker.list().map((c) => [c.status, c.error])).toEqual([
+			['error', 'Not Found'],
+			['error', 'The session ended before the call finished.']
+		]);
+	});
+
+	it('never mutates a call a snapshot already holds', async () => {
+		const t = setup([echo(() => Promise.resolve(1))]);
+		t.tracker.handle(done(fnCall('a', 'echo', '{}')));
+		const before = t.tracker.list()[0];
+		await t.tracker.settled();
+		expect(before.status).toBe('running');
+	});
+});
+
+describe('ToolCallTracker answers', () => {
+	it('sends exactly one answer even if the done label throws', async () => {
+		const t = setup([
+			{
+				...echo(() => Promise.resolve('ok')),
+				doneLabel: () => {
+					throw new Error('label bug');
+				}
+			}
+		]);
+		t.tracker.handle(done(fnCall('a', 'echo', '{}')));
+		await t.tracker.settled();
+		expect(t.sent).toEqual([['a', 'ok']]);
+		expect(t.tracker.list()[0]).toMatchObject({ status: 'done', label: 'Echoing' });
+	});
+
+	it('starts an activity line only for added MCP calls and done function calls', () => {
+		const fn = fnCall('a', 'echo', '{}');
+		const mcp = { type: 'mcp_call', id: 'm' };
+		expect(ToolCallTracker.startsCall(done(fn))).toBe(true);
+		expect(ToolCallTracker.startsCall(added(fn))).toBe(false);
+		expect(ToolCallTracker.startsCall(added(mcp))).toBe(true);
+		expect(ToolCallTracker.startsCall(done(mcp))).toBe(false);
+	});
+});

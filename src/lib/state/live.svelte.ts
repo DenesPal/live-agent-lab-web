@@ -3,7 +3,10 @@ import { ConversationRecorder, IDLE, type RecorderSnapshot } from '#lib/conversa
 import { holdConversationLock } from '#lib/conversation/locks.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
+import { createRegistry } from '#lib/tools/registry.ts';
+import { saveMemoryTool } from '#lib/tools/save-memory.ts';
 import { conversations } from './conversations.svelte.ts';
+import { memory } from './memory.svelte.ts';
 
 const logger = devLogger('[conversation]');
 
@@ -31,7 +34,13 @@ class LiveConversationState {
 				now: () => Date.now(),
 				newId,
 				lock: holdConversationLock,
-				warn: (m) => logger.warn(m)
+				// Through the shared memory state, so an open memory view updates at once.
+				tools: (p) =>
+					createRegistry([
+						saveMemoryTool({ projectId: p.id, append: (scope, text) => memory.append(scope, text) })
+					]),
+				warn: (m) => logger.warn(m),
+				debug: (m) => logger.debug(m)
 			},
 			(s) => {
 				if (this.recorder !== recorder) return;
