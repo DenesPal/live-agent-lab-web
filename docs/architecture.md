@@ -199,6 +199,37 @@ first. Token counts are
 estimated as characters / 4 (no tokenizer in the bundle); the view warns when
 global + project memory passes 4,000.
 
+Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
+`src/lib/prompts/summary.ts`):
+
+- Runs after any conversation that was kept (Stop, dropped or error with a
+  transcript), with the global settings' **summary model**. Not for
+  conversations repaired at startup (the page was gone).
+- One `POST /v1/responses` with `text.format` = strict JSON schema
+  `{ summary, project_memory, global_memory_changed, global_memory }`. Input:
+  the transcript (with tool calls), both memory documents, fenced in tags.
+- The summary goes on the conversation (`updateConversation`), shown at the
+  top of the read-only view and as the sidebar tooltip; the next session's
+  voice prompt gets it as the recap.
+- Memory is **replaced automatically** with the returned full text, through
+  `Store.updateMemory`. Lines another writer added meanwhile (a late
+  `save_memory`, an edit in the memory view) are appended, not lost (a line
+  deleted or edited meanwhile can come back; acceptable for the PoC).
+- Global memory changes only when the model sets `global_memory_changed`
+  **and** one of the user's own lines asks for it ("globally", "every
+  project", "minden projekt"…): text the assistant relayed from an issue can't
+  rewrite memory that reaches every project.
+- A rewrite that empties a document, or keeps under half of a document of 4+
+  lines, is ignored as a likely mistake.
+- Clear all data and deleting a project cancel a running hook, and it checks
+  that the conversation and project still exist before writing, so nothing
+  deleted comes back. Start waits up to 20 s for the previous hook, so the
+  next session gets the new summary and memory.
+- Refusals and cut-off replies (`status: 'incomplete'`) are reported as such.
+  Transcripts over 200,000 characters are sent as head and tail.
+- The pane shows "Summarising…", then "Summary saved. Memory updated." or
+  the error; the transcript is already saved either way.
+
 ## 7. Prompt assembly (on Start)
 
 | Prompt | Contents |

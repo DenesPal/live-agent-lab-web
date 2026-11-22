@@ -63,6 +63,20 @@
 		<p class="error" role="alert">{snapshot.error}</p>
 	{/if}
 
+	{#if mine && live.hook.status !== 'idle'}
+		<p class={['hook', live.hook.status]} role="status">
+			{#if live.hook.status === 'running'}
+				Summarising the conversation and updating memory…
+			{:else if live.hook.status === 'done'}
+				{live.hook.summarySaved ? 'Summary saved.' : 'No summary came back.'}
+				{live.hook.memoryUpdated ? 'Memory updated.' : 'Memory unchanged.'}
+				<a href={resolve('/p/[projectId]/memory', { projectId: data.projectId })}>Open memory</a>
+			{:else}
+				Couldn't summarise: {live.hook.message} The transcript is saved.
+			{/if}
+		</p>
+	{/if}
+
 	{#if busyElsewhere && live.projectId}
 		<p class="notice">
 			A conversation is running in
@@ -187,5 +201,13 @@
 	.stop {
 		background: var(--danger);
 		border-color: var(--danger);
+	}
+	.hook {
+		font-size: 0.9rem;
+		color: var(--fg-muted);
+		margin: 0.25rem 0 0.5rem;
+	}
+	.hook.error {
+		color: var(--danger);
 	}
 </style>
