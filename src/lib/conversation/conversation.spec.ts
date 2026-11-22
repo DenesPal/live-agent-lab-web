@@ -154,6 +154,27 @@ async function live() {
 }
 
 describe('ConversationRecorder', () => {
+	it('starts the session with global and project memory and the last summary', async () => {
+		const t = setup();
+		await t.store.saveMemory({ scope: 'global', body: '- Prefers short answers', updatedAt: 1 });
+		await t.store.saveMemory({ scope: project.id, body: '- Launch on Friday', updatedAt: 1 });
+		await t.store.saveConversation({
+			id: 'old',
+			projectId: project.id,
+			startedAt: 1,
+			endedAt: 2,
+			summary: 'We cut the export feature.'
+		});
+		await t.recorder.start(settings, project);
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: { instructions: string; delegation: { responses: { instructions: string } } };
+		};
+		const backend = body.session.delegation.responses.instructions;
+		expect(backend).toContain('- Prefers short answers');
+		expect(backend).toContain('- Launch on Friday');
+		expect(body.session.instructions).toContain('We cut the export feature.');
+	});
+
 	it('holds the conversation lock while the session runs', async () => {
 		const t = await live();
 		expect([...t.held]).toEqual(['conv_1']);

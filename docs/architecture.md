@@ -206,6 +206,25 @@ global + project memory passes 4,000.
 | **Voice prompt** (short) | persona, conversation style (backchannel, interruptions, when to delegate), **the available tools and the phrases that should trigger them**, project name, brief recap |
 | **Backend prompt** | global instructions, project instructions, full global + project memory, repo list, how to use `save_memory` and GitHub tools |
 
+Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
+`voice.ts` and `backend.ts`), with snapshot tests. Decisions:
+
+- The session always uses `delegation: { type: 'responses' }` with the
+  effective reasoning model, `tool_choice: 'auto'` and
+  `parallel_tool_calls: false`, even with no tools.
+- Each tool is a `ToolSpec`: its Responses definition plus one line for the
+  voice prompt (the tool and its trigger phrases, the spike lesson) and one
+  for the backend prompt (how to use it). Tools are injected by the caller
+  (`RecorderDeps.tools`), so prompt assembly doesn't depend on tool code.
+- The global standing instructions go in **both** prompts: they often shape
+  how to speak ("be brief").
+- The recap is the summary of the project's latest ended conversation that
+  has one (written by the stop hook, #15), clipped to 800 characters.
+- Empty backend sections say `(empty)` rather than disappearing, so the model
+  knows there is nothing rather than guessing.
+- If memory can't be read at Start, the session starts without it (warning
+  logged) rather than failing.
+
 ## 8. Tools
 
 | Tool | Runs | Notes |
