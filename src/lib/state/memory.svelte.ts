@@ -34,6 +34,12 @@ class MemoryState {
 		return this.put(m);
 	}
 
+	/** Replaces a document atomically from its current body (the stop hook). */
+	async update(scope: MemoryScope, fn: (current: string) => string): Promise<Memory> {
+		const m = await getStore().updateMemory(scope, fn, Date.now());
+		return this.put(m);
+	}
+
 	/** After Clear all data or deleting a project. */
 	forget(scope?: MemoryScope): void {
 		if (scope === undefined) {

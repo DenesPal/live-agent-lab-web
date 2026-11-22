@@ -199,6 +199,26 @@ first. Token counts are
 estimated as characters / 4 (no tokenizer in the bundle); the view warns when
 global + project memory passes 4,000.
 
+Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
+`src/lib/prompts/summary.ts`):
+
+- Runs after any conversation that was kept (Stop, dropped or error with a
+  transcript), with the global settings' **summary model**. Not for
+  conversations repaired at startup (the page was gone).
+- One `POST /v1/responses` with `text.format` = strict JSON schema
+  `{ summary, project_memory, global_memory_changed, global_memory }`. Input:
+  the transcript (with tool calls), both memory documents, fenced in tags.
+- The summary goes on the conversation (`updateConversation`), shown at the
+  top of the read-only view and as the sidebar tooltip; the next session's
+  voice prompt gets it as the recap.
+- Memory is **replaced automatically** with the returned full text, through
+  `Store.updateMemory`. Lines another writer added meanwhile (a late
+  `save_memory`, an edit in the memory view) are appended, not lost. Global
+  memory changes only when `global_memory_changed` is true. A reply that
+  would empty a non-empty document is ignored as a likely mistake.
+- The pane shows "Summarising…", then "Summary saved. Memory updated." or
+  the error; the transcript is already saved either way.
+
 ## 7. Prompt assembly (on Start)
 
 | Prompt | Contents |
