@@ -40,6 +40,7 @@ describe('draft_issues', () => {
 		const added: string[] = [];
 		const tool = draftIssuesTool({
 			repos: ['a/b'],
+			canCreate: true,
 			add: (repo, issues) =>
 				issues.map((i, n): IssueDraft => {
 					added.push(i.title);
@@ -62,5 +63,15 @@ describe('draft_issues', () => {
 		expect(result.next).toContain('after the user agrees');
 		expect(added).toEqual(['One']);
 		expect(tool.spec.usesRepos).toBe(true);
+	});
+
+	it('never offers to create issues without GitHub access', async () => {
+		const tool = draftIssuesTool({ repos: ['a/b'], canCreate: false, add: () => [] });
+		const args = { repo: 'a/b', issues: [{ title: 'One', body: '', labels: [] }] };
+		const result = (await tool.run(args)) as { next: string };
+		expect(result.next).toContain('for the user to copy');
+		expect(result.next).not.toContain('after the user agrees');
+		expect(tool.spec.voiceHint).toContain('cannot create issues');
+		expect(tool.spec.backendHint).not.toContain('GitHub tool');
 	});
 });

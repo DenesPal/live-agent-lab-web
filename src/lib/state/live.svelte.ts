@@ -70,6 +70,7 @@ class LiveConversationState {
 								? [
 										draftIssuesTool({
 											repos: p.repos,
+											canCreate: github !== undefined,
 											add: (repo, issues) => drafts.add(repo, issues)
 										})
 									]

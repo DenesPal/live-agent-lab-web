@@ -78,6 +78,25 @@ describe('DraftBook', () => {
 		expect(t.book.list()[0].status).toBe('draft');
 	});
 
+	it('links the newest draft when the model drafted a revised list', () => {
+		const t = setup();
+		t.book.add('acme/beta', [{ title: 'Login page', body: 'old', labels: [] }]);
+		t.book.add('acme/beta', [{ title: 'Login page', body: 'new', labels: [] }]);
+		t.book.observe(create('Login page', '{"number":7}'));
+		expect(t.book.list().map((d) => [d.id, d.status])).toEqual([
+			['D1', 'draft'],
+			['D2', 'created']
+		]);
+	});
+
+	it('only counts calls from the GitHub server', () => {
+		const t = setup();
+		t.book.add('acme/beta', [{ title: 'Login page', body: '', labels: [] }]);
+		const other = create('Login page', '{"number":7}');
+		t.book.observe({ ...other, item: { ...other.item, server_label: 'jira' } });
+		expect(t.book.list()[0].status).toBe('draft');
+	});
+
 	it('links only one draft per created issue', () => {
 		const t = setup();
 		t.book.add('acme/beta', [
@@ -106,5 +125,29 @@ describe('createdIssue', () => {
 			url: 'https://github.com/a/b/issues/3'
 		});
 		expect(createdIssue('ok', 'a/b')).toBeUndefined();
+		expect(createdIssue({ number: 8 }, 'a/b')).toEqual({
+			number: 8,
+			url: 'https://github.com/a/b/issues/8'
+		});
+	});
+
+	it('never keeps a link that is not a GitHub issue link', () => {
+		expect(createdIssue('{"number":5,"html_url":"javascript:alert(1)"}', 'a/b')).toEqual({
+			number: 5,
+			url: 'https://github.com/a/b/issues/5'
+		});
+		expect(createdIssue('{"url":"https://evil.example/x"}', 'a/b')).toBeUndefined();
+		expect(
+			createdIssue('{"html_url":"javascript:x//https://github.com/a/b/issues/2"}', 'a/b')
+		).toEqual({ number: 2, url: 'https://github.com/a/b/issues/2' });
+	});
+
+	it('takes the link from the URL fields, not from a body that mentions another issue', () => {
+		expect(
+			createdIssue('{"number":6,"body":"See https://github.com/a/b/issues/1"}', 'a/b')
+		).toEqual({ number: 6, url: 'https://github.com/a/b/issues/6' });
+		expect(
+			createdIssue('{"number":6,"html_url":"https://github.com/a/b/issues/1"}', 'a/b')
+		).toEqual({ number: 6, url: 'https://github.com/a/b/issues/6' });
 	});
 });

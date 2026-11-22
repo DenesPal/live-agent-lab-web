@@ -31,5 +31,14 @@ export const DRAFT_ISSUES = {
 	backendHint:
 		'draft_issues: for breakdown work, first call draft_issues with all proposed issues, then read the titles back in a sentence or two and ask whether to create them. Only after the user agrees, create each one with the GitHub tool, using exactly the drafted title and body (that is how the card links to the created issue). Never create without that yes.',
 	result:
-		'The drafts are on screen as cards. Read the titles back briefly and ask whether to create them; create each with the GitHub tool using exactly these titles only after the user agrees.'
+		'The drafts are on screen as cards. Read the titles back briefly and ask whether to create them; create each with the GitHub tool using exactly these titles only after the user agrees.',
+	/** Without a GitHub token: drafts only, nothing can be created. */
+	draftOnly: {
+		voiceHint:
+			'draft_issues: when the user wants to break work down into issues ("split this into issues", "draft the tickets for…"). Drafts appear as cards on screen for the user to copy; read the titles back briefly. You cannot create issues in this session (no GitHub access), so do not offer to.',
+		backendHint:
+			'draft_issues: for breakdown work, call draft_issues with all proposed issues, then read the titles back in a sentence or two. There is no GitHub access in this session: the cards are for the user to copy, so do not offer to create the issues.',
+		result:
+			'The drafts are on screen as cards for the user to copy. Read the titles back briefly. Do not offer to create them: there is no GitHub access in this session.'
+	}
 };

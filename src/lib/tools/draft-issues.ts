@@ -72,8 +72,11 @@ export function parseDraftArgs(
 
 export function draftIssuesTool(deps: {
 	repos: readonly string[];
+	/** Whether the GitHub tool is in the session; without it the prompts never offer to create. */
+	canCreate: boolean;
 	add(repo: string, issues: DraftInput[]): IssueDraft[];
 }): FunctionTool {
+	const texts = deps.canCreate ? DRAFT_ISSUES : DRAFT_ISSUES.draftOnly;
 	const count = (args: JsonValue) => {
 		const issues = isObject(args) && Array.isArray(args.issues) ? args.issues.length : 0;
 		return issues === 1 ? '1 issue' : `${issues} issues`;
@@ -82,8 +85,8 @@ export function draftIssuesTool(deps: {
 		name: 'draft_issues',
 		spec: {
 			definition: DRAFT_ISSUES_DEFINITION,
-			voiceHint: DRAFT_ISSUES.voiceHint,
-			backendHint: DRAFT_ISSUES.backendHint,
+			voiceHint: texts.voiceHint,
+			backendHint: texts.backendHint,
 			usesRepos: true
 		},
 		label: (args) => `Drafting ${count(args)}…`,
@@ -93,7 +96,7 @@ export function draftIssuesTool(deps: {
 			const drafts = deps.add(repo, issues);
 			return Promise.resolve({
 				drafts: drafts.map((d) => ({ id: d.id, repo: d.repo, title: d.title })),
-				next: DRAFT_ISSUES.result
+				next: texts.result
 			});
 		}
 	};

@@ -332,12 +332,18 @@ Built in #17 (issue draft cards):
   or without a token): `{ repo, issues: [{ title, body, labels }] }`, strict
   schema. The repo must be one of the project's. Drafts get short ids (D1,
   D2…), are stored per conversation (schema v5 `drafts`, key
-  `[conversationId, id]`) and show as cards in the transcript.
+  `[conversationId, id]`) and show as cards in the transcript. Without a
+  GitHub token the prompts and the tool result say the cards are to copy and
+  never offer to create them.
 - **Matching by title** (the simpler option): when an `mcp_call` to
   `issue_write` (method `create`) or `create_issue` finishes without error,
-  the first draft with the same repo and title (case and spacing ignored)
-  becomes "Created #N" with a link. Number and link are read from the call's
-  output (JSON `number`/`html_url`/`url`, or an issue URL in the text).
+  a draft with the same repo and title (case and spacing ignored) becomes
+  "Created #N" with a link. If the model drafted a revised list, the newest
+  list's draft wins. Only calls from the `github` server count. Number and
+  link are read from the call's output (JSON `number` and the `html_url`/`url`
+  fields, or an issue URL in plain text); the link is always rebuilt as
+  `https://github.com/owner/name/issues/N`, so the output never lands in an
+  href as is.
 - The convention (draft first, read the titles back, create after a yes) is
   in the prompts and in the tool's result text; it is not enforced.
 - Bodies are shown as written (pre-wrapped text), not rendered as HTML.
