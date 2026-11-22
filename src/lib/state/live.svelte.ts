@@ -21,8 +21,11 @@ function newId(): string {
 export type HookState =
 	| { status: 'idle' }
 	| { status: 'running' }
-	| { status: 'done'; memoryUpdated: boolean }
+	| { status: 'done'; summarySaved: boolean; memoryUpdated: boolean }
 	| { status: 'error'; message: string };
+
+/** How long Start waits for the previous conversation's stop hook. */
+const HOOK_WAIT_MS = 20_000;
 
 class LiveConversationState {
 	snapshot = $state.raw<RecorderSnapshot>(IDLE);
@@ -32,8 +35,15 @@ class LiveConversationState {
 	projectId = $state<string | undefined>();
 	hook = $state.raw<HookState>({ status: 'idle' });
 	private recorder: ConversationRecorder | undefined;
+	/** The stop hook still running, if any, and how to cancel it. */
+	private pendingHook: { done: Promise<void>; abort: AbortController } | undefined;
 
 	async start(settings: Settings, project: Project): Promise<void> {
+		if (this.active) return;
+		// The next conversation should start with the last one's summary and memory.
+		if (this.pendingHook) {
+			await Promise.race([this.pendingHook.done, new Promise((r) => setTimeout(r, HOOK_WAIT_MS))]);
+		}
 		if (this.active) return;
 		this.projectId = project.id;
 		this.hook = { status: 'idle' };
@@ -84,9 +94,14 @@ class LiveConversationState {
 	): Promise<void> {
 		const mine = () => this.recorder === recorder;
 		this.hook = { status: 'running' };
+		const abort = new AbortController();
+		let finish!: () => void;
+		const pending = { done: new Promise<void>((r) => (finish = r)), abort };
+		this.pendingHook = pending;
 		try {
 			const result = await runStopHook(
 				{
+					signal: abort.signal,
 					store: getStore(),
 					fetch: (...args) => fetch(...args),
 					apiBase: settings.apiBase,
@@ -100,16 +115,26 @@ class LiveConversationState {
 			if (mine()) {
 				this.hook = {
 					status: 'done',
+					summarySaved: result.summary !== '',
 					memoryUpdated: result.projectMemoryChanged || result.globalMemoryChanged
 				};
 			}
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);
 			logger.warn(`stop hook failed: ${message}`);
-			if (mine()) this.hook = { status: 'error', message };
+			if (mine() && !abort.signal.aborted) this.hook = { status: 'error', message };
 		} finally {
+			if (this.pendingHook === pending) this.pendingHook = undefined;
+			finish();
 			await conversations.refresh();
 		}
+	}
+
+	/** Before Clear all data or deleting a project: the stop hook must not write anything back. */
+	cancelSummary(): void {
+		this.pendingHook?.abort.abort();
+		this.pendingHook = undefined;
+		if (this.hook.status === 'running') this.hook = { status: 'idle' };
 	}
 
 	/** Called on `pagehide`: closes the session best effort; startup repair handles the rest. */

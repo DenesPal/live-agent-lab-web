@@ -213,9 +213,20 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   voice prompt gets it as the recap.
 - Memory is **replaced automatically** with the returned full text, through
   `Store.updateMemory`. Lines another writer added meanwhile (a late
-  `save_memory`, an edit in the memory view) are appended, not lost. Global
-  memory changes only when `global_memory_changed` is true. A reply that
-  would empty a non-empty document is ignored as a likely mistake.
+  `save_memory`, an edit in the memory view) are appended, not lost (a line
+  deleted or edited meanwhile can come back; acceptable for the PoC).
+- Global memory changes only when the model sets `global_memory_changed`
+  **and** one of the user's own lines asks for it ("globally", "every
+  project", "minden projekt"…): text the assistant relayed from an issue can't
+  rewrite memory that reaches every project.
+- A rewrite that empties a document, or keeps under half of a document of 4+
+  lines, is ignored as a likely mistake.
+- Clear all data and deleting a project cancel a running hook, and it checks
+  that the conversation and project still exist before writing, so nothing
+  deleted comes back. Start waits up to 20 s for the previous hook, so the
+  next session gets the new summary and memory.
+- Refusals and cut-off replies (`status: 'incomplete'`) are reported as such.
+  Transcripts over 200,000 characters are sent as head and tail.
 - The pane shows "Summarising…", then "Summary saved. Memory updated." or
   the error; the transcript is already saved either way.
 

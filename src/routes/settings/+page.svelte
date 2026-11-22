@@ -50,6 +50,7 @@
 			return;
 		}
 		try {
+			live.cancelSummary();
 			await settings.clearAll();
 			live.reset();
 			await Promise.all([projects.refresh(), conversations.refresh()]);

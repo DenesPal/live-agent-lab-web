@@ -68,7 +68,7 @@
 			{#if live.hook.status === 'running'}
 				Summarising the conversation and updating memory…
 			{:else if live.hook.status === 'done'}
-				Summary saved.
+				{live.hook.summarySaved ? 'Summary saved.' : 'No summary came back.'}
 				{live.hook.memoryUpdated ? 'Memory updated.' : 'Memory unchanged.'}
 				<a href={resolve('/p/[projectId]/memory', { projectId: data.projectId })}>Open memory</a>
 			{:else}

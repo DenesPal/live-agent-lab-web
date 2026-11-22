@@ -9,7 +9,22 @@ import {
 	transcriptText
 } from '#lib/prompts/summary.ts';
 import { redactText } from '#lib/redact.ts';
-import { GLOBAL_MEMORY, type MemoryScope, type Project, type Store } from '#lib/store/index.ts';
+import {
+	GLOBAL_MEMORY,
+	type MemoryScope,
+	type Project,
+	type Store,
+	type TranscriptFragment
+} from '#lib/store/index.ts';
+
+/** Longest transcript sent, in characters (head and tail are kept). */
+export const TRANSCRIPT_LIMIT = 200_000;
+
+function capTranscript(text: string): string {
+	if (text.length <= TRANSCRIPT_LIMIT) return text;
+	const half = Math.floor(TRANSCRIPT_LIMIT / 2);
+	return `${text.slice(0, half)}\n[… middle of a long conversation left out …]\n${text.slice(-half)}`;
+}
 
 export interface StopHookDeps {
 	store: Store;
@@ -59,6 +74,62 @@ export function responseText(json: unknown): string {
 		})
 		.filter(Boolean)
 		.join('');
+}
+
+/** Explains a reply without usable output: incomplete or refused. */
+export function replyProblem(json: unknown): string | undefined {
+	if (!json || typeof json !== 'object') return undefined;
+	const r = json as {
+		status?: unknown;
+		incomplete_details?: { reason?: unknown };
+		output?: unknown;
+	};
+	if (r.status === 'incomplete') {
+		const reason =
+			typeof r.incomplete_details?.reason === 'string' ? r.incomplete_details.reason : 'unknown';
+		return `The summary was cut short (${reason}).`;
+	}
+	const output = Array.isArray(r.output) ? (r.output as unknown[]) : [];
+	for (const o of output) {
+		const content = (o as { content?: unknown }).content;
+		for (const c of Array.isArray(content) ? (content as unknown[]) : []) {
+			const part = c as { type?: unknown; refusal?: unknown; text?: unknown };
+			if (part.type === 'refusal') {
+				const why =
+					typeof part.refusal === 'string'
+						? part.refusal
+						: typeof part.text === 'string'
+							? part.text
+							: '';
+				return `The model refused to summarise${why ? `: ${redactText(why)}` : '.'}`;
+			}
+		}
+	}
+	return undefined;
+}
+
+/** Words that mean "remember this for every project" (English and Hungarian). */
+export const GLOBAL_REQUEST =
+	/\b(global(ly)?|every project|all (my )?projects|in general|globális(an)?|minden projekt\w*|általános(an)?)\b/i;
+
+/** The user (not the assistant or relayed text) asked for a global memory change. */
+export function userAskedGlobal(fragments: readonly TranscriptFragment[]): boolean {
+	return fragments.some((f) => f.speaker === 'user' && GLOBAL_REQUEST.test(f.text));
+}
+
+/**
+ * A rewrite that drops most of a document is far more likely a mistake (or
+ * injected text) than a request. Empty replies and ones that keep under half
+ * of a document of 4+ lines are refused.
+ */
+export function plausibleRewrite(base: string, proposed: string): boolean {
+	const before = lines(base);
+	const after = new Set(lines(proposed));
+	if (before.length === 0) return true;
+	if (after.size === 0) return false;
+	if (before.length < 4) return true;
+	const kept = before.filter((l) => after.has(l)).length;
+	return kept * 2 >= before.length;
 }
 
 export function parseSummary(text: string): SummaryOutput {
@@ -125,7 +196,7 @@ export async function runStopHook(
 				instructions: SUMMARY_INSTRUCTIONS,
 				input: summaryInput({
 					projectName: project.name,
-					transcript: transcriptText(fragments, toolCalls),
+					transcript: capTranscript(transcriptText(fragments, toolCalls)),
 					globalMemory: globalDoc.body,
 					projectMemory: projectDoc.body
 				}),
@@ -153,16 +224,23 @@ export async function runStopHook(
 	} catch {
 		throw new StopHookError('The Responses API returned something other than JSON.');
 	}
+	const problem = replyProblem(json);
+	if (problem) throw new StopHookError(problem);
 	const out = parseSummary(responseText(json));
+
+	// Deleted meanwhile (Clear all data, project deleted, the user moved on): write nothing.
+	const gone = async () =>
+		deps.signal?.aborted === true ||
+		!(await store.getConversation(conversationId)) ||
+		!(await store.getProject(project.id));
+	if (await gone()) throw new StopHookError('The conversation was deleted; nothing was saved.');
 
 	const summary = out.summary.trim();
 	if (summary) await store.updateConversation(conversationId, { summary });
 
-	// A rewrite that empties a non-empty document is far more likely a mistake than a request.
-	const safe = (base: string, proposed: string) => !(proposed.trim() === '' && base.trim() !== '');
 	let projectMemoryChanged = false;
-	if (normalize(out.project_memory) !== normalize(projectDoc.body)) {
-		if (safe(projectDoc.body, out.project_memory)) {
+	if (normalize(out.project_memory) !== normalize(projectDoc.body) && !(await gone())) {
+		if (plausibleRewrite(projectDoc.body, out.project_memory)) {
 			await deps.updateMemory(project.id, (current) =>
 				mergeMemory(projectDoc.body, current, out.project_memory)
 			);
@@ -170,8 +248,14 @@ export async function runStopHook(
 		}
 	}
 	let globalMemoryChanged = false;
-	if (out.global_memory_changed && normalize(out.global_memory) !== normalize(globalDoc.body)) {
-		if (safe(globalDoc.body, out.global_memory)) {
+	// Global memory reaches every project: change it only when the user's own words asked.
+	if (
+		out.global_memory_changed &&
+		userAskedGlobal(fragments) &&
+		normalize(out.global_memory) !== normalize(globalDoc.body) &&
+		!(await gone())
+	) {
+		if (plausibleRewrite(globalDoc.body, out.global_memory)) {
 			await deps.updateMemory(GLOBAL_MEMORY, (current) =>
 				mergeMemory(globalDoc.body, current, out.global_memory)
 			);

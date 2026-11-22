@@ -44,6 +44,7 @@ class ProjectsState {
 		if ((await store.listConversations(id)).some((c) => running.has(c.id))) {
 			throw new StoreError('A conversation in this project is running. Stop it first.');
 		}
+		live.cancelSummary();
 		await store.deleteProject(id);
 		if (live.projectId === id) live.reset();
 		memory.forget(id);
