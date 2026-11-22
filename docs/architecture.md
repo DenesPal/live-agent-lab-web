@@ -1,8 +1,8 @@
 # svelte-gpt-live — architecture (PoC)
 
-Status: draft, 2026-11-21. Supersedes nothing yet; derived from the
-[prototype plan](https://claude.ai/artifact/KCC45R4NAUMttHf1mvyT4Z) and the
-[architecture options](https://claude.ai/artifact/ByVnmpzzVMBaCzyuV2TBFH).
+Status: accepted for the PoC, 2026-11-22. Work plan: [roadmap.md](roadmap.md).
+API details: [gpt-live-protocol.md](gpt-live-protocol.md). Derived from an
+earlier prototype plan and architecture options comparison, kept privately.
 
 ## 1. Goal and scope
 
@@ -21,7 +21,8 @@ reopening conversations, cost optimisation.
 
 ## 2. Architecture choice
 
-Closest to **option B** of the options doc, minus the session route:
+Closest to **option B** of the earlier comparison (GPT-Live direct from the
+browser, tools in the browser), minus its session route:
 
 ```
 Browser (SvelteKit SPA)
@@ -133,7 +134,7 @@ Two levels: **global** and **project**. Each is one markdown document.
 |---|---|---|
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
-| GitHub MCP | OpenAI (hosted MCP) | read issues/milestones; writes gated |
+| GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
 
 **No write gate in the PoC.** The model writes to GitHub directly via hosted
 MCP. Safety comes from scoping, three layers:
@@ -169,16 +170,17 @@ a click on the draft card.
 
 ## 10. Open questions
 
-- ❓ GitHub issue creation via MCP not yet tried; minimal `allowed_tools`
-  list still to be recorded.
-- ❓ Echo on laptop speakers not tested explicitly.
+- ❓ Minimal `allowed_tools` list: record the real GitHub MCP tool names
+  (issue #16).
 
-Resolved 2026-11-21: no write gate (§8); token scoping (§8); tool-call UI and
-error handling (§8); spike checks 0–8 passed in direct mode, including
-fine-grained PAT auth for GitHub MCP and Hungarian with English terms (§3).
+Resolved: no write gate (§8); token scoping (§8); tool-call UI and error
+handling (§8); spike checks 0–8 passed in direct mode, including fine-grained
+PAT auth for GitHub MCP and Hungarian with English terms (§3); GitHub issue
+create, close and read with comments via MCP (2026-11-22); browser echo
+cancellation works on laptop speakers, no headphones needed (2026-11-22).
 
 Learned from the spike: the voice model only delegates reliably when the voice
-prompt names the tools (§7).
+prompt names the tools (§7). Confirmed with a follow-up run on 2026-11-22.
 
 ## 11. Risks
 
@@ -191,8 +193,11 @@ prompt names the tools (§7).
 
 ## 12. Later
 
+Parked in issue #18:
+
 - Sync via Google Drive (app data folder, Google sign-in in the browser) or a
   backend — swap in behind `Store`.
 - SvelteKit session endpoint to keep the key off the browser.
 - Memory updates as an approvable diff.
-- Optional push-to-talk.
+- GitHub write confirmation.
+- Optional push-to-talk; reopening conversations.

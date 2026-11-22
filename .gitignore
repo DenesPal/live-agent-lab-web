@@ -155,3 +155,20 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# --- svelte-gpt-live ---
+
+# SvelteKit adapter-static output (the Node template only ignores build/Release)
+/build/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+
+# Local-only spike (also ignored by spike/.gitignore)
+/spike/
+
+# Personal working notes, kept local on purpose
+/docs/handoff.md
+/docs/roadmap.md
