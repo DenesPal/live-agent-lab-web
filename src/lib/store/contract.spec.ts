@@ -87,6 +87,46 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(await store.listFragments('none')).toEqual([]);
 	});
 
+	it('orders conversations with equal start times by id', async () => {
+		const store = create();
+		await store.saveConversation(conversation('b', 5));
+		await store.saveConversation(conversation('c', 5));
+		await store.saveConversation(conversation('a', 5));
+		expect((await store.listConversations()).map((c) => c.id)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('merges concurrent conversation patches without losing fields', async () => {
+		const store = create();
+		await store.saveConversation(conversation('a', 1));
+		const [x, y] = await Promise.all([
+			store.updateConversation('a', { endedAt: 9, endReason: 'stopped' }),
+			store.updateConversation('a', { summary: 'We planned.' })
+		]);
+		expect(x?.endedAt).toBe(9);
+		expect(y?.summary).toBe('We planned.');
+		expect(await store.getConversation('a')).toEqual({
+			id: 'a',
+			startedAt: 1,
+			endedAt: 9,
+			endReason: 'stopped',
+			summary: 'We planned.'
+		});
+		expect(await store.updateConversation('missing', { summary: 'x' })).toBeUndefined();
+		expect(await store.getConversation('missing')).toBeUndefined();
+	});
+
+	it('deletes a conversation with its fragments only', async () => {
+		const store = create();
+		await store.saveConversation(conversation('a', 1));
+		await store.saveConversation(conversation('b', 2));
+		await store.saveFragment(fragment('a', 0, 'x'));
+		await store.saveFragment(fragment('b', 0, 'y'));
+		await store.deleteConversation('a');
+		expect((await store.listConversations()).map((c) => c.id)).toEqual(['b']);
+		expect(await store.listFragments('a')).toEqual([]);
+		expect(await store.listFragments('b')).toHaveLength(1);
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
@@ -100,13 +140,22 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 });
 
 describe('IndexedDB store persistence', () => {
-	it('keeps data across store instances (page reload)', async () => {
+	it('keeps data after the connection is closed and reopened (page reload)', async () => {
 		const name = 'persistence-test';
 		const first = createIndexedDbStore(name);
 		await first.saveConversation(conversation('a', 1));
 		await first.saveFragment(fragment('a', 0, 'kept'));
+		first.close();
 		const second = createIndexedDbStore(name);
 		expect(await second.getConversation('a')).toEqual(conversation('a', 1));
 		expect((await second.listFragments('a'))[0].text).toBe('kept');
+		second.close();
+	});
+
+	it('reopens after close', async () => {
+		const store = createIndexedDbStore('reopen-test');
+		await store.saveConversation(conversation('a', 1));
+		store.close();
+		expect(await store.getConversation('a')).toEqual(conversation('a', 1));
 	});
 });

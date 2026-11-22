@@ -1,9 +1,18 @@
-// The app's Store. Components import `getStore()` from here and nothing else.
+// The app's Store. Components import `getStore()` and the types from here.
 import { createIndexedDbStore } from './indexeddb';
 import { createMemoryStore } from './memory';
 import type { Store } from './types';
 
-export * from './types';
+export {
+	DEFAULT_SETTINGS,
+	StoreError,
+	type Conversation,
+	type JsonValue,
+	type Settings,
+	type Speaker,
+	type Store,
+	type TranscriptFragment
+} from './types';
 
 let store: Store | undefined;
 

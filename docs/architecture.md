@@ -108,6 +108,13 @@ Implemented in `src/lib/store` (#5). Decisions made while building it:
   settings fields get defaults without a migration.
 - `getStore()` returns the IndexedDB store, or the in-memory one where
   IndexedDB doesn't exist (tests).
+- `updateConversation(id, patch)` merges fields in one transaction, so the
+  session end (`endedAt`, usage) and the stop hook (`summary`) can't overwrite
+  each other.
+- Schema upgrades across tabs: an open older tab closes its connection when a
+  newer version needs it (`blocking`); if it can't, the new tab shows "close
+  the other tabs". A failed or terminated connection is reopened on the next
+  call. `clearAll` clears every object store, including ones added later.
 
 ```ts
 interface Store {
@@ -120,6 +127,8 @@ interface Store {
   listConversations(): Promise<Conversation[]>;     // newest first
   getConversation(id: string): Promise<Conversation | undefined>;
   saveConversation(c: Conversation): Promise<void>;
+  updateConversation(id: string, patch: Partial<Conversation>): Promise<Conversation | undefined>;
+  deleteConversation(id: string): Promise<void>;   // with its fragments
   saveFragment(f: TranscriptFragment): Promise<void>;   // upsert by (conversationId, seq)
   listFragments(conversationId: string): Promise<TranscriptFragment[]>;
   clearAll(): Promise<void>;

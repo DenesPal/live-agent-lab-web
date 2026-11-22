@@ -49,6 +49,10 @@ export interface Conversation {
 	endedAt?: number;
 	/** Why the session ended: 'stopped', 'dropped', 'error', … */
 	endReason?: string;
+	/** Short label for the sidebar, from the first user words. */
+	title?: string;
+	/** Error message when the session failed. */
+	error?: string;
 	summary?: string;
 	/** Usage as reported by the API (`session.closed`), kept verbatim. */
 	usage?: JsonValue;
@@ -73,10 +77,21 @@ export interface Store {
 	getSettings(): Promise<Settings>;
 	saveSettings(settings: Settings): Promise<void>;
 
-	/** Newest first. */
+	/** Newest first (ties by id). */
 	listConversations(): Promise<Conversation[]>;
 	getConversation(id: string): Promise<Conversation | undefined>;
 	saveConversation(conversation: Conversation): Promise<void>;
+	/**
+	 * Merges `patch` into the stored conversation atomically, so writers of
+	 * different fields (session end, stop-hook summary) don't overwrite each
+	 * other. Returns the result, or undefined when the conversation is gone.
+	 */
+	updateConversation(
+		id: string,
+		patch: Partial<Omit<Conversation, 'id'>>
+	): Promise<Conversation | undefined>;
+	/** Deletes the conversation and its fragments. */
+	deleteConversation(id: string): Promise<void>;
 
 	/** Insert or replace by (conversationId, seq). */
 	saveFragment(fragment: TranscriptFragment): Promise<void>;
@@ -98,6 +113,15 @@ export interface Store {
  */
 export function toPlain<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** Newest first; ties broken by id so every Store orders the same way. */
+export function byNewest(a: Conversation, b: Conversation): number {
+	return b.startedAt - a.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+export class StoreError extends Error {
+	override name = 'StoreError';
 }
 
 export function withDefaults(stored: Partial<Settings> | undefined): Settings {
