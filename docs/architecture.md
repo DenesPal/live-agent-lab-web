@@ -194,6 +194,11 @@ a click on the draft card.
 - Connection drop: `failed`/`closed` end at once; `disconnected` gets a 3 s
   grace period (it often recovers by itself), then ends. A closed data channel
   also ends the session. No reconnect.
+- `close()` may race `start()` at any await: the mic from a pending permission
+  prompt is released, the session-create request is aborted, and `start()`
+  returns quietly. A `session.closed` the client didn't ask for ends the
+  session as `dropped` ("closed by the server"). API error text is redacted
+  before it reaches events or the UI.
 - Tolerant dispatcher: transcript text is read from `delta ?? text ??
   content`; any `session.usage*` event counts as usage; the first event of
   every type is logged (redacted) in dev so the ❓ names can be pinned.

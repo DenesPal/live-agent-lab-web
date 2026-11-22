@@ -83,10 +83,12 @@ describe('dispatcher', () => {
 	it('never throws on junk and logs unknown types once', () => {
 		const { d, logger } = setup();
 		expect(d.dispatch('not json')).toEqual([]);
+		expect(d.dispatch('still not json')).toEqual([]);
 		expect(d.dispatch(42)).toEqual([]);
 		expect(d.dispatch('[1,2]')).toEqual([]);
 		expect(d.dispatch(msg({ type: 'something.new', x: 1 }))).toEqual([]);
 		expect(d.dispatch(msg({ type: 'something.new', x: 2 }))).toEqual([]);
+		expect(logger.lines.filter((l) => l.includes('non-JSON'))).toHaveLength(1);
 		expect(logger.lines.filter((l) => l.includes('unknown event type something.new'))).toHaveLength(
 			1
 		);

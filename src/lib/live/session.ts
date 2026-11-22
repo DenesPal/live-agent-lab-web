@@ -28,12 +28,16 @@ export function apiErrorMessage(status: number, body: string): { message: string
 		const json = JSON.parse(body) as { error?: { message?: unknown; code?: unknown } };
 		const message = typeof json.error?.message === 'string' ? json.error.message : undefined;
 		const code = typeof json.error?.code === 'string' ? json.error.code : undefined;
-		if (message) return { message: `HTTP ${status}: ${message}`, code };
+		if (message) return { message: redactText(`HTTP ${status}: ${message}`), code };
 	} catch {
 		// not JSON
 	}
 	const text = redactText(body.trim()).slice(0, 300);
 	return { message: `HTTP ${status}${text ? `: ${text}` : ''}` };
+}
+
+function errorMessage(e: unknown): string {
+	return redactText(e instanceof Error ? e.message : String(e));
 }
 
 export function createSession(options: SessionOptions, deps: SessionDeps): LiveSession {
@@ -49,6 +53,8 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 	let disconnectTimer: unknown;
 	let closedWaiter: (() => void) | undefined;
 	let closing: Promise<void> | undefined;
+	/** Cancels the in-flight session-create request when the session ends early. */
+	let abort: AbortController | undefined;
 	/** Reads `state` without TypeScript narrowing: callbacks change it across awaits. */
 	const current = (): LiveState => state;
 
@@ -57,7 +63,7 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			try {
 				listener(event);
 			} catch (e) {
-				deps.logger.warn(`listener threw on ${event.type}: ${String(e)}`);
+				deps.logger.warn(`listener threw on ${event.type}: ${errorMessage(e)}`);
 			}
 		}
 	}
@@ -93,6 +99,7 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 		if (state === 'ended') return;
 		state = 'ended';
 		closedWaiter?.();
+		abort?.abort();
 		cleanup();
 		emit({ type: 'ended', reason, detail });
 	}
@@ -105,13 +112,21 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			}
 			emit(event);
 			// After emitting, so listeners see `closed` (with usage) before `ended`.
-			if (event.type === 'closed') closedWaiter?.();
+			if (event.type === 'closed') {
+				if (closedWaiter) closedWaiter();
+				else end('dropped', 'closed by the server');
+			}
 		}
 	}
 
 	function onConnectionState() {
 		const s = pc?.connectionState;
 		deps.logger.debug(`peer connection ${s}`);
+		if (state === 'closing' && (s === 'failed' || s === 'closed')) {
+			// No session.closed can arrive any more: finish the close now.
+			closedWaiter?.();
+			return;
+		}
 		if (state !== 'live' && state !== 'connecting') return;
 		if (s === 'failed' || s === 'closed') {
 			end('dropped', `connection ${s}`);
@@ -157,42 +172,53 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 	async function start(): Promise<void> {
 		if (state !== 'idle') throw new LiveError('A session can only be started once.');
 		state = 'connecting';
+		/** Every await can race with close() or a drop; stop quietly when it did. */
+		const cancelled = () => current() !== 'connecting';
 		try {
+			let stream: MediaStream;
 			try {
-				mic = await deps.getUserMedia(MIC_CONSTRAINTS);
+				stream = await deps.getUserMedia(MIC_CONSTRAINTS);
 			} catch (e) {
-				throw new LiveError(
-					`Microphone unavailable: ${e instanceof Error ? e.message : String(e)}`,
-					undefined,
-					'microphone'
-				);
+				throw new LiveError(`Microphone unavailable: ${errorMessage(e)}`, undefined, 'microphone');
 			}
-			if (current() !== 'connecting') return; // closed while waiting for the mic
-			const track = mic.getAudioTracks()[0];
+			if (cancelled()) {
+				// Closed while the permission prompt was open: release the mic we just got.
+				stream.getTracks().forEach((t) => t.stop());
+				return;
+			}
+			mic = stream;
+			const track = stream.getAudioTracks()[0];
 			if (!track) throw new LiveError('No microphone track.', undefined, 'microphone');
 
-			pc = deps.createPeerConnection();
-			pc.ontrack = (e) => {
-				const stream = e.streams[0];
-				if (stream) deps.playRemoteAudio(stream);
+			const peer = deps.createPeerConnection();
+			pc = peer;
+			peer.ontrack = (e) => {
+				const remote = e.streams[0];
+				if (remote) deps.playRemoteAudio(remote);
 			};
-			pc.onconnectionstatechange = onConnectionState;
-			pc.addTrack(track, mic);
+			peer.onconnectionstatechange = onConnectionState;
+			peer.addTrack(track, stream);
 
 			// The data channel must exist before the offer.
-			dc = pc.createDataChannel('oai-events');
-			dc.onmessage = (e) => onMessage(e.data);
-			dc.onclose = () => {
+			const channel = peer.createDataChannel('oai-events');
+			dc = channel;
+			channel.onmessage = (e) => onMessage(e.data);
+			channel.onclose = () => {
 				if (state === 'live' || state === 'connecting') end('dropped', 'data channel closed');
+				else if (state === 'closing') closedWaiter?.();
 			};
 
-			await pc.setLocalDescription(await pc.createOffer());
-			await waitForIce(pc);
-			const sdp = pc.localDescription?.sdp;
+			const offer = await peer.createOffer();
+			if (cancelled()) return;
+			await peer.setLocalDescription(offer);
+			if (cancelled()) return;
+			await waitForIce(peer);
+			if (cancelled()) return;
+			const sdp = peer.localDescription?.sdp;
 			if (!sdp) throw new LiveError('No local SDP offer.');
-			if (current() !== 'connecting') return;
 
 			let response: Response;
+			abort = new AbortController();
 			try {
 				response = await deps.fetch(`${opts.apiBase}/v1/live/sessions`, {
 					method: 'POST',
@@ -200,16 +226,21 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 						'Content-Type': 'application/json',
 						Authorization: `Bearer ${opts.apiKey}`
 					},
-					body: JSON.stringify({ session: opts.session, transport: { type: 'webrtc', sdp } })
+					body: JSON.stringify({ session: opts.session, transport: { type: 'webrtc', sdp } }),
+					signal: abort.signal
 				});
 			} catch (e) {
+				if (cancelled()) return; // aborted by close()
 				throw new LiveError(
-					`Could not reach ${opts.apiBase}: ${e instanceof Error ? e.message : String(e)}`,
+					`Could not reach ${opts.apiBase}: ${errorMessage(e)}`,
 					undefined,
 					'network'
 				);
 			}
 			const body = await response.text();
+			// If close() won the race after the server created the session, it can't be told to
+			// close (no data channel yet); the server ends it when WebRTC never connects.
+			if (cancelled()) return;
 			if (!response.ok) {
 				const { message, code } = apiErrorMessage(response.status, body);
 				throw new LiveError(message, response.status, code);
@@ -226,11 +257,10 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 				// handled below
 			}
 			if (!answer) throw new LiveError('Session created but no SDP answer in the response.');
-			if (current() !== 'connecting') return;
-			await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+			await peer.setRemoteDescription({ type: 'answer', sdp: answer });
 			deps.logger.debug(`session created ${sessionId ?? '(no id)'}`);
 		} catch (e) {
-			const err = e instanceof LiveError ? e : new LiveError(String(e));
+			const err = e instanceof LiveError ? e : new LiveError(errorMessage(e));
 			if (current() !== 'ended') {
 				emit({ type: 'error', message: err.message, code: err.code });
 				end('error', err.message);
@@ -279,6 +309,12 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 		start,
 		send,
 		sendFunctionResult(callId: string, output: JsonValue) {
+			// Both events or neither: an item without response.create would stall the backend.
+			if (!dc || dc.readyState !== 'open') {
+				deps.logger.warn(`data channel not open, function result for ${callId} dropped`);
+				return false;
+			}
+			// Strings go through as-is (already serialized); everything else is JSON-encoded.
 			const ok = send({
 				type: 'response.item.create',
 				item: {

@@ -290,3 +290,120 @@ describe('apiErrorMessage', () => {
 // Type check: the fake deps satisfy the real interface.
 const _deps: SessionDeps = fakeEnv().deps;
 void _deps;
+
+function deferred<T>() {
+	let resolve!: (v: T) => void;
+	let reject!: (e: unknown) => void;
+	const promise = new Promise<T>((res, rej) => {
+		resolve = res;
+		reject = rej;
+	});
+	return { promise, resolve, reject };
+}
+
+const flush = async () => {
+	for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+describe('createSession: close() racing start()', () => {
+	it('releases the mic when closed during the permission prompt', async () => {
+		const env = fakeEnv();
+		const mic = deferred<MediaStream>();
+		const real = env.deps;
+		env.deps = { ...real, getUserMedia: () => mic.promise };
+		const session = createSession(options, env.deps);
+		const events: LiveEvent[] = [];
+		session.on((e) => events.push(e));
+		const started = session.start();
+		await session.close();
+		mic.resolve(await real.getUserMedia(MIC_CONSTRAINTS));
+		await expect(started).resolves.toBeUndefined();
+		expect(env.track.stopped).toBe(true);
+		expect(env.pc.channels).toHaveLength(0);
+		expect(events.map((e) => e.type)).toEqual(['ended']);
+	});
+
+	it('returns quietly when closed during ICE gathering', async () => {
+		const env = fakeEnv();
+		env.pc.setLocalDescription = (d) => {
+			env.pc.localDescription = { sdp: d.sdp ?? '' };
+			env.pc.iceGatheringState = 'gathering';
+			return Promise.resolve();
+		};
+		const session = createSession(options, env.deps);
+		const started = session.start();
+		await flush();
+		await session.close();
+		env.clock.advance(3000);
+		await expect(started).resolves.toBeUndefined();
+		expect(env.requests).toHaveLength(0);
+	});
+
+	it('aborts the session-create request when closed during it', async () => {
+		const env = fakeEnv();
+		let signal: AbortSignal | undefined;
+		const response = deferred<Response>();
+		env.deps = {
+			...env.deps,
+			fetch: (_input, init) => {
+				signal = init?.signal ?? undefined;
+				signal?.addEventListener('abort', () =>
+					response.reject(new DOMException('aborted', 'AbortError'))
+				);
+				return response.promise;
+			}
+		};
+		const session = createSession(options, env.deps);
+		const started = session.start();
+		await flush();
+		expect(signal).toBeDefined();
+		await session.close();
+		expect(signal?.aborted).toBe(true);
+		await expect(started).resolves.toBeUndefined();
+		expect(session.state).toBe('ended');
+	});
+});
+
+describe('createSession: server and channel edge cases', () => {
+	it('ends when the server sends session.closed unasked', async () => {
+		const { dc, events, session, env } = await startedSession();
+		dc.receive({ type: 'session.closed', usage: { total_tokens: 1 } });
+		expect(session.state).toBe('ended');
+		expect(events.slice(-2)).toEqual([
+			{ type: 'closed', usage: { total_tokens: 1 } },
+			{ type: 'ended', reason: 'dropped', detail: 'closed by the server' }
+		]);
+		expect(env.track.stopped).toBe(true);
+	});
+
+	it('finishes closing at once when the connection fails meanwhile', async () => {
+		const { session, env } = await startedSession();
+		const closed = session.close();
+		env.pc.setConnectionState('failed');
+		await closed;
+		expect(session.state).toBe('ended');
+		expect(env.clock.pending).toBe(0);
+	});
+
+	it('sends neither function-result event when the channel is closed', async () => {
+		const { session, dc } = await startedSession();
+		dc.readyState = 'closing';
+		expect(session.sendFunctionResult('c', 'x')).toBe(false);
+		expect(dc.sent).toEqual([]);
+	});
+
+	it('redacts secrets echoed in API error messages', async () => {
+		const fake = ['github', 'pat', 'ABCDEFGHIJKLMNOP9876'].join('_');
+		const env = fakeEnv(
+			() =>
+				new Response(JSON.stringify({ error: { message: `bad header Bearer ${fake}` } }), {
+					status: 400
+				})
+		);
+		const err = await createSession(options, env.deps)
+			.start()
+			.catch((e: unknown) => e);
+		expect((err as LiveError).message).not.toContain(fake);
+		expect((err as LiveError).message).toContain('github_pat_…9876');
+	});
+});

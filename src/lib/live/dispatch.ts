@@ -47,6 +47,12 @@ export interface Dispatcher {
 
 export function createDispatcher(logger: Logger): Dispatcher {
 	const seen = new Set<string>();
+	/** Warns once per kind of malformed message, so a noisy channel can't flood the console. */
+	const warnOnce = (kind: string, message: string) => {
+		if (seen.has(`!${kind}`)) return;
+		seen.add(`!${kind}`);
+		logger.warn(message);
+	};
 
 	/** Logs the first event of every type (redacted, truncated) so field names can be pinned. */
 	function logFirst(type: string, ev: JsonObject) {
@@ -60,14 +66,17 @@ export function createDispatcher(logger: Logger): Dispatcher {
 	return {
 		dispatch(raw) {
 			if (typeof raw !== 'string') {
-				logger.warn('ignored non-text data-channel message');
+				warnOnce('binary', 'ignored non-text data-channel message (logged once)');
 				return [];
 			}
 			let parsed: JsonValue;
 			try {
 				parsed = JSON.parse(raw) as JsonValue;
 			} catch {
-				logger.warn(`ignored non-JSON data-channel message: ${redactText(raw).slice(0, 200)}`);
+				warnOnce(
+					'json',
+					`ignored non-JSON data-channel message (logged once): ${redactText(raw).slice(0, 200)}`
+				);
 				return [];
 			}
 			if (!isObject(parsed)) return [];
