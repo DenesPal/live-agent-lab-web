@@ -1,0 +1,186 @@
+// Runs one voice conversation: starts the live session, builds the transcript
+// from deltas, persists everything through the Store, and ends cleanly on
+// Stop, connection drop or error. UI-independent; the Svelte wrapper mirrors
+// its snapshots into reactive state.
+import type { LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
+import type {
+	Conversation,
+	JsonValue,
+	Settings,
+	Store,
+	TranscriptFragment
+} from '#lib/store/index.ts';
+import { buildSessionConfig } from '#lib/prompts/session.ts';
+import { TranscriptBuilder, titleFrom } from './transcript';
+import { createFragmentWriter, type FragmentWriter } from './writer';
+
+export type RecorderStatus = 'idle' | 'connecting' | 'live' | 'closing' | 'ended' | 'error';
+
+export interface RecorderSnapshot {
+	status: RecorderStatus;
+	/** Shown in the pane. */
+	error?: string;
+	/** Set once the conversation exists in the store. */
+	conversation?: Conversation;
+	fragments: readonly TranscriptFragment[];
+}
+
+export interface RecorderDeps {
+	store: Store;
+	createSession(options: SessionOptions): LiveSession;
+	now(): number;
+	newId(): string;
+	/** Called for internal failures that shouldn't stop the conversation (e.g. a failed write). */
+	warn?(message: string): void;
+}
+
+export const IDLE: RecorderSnapshot = Object.freeze({ status: 'idle', fragments: [] });
+
+export class ConversationRecorder {
+	private status: RecorderStatus = 'idle';
+	private error: string | undefined;
+	private conversation: Conversation | undefined;
+	private transcript: TranscriptBuilder | undefined;
+	private writer: FragmentWriter;
+	private session: LiveSession | undefined;
+	private usage: JsonValue | undefined;
+	private finished: Promise<void> | undefined;
+
+	constructor(
+		private readonly deps: RecorderDeps,
+		private readonly onChange: (snapshot: RecorderSnapshot) => void
+	) {
+		this.writer = createFragmentWriter(deps.store, (e) =>
+			this.deps.warn?.(`could not save transcript: ${String(e)}`)
+		);
+	}
+
+	snapshot(): RecorderSnapshot {
+		return {
+			status: this.status,
+			error: this.error,
+			conversation: this.conversation && { ...this.conversation },
+			fragments: [...(this.transcript?.fragments ?? [])]
+		};
+	}
+
+	private changed() {
+		this.onChange(this.snapshot());
+	}
+
+	/** Creates the conversation and connects. Resolves when the session is created or has failed. */
+	async start(settings: Settings): Promise<void> {
+		if (this.status !== 'idle') throw new Error('This recorder was already started.');
+		const startedAt = this.deps.now();
+		this.conversation = { id: this.deps.newId(), startedAt };
+		this.transcript = new TranscriptBuilder(this.conversation.id, startedAt);
+		this.status = 'connecting';
+		this.changed();
+		await this.deps.store.saveConversation(this.conversation);
+
+		const session = this.deps.createSession({
+			apiBase: settings.apiBase,
+			apiKey: settings.openaiKey,
+			session: buildSessionConfig(settings)
+		});
+		this.session = session;
+		session.on((event) => this.onEvent(event));
+		try {
+			await session.start();
+		} catch {
+			// The session emitted `error` and `ended`; onEnded saved the outcome.
+		}
+		await this.finished;
+	}
+
+	/** Ends the conversation (no-op when already ended). */
+	async stop(): Promise<void> {
+		if (!this.session) return;
+		if (this.status === 'live' || this.status === 'connecting') {
+			this.status = 'closing';
+			this.changed();
+		}
+		await this.session.close();
+		await this.finished;
+	}
+
+	private onEvent(event: LiveEvent) {
+		switch (event.type) {
+			case 'started':
+				if (this.status === 'connecting') {
+					this.status = 'live';
+					this.changed();
+				}
+				break;
+			case 'transcriptDelta': {
+				if (!this.transcript) return;
+				const fragment = this.transcript.applyDelta(event.speaker, event.text, this.deps.now());
+				this.writer.write(fragment);
+				this.changed();
+				break;
+			}
+			case 'usage':
+				this.usage = event.usage;
+				break;
+			case 'closed':
+				if (event.usage !== undefined) this.usage = event.usage;
+				break;
+			case 'error':
+				this.error = event.message;
+				this.changed();
+				break;
+			case 'ended':
+				this.finished = this.onEnded(event.reason, event.detail);
+				break;
+			case 'backendEvent':
+				// Tools and delegation arrive in M2 (#14).
+				break;
+		}
+	}
+
+	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
+		const conversation = this.conversation;
+		if (!conversation) return;
+		await this.writer.flush();
+		const fragments = this.transcript?.fragments ?? [];
+
+		if (fragments.length === 0) {
+			// Nothing was said: don't leave an empty conversation behind.
+			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
+			this.conversation = undefined;
+			if (reason === 'error') {
+				this.status = 'error';
+				this.error ??= detail ?? 'The session failed.';
+			} else {
+				this.status = 'ended';
+				if (reason === 'dropped') this.error = `Connection lost (${detail ?? 'dropped'}).`;
+			}
+			this.changed();
+			return;
+		}
+
+		const ended: Conversation = {
+			...conversation,
+			endedAt: this.deps.now(),
+			endReason: reason,
+			title: titleFrom(fragments),
+			...(this.usage !== undefined && { usage: this.usage }),
+			...(reason === 'error' && { error: this.error ?? detail }),
+			...(reason === 'dropped' && { error: `Connection lost (${detail ?? 'dropped'}).` })
+		};
+		this.conversation = ended;
+		await this.safely(() => this.deps.store.saveConversation(ended));
+		if (reason === 'dropped')
+			this.error = 'Connection lost. The session ended; the transcript is saved.';
+		this.status = reason === 'error' ? 'error' : 'ended';
+		this.changed();
+	}
+
+	private async safely(fn: () => Promise<void>) {
+		try {
+			await fn();
+		} catch (e) {
+			this.deps.warn?.(`could not save conversation: ${String(e)}`);
+		}
+	}
+}

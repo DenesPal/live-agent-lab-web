@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import { createSession } from '#lib/live/session.ts';
+import { fakeEnv, type FakeEnv } from '#lib/live/fakes.ts';
+import { createMemoryStore } from '#lib/store/memory.ts';
+import { DEFAULT_SETTINGS, type Store, type TranscriptFragment } from '#lib/store/index.ts';
+import { ConversationRecorder, type RecorderSnapshot } from './recorder';
+import { TranscriptBuilder, titleFrom } from './transcript';
+import { createFragmentWriter } from './writer';
+
+const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
+
+describe('TranscriptBuilder', () => {
+	it('extends the open utterance and starts a new one on speaker change', () => {
+		const t = new TranscriptBuilder('c', 1000);
+		t.applyDelta('user', 'Hel', 1100);
+		t.applyDelta('user', 'lo', 1200);
+		t.applyDelta('assistant', 'Hi', 1300);
+		t.applyDelta('assistant', ' there', 1400);
+		t.applyDelta('user', 'Next', 1500);
+		expect(t.fragments.map((f) => [f.seq, f.speaker, f.text, f.startMs, f.endMs])).toEqual([
+			[0, 'user', 'Hello', 100, 200],
+			[1, 'assistant', 'Hi there', 300, 400],
+			[2, 'user', 'Next', 500, 500]
+		]);
+	});
+
+	it('replaces updated fragments with new objects', () => {
+		const t = new TranscriptBuilder('c', 0);
+		const first = t.applyDelta('user', 'a', 0);
+		const second = t.applyDelta('user', 'b', 1);
+		expect(second).not.toBe(first);
+		expect(first.text).toBe('a');
+		expect(t.fragments[0]).toBe(second);
+	});
+
+	it('closeTurns starts fresh utterances', () => {
+		const t = new TranscriptBuilder('c', 0);
+		t.applyDelta('assistant', 'a', 0);
+		t.closeTurns();
+		t.applyDelta('assistant', 'b', 1);
+		expect(t.fragments).toHaveLength(2);
+	});
+});
+
+describe('titleFrom', () => {
+	const f = (speaker: TranscriptFragment['speaker'], text: string, seq = 0) => ({
+		conversationId: 'c',
+		seq,
+		speaker,
+		startMs: 0,
+		endMs: 0,
+		text
+	});
+	it('uses the first user words, truncated', () => {
+		expect(titleFrom([f('assistant', 'Hi'), f('user', '  plan   the   launch ', 1)])).toBe(
+			'plan the launch'
+		);
+		expect(titleFrom([f('user', 'x'.repeat(80))], 10)).toBe('xxxxxxxxx…');
+		expect(titleFrom([f('assistant', 'Hi')])).toBeUndefined();
+	});
+});
+
+describe('createFragmentWriter', () => {
+	it('coalesces updates and keeps the latest text', async () => {
+		const saved: string[] = [];
+		const base = createMemoryStore();
+		const store: Store = {
+			...base,
+			saveFragment: async (fr) => {
+				saved.push(fr.text);
+				await base.saveFragment(fr);
+			}
+		};
+		const w = createFragmentWriter(store);
+		const fr = (text: string) => ({
+			conversationId: 'c',
+			seq: 0,
+			speaker: 'user' as const,
+			startMs: 0,
+			endMs: 0,
+			text
+		});
+		w.write(fr('a'));
+		w.write(fr('ab'));
+		w.write(fr('abc'));
+		await w.flush();
+		expect(saved.at(-1)).toBe('abc');
+		expect(saved.length).toBeLessThanOrEqual(2);
+		expect((await base.listFragments('c'))[0].text).toBe('abc');
+	});
+
+	it('reports errors and keeps going', async () => {
+		const errors: unknown[] = [];
+		const store: Store = {
+			...createMemoryStore(),
+			saveFragment: () => Promise.reject(new Error('quota'))
+		};
+		const w = createFragmentWriter(store, (e) => errors.push(e));
+		w.write({ conversationId: 'c', seq: 0, speaker: 'user', startMs: 0, endMs: 0, text: 'a' });
+		await w.flush();
+		expect(errors).toHaveLength(1);
+	});
+});
+
+function setup(env: FakeEnv = fakeEnv()) {
+	const store = createMemoryStore();
+	let clock = 10_000;
+	let ids = 0;
+	const snapshots: RecorderSnapshot[] = [];
+	const recorder = new ConversationRecorder(
+		{
+			store,
+			createSession: (options) => createSession(options, env.deps),
+			now: () => clock,
+			newId: () => `conv_${++ids}`
+		},
+		(s) => snapshots.push(s)
+	);
+	return {
+		env,
+		store,
+		recorder,
+		snapshots,
+		last: () => snapshots.at(-1)!,
+		tick: (ms: number) => (clock += ms),
+		dc: () => env.pc.channels[0]
+	};
+}
+
+async function live() {
+	const t = setup();
+	await t.recorder.start(settings);
+	t.dc().open();
+	t.dc().receive({ type: 'session.started', session: { id: 's' } });
+	return t;
+}
+
+describe('ConversationRecorder', () => {
+	it('creates the conversation on start and goes live on session.started', async () => {
+		const t = setup();
+		const starting = t.recorder.start(settings);
+		expect(t.last().status).toBe('connecting');
+		await starting;
+		expect((await t.store.listConversations()).map((c) => c.id)).toEqual(['conv_1']);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		expect(t.last().status).toBe('live');
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: { model: string };
+		};
+		expect(body.session.model).toBe(settings.voiceModel);
+	});
+
+	it('streams the transcript into snapshots and the store', async () => {
+		const t = await live();
+		t.tick(500);
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Plan ' });
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'the launch' });
+		t.tick(500);
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Sure.' });
+		expect(t.last().fragments.map((f) => [f.speaker, f.text])).toEqual([
+			['user', 'Plan the launch'],
+			['assistant', 'Sure.']
+		]);
+		const stopping = t.recorder.stop();
+		expect(t.last().status).toBe('closing');
+		t.dc().receive({ type: 'session.closed', usage: { total_tokens: 42 } });
+		await stopping;
+
+		expect(t.last().status).toBe('ended');
+		const [saved] = await t.store.listConversations();
+		expect(saved).toMatchObject({
+			id: 'conv_1',
+			endReason: 'stopped',
+			title: 'Plan the launch',
+			usage: { total_tokens: 42 }
+		});
+		expect(saved.endedAt).toBeGreaterThan(saved.startedAt);
+		expect((await t.store.listFragments('conv_1')).map((f) => f.text)).toEqual([
+			'Plan the launch',
+			'Sure.'
+		]);
+	});
+
+	it('keeps the transcript when the connection drops', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Hello' });
+		t.env.pc.setConnectionState('failed');
+		await t.recorder.stop();
+		expect(t.last().status).toBe('ended');
+		expect(t.last().error).toMatch(/Connection lost/);
+		const [saved] = await t.store.listConversations();
+		expect(saved.endReason).toBe('dropped');
+		expect(await t.store.listFragments(saved.id)).toHaveLength(1);
+	});
+
+	it('shows API errors and leaves no empty conversation', async () => {
+		const env = fakeEnv(
+			() => new Response('{"error":{"message":"Incorrect API key"}}', { status: 401 })
+		);
+		const t = setup(env);
+		await t.recorder.start(settings);
+		expect(t.last()).toMatchObject({ status: 'error', error: 'HTTP 401: Incorrect API key' });
+		expect(await t.store.listConversations()).toEqual([]);
+	});
+
+	it('drops a conversation where nothing was said', async () => {
+		const t = await live();
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(t.last().status).toBe('ended');
+		expect(await t.store.listConversations()).toEqual([]);
+	});
+
+	it('keeps the latest usage when session.closed has none', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		t.dc().receive({ type: 'session.usage.updated', usage: { total_tokens: 7 } });
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect((await t.store.listConversations())[0].usage).toEqual({ total_tokens: 7 });
+	});
+
+	it('can only start once', async () => {
+		const t = await live();
+		await expect(t.recorder.start(settings)).rejects.toThrow(/already started/);
+	});
+});
