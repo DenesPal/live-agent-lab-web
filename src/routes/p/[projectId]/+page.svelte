@@ -93,7 +93,12 @@
 	{/if}
 
 	{#if status !== 'idle'}
-		<Transcript fragments={snapshot.fragments} toolCalls={snapshot.toolCalls} live={live.active} />
+		<Transcript
+			fragments={snapshot.fragments}
+			toolCalls={snapshot.toolCalls}
+			drafts={snapshot.drafts}
+			live={live.active}
+		/>
 	{:else}
 		<div class="intro">
 			<p>

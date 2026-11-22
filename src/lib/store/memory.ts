@@ -1,6 +1,7 @@
 // In-memory Store, for tests and as a fallback when IndexedDB is unavailable.
 /* eslint-disable @typescript-eslint/require-await -- synchronous implementation of an async interface */
 import {
+	byDrafted,
 	byNewest,
 	byStart,
 	toPlain,
@@ -8,6 +9,7 @@ import {
 	defaultProject,
 	emptyMemory,
 	type Conversation,
+	type IssueDraft,
 	type Memory,
 	type Project,
 	type Settings,
@@ -24,18 +26,21 @@ export function createMemoryStore(): Store {
 	/** Every collection, so clearAll can't miss one added later. */
 	const memories = new Map<string, Memory>();
 	const toolCalls = new Map<string, ToolCall>();
+	const drafts = new Map<string, IssueDraft>();
 	const collections: Map<string, unknown>[] = [
 		projects,
 		conversations,
 		fragments,
 		memories,
-		toolCalls
+		toolCalls,
+		drafts
 	];
 	const callKey = (conversationId: string, callId: string) => `${conversationId}\u0000${callId}`;
 	const dropConversation = (id: string) => {
 		conversations.delete(id);
 		for (const [key, f] of fragments) if (f.conversationId === id) fragments.delete(key);
 		for (const [key, t] of toolCalls) if (t.conversationId === id) toolCalls.delete(key);
+		for (const [key, d] of drafts) if (d.conversationId === id) drafts.delete(key);
 	};
 	const fragmentKey = (conversationId: string, seq: number) => `${conversationId}\u0000${seq}`;
 
@@ -86,6 +91,15 @@ export function createMemoryStore(): Store {
 		},
 		async deleteConversation(id) {
 			dropConversation(id);
+		},
+		async saveDraft(draft) {
+			drafts.set(callKey(draft.conversationId, draft.id), toPlain(draft));
+		},
+		async listDrafts(conversationId) {
+			return [...drafts.values()]
+				.filter((d) => d.conversationId === conversationId)
+				.sort(byDrafted)
+				.map((d) => toPlain(d));
 		},
 		async saveToolCall(call) {
 			toolCalls.set(callKey(call.conversationId, call.callId), toPlain(call));

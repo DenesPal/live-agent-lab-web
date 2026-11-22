@@ -44,7 +44,7 @@
 		<p class="error">{c.error}</p>
 	{/if}
 
-	<Transcript fragments={data.fragments} toolCalls={data.toolCalls} />
+	<Transcript fragments={data.fragments} toolCalls={data.toolCalls} drafts={data.drafts} />
 </section>
 
 <style>

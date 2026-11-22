@@ -4,6 +4,7 @@ import { holdConversationLock } from '#lib/conversation/locks.ts';
 import { runStopHook } from '#lib/conversation/stop-hook.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
+import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
 import { githubTool } from '#lib/tools/github.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
 import { saveMemoryTool } from '#lib/tools/save-memory.ts';
@@ -56,14 +57,23 @@ class LiveConversationState {
 				newId,
 				lock: holdConversationLock,
 				// Through the shared memory state, so an open memory view updates at once.
-				tools: (p, effective) => {
+				tools: (p, effective, { drafts }) => {
 					const github = githubTool(effective.githubToken, p.repos);
 					return createRegistry(
 						[
 							saveMemoryTool({
 								projectId: p.id,
 								append: (scope, text) => memory.append(scope, text)
-							})
+							}),
+							// Cards are useful even before a token is set: the user can copy them.
+							...(p.repos.length > 0
+								? [
+										draftIssuesTool({
+											repos: p.repos,
+											add: (repo, issues) => drafts.add(repo, issues)
+										})
+									]
+								: [])
 						],
 						github ? [github] : []
 					);

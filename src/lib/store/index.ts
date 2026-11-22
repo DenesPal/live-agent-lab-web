@@ -11,6 +11,7 @@ export {
 	GLOBAL_MEMORY,
 	StoreError,
 	type Conversation,
+	type IssueDraft,
 	type JsonValue,
 	type Memory,
 	type MemoryScope,

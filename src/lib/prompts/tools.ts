@@ -18,3 +18,18 @@ export const GITHUB = {
 	backendHint:
 		'GitHub MCP tools: list, read, search, create and update issues and comments, read files. Use only the repositories listed above, by their exact owner/name; with several, use the first unless the user names another (do not ask which). "My issues" means this project\'s issues, not issues assigned to the user. Create or change an issue only when the user asks for it, and say its number afterwards. Read files instead of guessing their content.'
 };
+
+export const DRAFT_ISSUES = {
+	description:
+		'Show proposed GitHub issues to the user as draft cards on screen, before creating them. Use for any breakdown into several issues, or when an issue needs a longer body.',
+	repoDescription: 'The repository, as owner/name, from the project repository list.',
+	titleDescription: 'Short issue title.',
+	bodyDescription: 'Issue body in markdown: context, acceptance criteria.',
+	labelsDescription: 'Labels, or an empty list.',
+	voiceHint:
+		'draft_issues: when the user wants to break work down into issues ("split this into issues", "draft the tickets for…"). Drafts appear as cards on screen; read the titles back briefly and create them only after the user says yes.',
+	backendHint:
+		'draft_issues: for breakdown work, first call draft_issues with all proposed issues, then read the titles back in a sentence or two and ask whether to create them. Only after the user agrees, create each one with the GitHub tool, using exactly the drafted title and body (that is how the card links to the created issue). Never create without that yes.',
+	result:
+		'The drafts are on screen as cards. Read the titles back briefly and ask whether to create them; create each with the GitHub tool using exactly these titles only after the user agrees.'
+};

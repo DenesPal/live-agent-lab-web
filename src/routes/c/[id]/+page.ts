@@ -10,9 +10,10 @@ export const load: PageLoad = async ({ params }) => {
 	const store = getStore();
 	const conversation = await store.getConversation(params.id);
 	if (!conversation) error(404, 'Conversation not found');
-	const [fragments, toolCalls] = await Promise.all([
+	const [fragments, toolCalls, drafts] = await Promise.all([
 		store.listFragments(params.id),
-		store.listToolCalls(params.id)
+		store.listToolCalls(params.id),
+		store.listDrafts(params.id)
 	]);
-	return { conversation, fragments, toolCalls };
+	return { conversation, fragments, toolCalls, drafts };
 };
