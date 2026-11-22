@@ -185,6 +185,20 @@ Two levels: **global** and **project**. Each is one markdown document.
 - Startup memory budget: ~4,000 tokens total (API startup history cap is
   ~8k tokens / 128 messages).
 
+Built in #12: the `memory` object store (schema v3) holds one `Memory`
+document per scope, keyed by `'global'` or the project id; a missing document
+reads as empty. Deleting a project deletes its memory. All writers (memory
+view, `save_memory`, stop hook) go through one shared state
+(`src/lib/state/memory.svelte.ts`), so a change shows up in an open memory
+view at once. Appends (`save_memory`, the stop hook) use
+`Store.updateMemory`, a read-modify-write in one IndexedDB transaction, so
+overlapping writers never drop a note. The view edits a draft: if the
+document changes underneath an unsaved draft it says so and Save becomes
+Overwrite with a confirmation; leaving the page with an unsaved draft asks
+first. Token counts are
+estimated as characters / 4 (no tokenizer in the bundle); the view warns when
+global + project memory passes 4,000.
+
 ## 7. Prompt assembly (on Start)
 
 | Prompt | Contents |

@@ -40,6 +40,22 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 
 export type Speaker = 'user' | 'assistant';
 
+/** `'global'` or a project id. */
+export type MemoryScope = string;
+export const GLOBAL_MEMORY: MemoryScope = 'global';
+
+/** One markdown document of memory (docs/architecture.md §6). */
+export interface Memory {
+	scope: MemoryScope;
+	body: string;
+	/** Epoch ms; 0 when never saved. */
+	updatedAt: number;
+}
+
+export function emptyMemory(scope: MemoryScope): Memory {
+	return { scope, body: '', updatedAt: 0 };
+}
+
 /** A folder of conversations with its own settings (docs/architecture.md §5). */
 export interface Project {
 	id: string;
@@ -108,7 +124,7 @@ export interface Store {
 	listProjects(): Promise<Project[]>;
 	getProject(id: string): Promise<Project | undefined>;
 	saveProject(project: Project): Promise<void>;
-	/** Deletes the project with its conversations and their fragments. */
+	/** Deletes the project with its conversations, their fragments and its memory. */
 	deleteProject(id: string): Promise<void>;
 
 	/** Newest first (ties by id); only the project's when `projectId` is given. */
@@ -134,8 +150,16 @@ export interface Store {
 
 	/** Delete everything, settings included. */
 	clearAll(): Promise<void>;
+	/** The memory document for `'global'` or a project id; empty when never saved. */
+	getMemory(scope: MemoryScope): Promise<Memory>;
+	saveMemory(memory: Memory): Promise<void>;
+	/**
+	 * Read-modify-write of one memory document in a single transaction, so
+	 * concurrent writers (save_memory, the stop hook, another tab) can't drop
+	 * each other's notes. `update` must be synchronous.
+	 */
+	updateMemory(scope: MemoryScope, update: (body: string) => string, now: number): Promise<Memory>;
 
-	// TODO(M2 #12): memory — getMemory(scope), saveMemory.
 	// TODO(M2 #14): tool calls stored with the conversation.
 	// TODO(M3 #17): issue drafts.
 }
