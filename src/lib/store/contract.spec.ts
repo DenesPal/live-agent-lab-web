@@ -182,12 +182,26 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(await store.listFragments('a')).toEqual([]);
 	});
 
+	it('returns empty memory, then saves global and project memory separately', async () => {
+		const store = create();
+		expect(await store.getMemory('global')).toEqual({ scope: 'global', body: '', updatedAt: 0 });
+		await store.saveMemory({ scope: 'global', body: '- likes short answers', updatedAt: 5 });
+		await store.saveMemory({ scope: 'p1', body: '- uses SvelteKit', updatedAt: 6 });
+		expect((await store.getMemory('global')).body).toBe('- likes short answers');
+		expect((await store.getMemory('p1')).body).toBe('- uses SvelteKit');
+		await store.deleteProject('p1');
+		expect((await store.getMemory('p1')).body).toBe('');
+		expect((await store.getMemory('global')).body).toBe('- likes short answers');
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
 		await store.saveConversation(conversation('a', 1));
 		await store.saveFragment(fragment('a', 0, 'x'));
+		await store.saveMemory({ scope: 'global', body: 'x', updatedAt: 1 });
 		await store.clearAll();
+		expect((await store.getMemory('global')).body).toBe('');
 		expect(await store.getSettings()).toEqual(DEFAULT_SETTINGS);
 		expect(await store.listConversations()).toEqual([]);
 		expect(await store.listFragments('a')).toEqual([]);

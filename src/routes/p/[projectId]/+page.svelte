@@ -49,6 +49,7 @@
 		<div>
 			<p class="project">
 				{project?.name}
+				<a href={resolve('/p/[projectId]/memory', { projectId: data.projectId })}>Memory</a>
 				<a href={resolve('/p/[projectId]/settings', { projectId: data.projectId })}>
 					Project settings
 				</a>

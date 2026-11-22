@@ -53,6 +53,15 @@
 					</a>
 					<a
 						class="gear"
+						href={resolve('/p/[projectId]/memory', { projectId: project.id })}
+						title="Project memory"
+						aria-label="Memory for {project.name}"
+						onclick={() => onnavigate?.()}
+					>
+						✎
+					</a>
+					<a
+						class="gear"
 						href={resolve('/p/[projectId]/settings', { projectId: project.id })}
 						title="Project settings"
 						aria-label="Settings for {project.name}"

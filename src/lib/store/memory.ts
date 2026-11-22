@@ -5,7 +5,9 @@ import {
 	toPlain,
 	withDefaults,
 	defaultProject,
+	emptyMemory,
 	type Conversation,
+	type Memory,
 	type Project,
 	type Settings,
 	type Store,
@@ -18,7 +20,8 @@ export function createMemoryStore(): Store {
 	const conversations = new Map<string, Conversation>();
 	const fragments = new Map<string, TranscriptFragment>();
 	/** Every collection, so clearAll can't miss one added later. */
-	const collections: Map<string, unknown>[] = [projects, conversations, fragments];
+	const memories = new Map<string, Memory>();
+	const collections: Map<string, unknown>[] = [projects, conversations, fragments, memories];
 	const fragmentKey = (conversationId: string, seq: number) => `${conversationId}\u0000${seq}`;
 
 	return {
@@ -43,6 +46,7 @@ export function createMemoryStore(): Store {
 		},
 		async deleteProject(id) {
 			projects.delete(id);
+			memories.delete(id);
 			for (const c of [...conversations.values()]) {
 				if (c.projectId !== id) continue;
 				conversations.delete(c.id);
@@ -82,6 +86,13 @@ export function createMemoryStore(): Store {
 				.filter((f) => f.conversationId === conversationId)
 				.sort((a, b) => a.seq - b.seq)
 				.map((f) => toPlain(f));
+		},
+		async getMemory(scope) {
+			const m = memories.get(scope);
+			return m ? toPlain(m) : emptyMemory(scope);
+		},
+		async saveMemory(m) {
+			memories.set(m.scope, toPlain(m));
 		},
 		async clearAll() {
 			settings = undefined;

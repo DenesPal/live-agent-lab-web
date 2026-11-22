@@ -14,7 +14,9 @@ import {
 	withDefaults,
 	DEFAULT_PROJECT_ID,
 	defaultProject,
+	emptyMemory,
 	type Conversation,
+	type Memory,
 	type Project,
 	type Settings,
 	type Store,
@@ -22,13 +24,14 @@ import {
 } from './types';
 
 export const DB_NAME = 'svelte-gpt-live';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 const SETTINGS_KEY = 'settings';
 
 interface Schema extends DBSchema {
 	kv: { key: string; value: Partial<Settings> };
 	projects: { key: string; value: Project };
+	memory: { key: string; value: Memory };
 	conversations: {
 		key: string;
 		value: Conversation;
@@ -66,6 +69,10 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 					tx.objectStore('conversations').createIndex('projectId', 'projectId');
 					// Request errors abort the upgrade anyway; this keeps them from being unhandled.
 					migrateToProjects(tx).catch(() => tx.abort());
+				}
+				if (oldVersion < 3) {
+					// Memory documents (#12), keyed by scope: 'global' or a project id.
+					db.createObjectStore('memory', { keyPath: 'scope' });
 				}
 			},
 			blocked() {
@@ -158,10 +165,14 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 			await (await db()).put('projects', toPlain(p));
 		},
 		async deleteProject(id) {
-			const tx = (await db()).transaction(['projects', 'conversations', 'fragments'], 'readwrite');
+			const tx = (await db()).transaction(
+				['projects', 'conversations', 'fragments', 'memory'],
+				'readwrite'
+			);
 			const ids = await tx.objectStore('conversations').index('projectId').getAllKeys(id);
 			await Promise.all([
 				tx.objectStore('projects').delete(id),
+				tx.objectStore('memory').delete(id),
 				...ids.flatMap((cid) => [
 					tx.objectStore('conversations').delete(cid),
 					tx.objectStore('fragments').delete(fragmentRange(cid))
@@ -210,6 +221,12 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		},
 		async listFragments(conversationId) {
 			return (await db()).getAll('fragments', fragmentRange(conversationId));
+		},
+		async getMemory(scope) {
+			return (await (await db()).get('memory', scope)) ?? emptyMemory(scope);
+		},
+		async saveMemory(m) {
+			await (await db()).put('memory', toPlain(m));
 		},
 		async clearAll() {
 			const d = await db();

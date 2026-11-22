@@ -4,6 +4,7 @@ import { newProject } from '#lib/projects.ts';
 import { getStore, StoreError, type Project } from '#lib/store/index.ts';
 import { conversations } from './conversations.svelte.ts';
 import { live } from './live.svelte.ts';
+import { memory } from './memory.svelte.ts';
 
 function newId(): string {
 	return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -45,6 +46,7 @@ class ProjectsState {
 		}
 		await store.deleteProject(id);
 		if (live.projectId === id) live.reset();
+		memory.forget(id);
 		await Promise.all([this.refresh(), conversations.refresh()]);
 	}
 }
