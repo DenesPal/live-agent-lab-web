@@ -33,6 +33,16 @@ function parseArgs(raw: unknown): { args: JsonValue; ok: boolean } {
 	}
 }
 
+/** An item's `error` field as redacted text, or undefined when there is none. */
+function errorOf(error: unknown): string | undefined {
+	if (error === undefined || error === null || error === '') return undefined;
+	const message =
+		typeof error === 'string'
+			? error
+			: (str((error as { message?: unknown }).message) ?? JSON.stringify(error));
+	return redactText(message);
+}
+
 const errorText = (e: unknown) => redactText(e instanceof Error ? e.message : String(e));
 
 export class ToolCallTracker {
@@ -55,13 +65,7 @@ export class ToolCallTracker {
 		const done = envelope.eventType === 'response.output_item.done';
 		if (item.type === 'function_call' && done) this.runFunction(item);
 		else if (item.type === 'mcp_call' && (added || done)) this.trackMcp(item, done);
-		else if (item.type === 'mcp_list_tools' && done) {
-			const tools = Array.isArray(item.tools) ? item.tools : [];
-			const names = tools.map((t) =>
-				t && typeof t === 'object' && !Array.isArray(t) ? str(t.name) : undefined
-			);
-			this.deps.debug?.(`MCP tools offered: ${names.filter(Boolean).join(', ')}`);
-		}
+		else if (item.type === 'mcp_list_tools' && done) this.listedTools(item);
 	}
 
 	/** Waits for running function tools (used before the final save), at most `timeout`. */
@@ -76,7 +80,13 @@ export class ToolCallTracker {
 	/** Whether this item starts an activity line (the transcript closes open utterances first). */
 	static startsCall(envelope: BackendEnvelope): boolean {
 		const type = envelope.item?.type;
+		const item = envelope.item;
+		const failedList =
+			type === 'mcp_list_tools' &&
+			envelope.eventType === 'response.output_item.done' &&
+			((item?.error ?? null) !== null || !Array.isArray(item?.tools) || item.tools.length === 0);
 		return (
+			failedList ||
 			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
 			(type === 'mcp_call' && envelope.eventType === 'response.output_item.added')
 		);
@@ -137,6 +147,35 @@ export class ToolCallTracker {
 		void run.finally(() => this.pending.delete(run));
 	}
 
+	/** The tools a hosted MCP server offered; a failure or an empty list becomes an error line. */
+	private listedTools(item: JsonObject) {
+		const server = str(item.server_label) ?? 'mcp';
+		const tools = Array.isArray(item.tools) ? item.tools : [];
+		const names = tools
+			.map((t) => (t && typeof t === 'object' && !Array.isArray(t) ? str(t.name) : undefined))
+			.filter((n): n is string => !!n);
+		this.deps.debug?.(`MCP tools offered by ${server}: ${names.join(', ') || '(none)'}`);
+		const error = errorOf(item.error);
+		if (!error && names.length > 0) return;
+		// Once per server: every delegated turn may list the tools again.
+		const callId = `${server}.list_tools`;
+		if (this.calls.has(callId)) return;
+		this.add({
+			callId,
+			name: `${server}.list_tools`,
+			kind: 'mcp',
+			args: {},
+			label: `Connecting to ${server}…`
+		});
+		this.update(callId, {
+			status: 'error',
+			error:
+				error ??
+				`No ${server} tools available (the allowed tool names may not match the server's).`,
+			endMs: this.deps.sinceStart()
+		});
+	}
+
 	private trackMcp(item: JsonObject, done: boolean) {
 		const id = str(item.id);
 		if (!id) return;
@@ -152,15 +191,11 @@ export class ToolCallTracker {
 				label: `${name}…`
 			});
 		if (!done || call.status !== 'running') return;
-		const error = item.error;
-		if (error !== undefined && error !== null && error !== '') {
-			const message =
-				typeof error === 'string'
-					? error
-					: (str((error as JsonObject).message) ?? JSON.stringify(error));
+		const message = errorOf(item.error);
+		if (message) {
 			this.update(id, {
 				status: 'error',
-				error: redactText(message),
+				error: message,
 				endMs: this.deps.sinceStart()
 			});
 		} else {

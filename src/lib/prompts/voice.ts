@@ -31,6 +31,10 @@ export function projectLine(name: string): string {
 	return `You are talking about the project: ${name}.`;
 }
 
+export function reposLine(repos: readonly string[]): string {
+	return repos.length ? `Its GitHub repositories: ${repos.join(', ')}.` : '';
+}
+
 export function recapSection(recap: string): string {
 	return `Earlier in this project (latest summary):\n${recap}`;
 }

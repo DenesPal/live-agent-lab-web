@@ -92,10 +92,15 @@ describe('voicePrompt', () => {
 		expect(text).toContain(saveMemory.voiceHint);
 	});
 
-	it('stays short: no memory or repos', () => {
+	it('stays short: no memory; repo names only when a tool can reach them', () => {
 		const text = voicePrompt(full);
 		expect(text).not.toContain('Launch date');
 		expect(text).not.toContain('acme/beta');
+		const withGithub = voicePrompt({
+			...full,
+			tools: [...full.tools, { ...saveMemory, usesRepos: true }]
+		});
+		expect(withGithub).toContain('Its GitHub repositories: acme/beta, acme/docs.');
 		expect(text).toContain('the project: Beta launch.');
 		expect(text).toContain('Speak Hungarian');
 	});

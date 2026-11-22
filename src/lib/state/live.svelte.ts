@@ -4,6 +4,7 @@ import { holdConversationLock } from '#lib/conversation/locks.ts';
 import { runStopHook } from '#lib/conversation/stop-hook.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
+import { githubTool } from '#lib/tools/github.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
 import { saveMemoryTool } from '#lib/tools/save-memory.ts';
 import { conversations } from './conversations.svelte.ts';
@@ -55,10 +56,18 @@ class LiveConversationState {
 				newId,
 				lock: holdConversationLock,
 				// Through the shared memory state, so an open memory view updates at once.
-				tools: (p) =>
-					createRegistry([
-						saveMemoryTool({ projectId: p.id, append: (scope, text) => memory.append(scope, text) })
-					]),
+				tools: (p, effective) => {
+					const github = githubTool(effective.githubToken, p.repos);
+					return createRegistry(
+						[
+							saveMemoryTool({
+								projectId: p.id,
+								append: (scope, text) => memory.append(scope, text)
+							})
+						],
+						github ? [github] : []
+					);
+				},
 				warn: (m) => logger.warn(m),
 				debug: (m) => logger.debug(m)
 			},

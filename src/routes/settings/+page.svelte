@@ -200,8 +200,12 @@
 				'github-token-help'
 			)}
 			<small id="github-token-help">
-				Used from milestone 3. Fine-grained token, selected test repos only: Issues read/write,
-				Contents read-only, Metadata read-only, everything else none.
+				Lets the colleague read and create issues and read files in the repositories you list in a
+				project's settings. Create a <strong>fine-grained</strong> personal access token for the
+				<strong>selected repositories only</strong>, with <strong>Issues: read and write</strong>,
+				<strong>Contents: read-only</strong> and Metadata: read-only (automatic); everything else none.
+				There is no confirmation step: the model creates and edits issues directly, so the token's scope
+				is the safety limit. Project boards are out of reach.
 			</small>
 		</section>
 
