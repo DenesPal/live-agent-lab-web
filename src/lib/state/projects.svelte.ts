@@ -1,7 +1,9 @@
 // Projects for the sidebar and pages.
+import { liveConversationIds } from '#lib/conversation/locks.ts';
 import { newProject } from '#lib/projects.ts';
-import { getStore, type Project } from '#lib/store/index.ts';
+import { getStore, StoreError, type Project } from '#lib/store/index.ts';
 import { conversations } from './conversations.svelte.ts';
+import { live } from './live.svelte.ts';
 
 function newId(): string {
 	return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -34,8 +36,15 @@ class ProjectsState {
 		await this.refresh();
 	}
 
+	/** Deletes the project with its conversations; refuses while one of them is live in any tab. */
 	async remove(id: string): Promise<void> {
-		await getStore().deleteProject(id);
+		const store = getStore();
+		const running = await liveConversationIds();
+		if ((await store.listConversations(id)).some((c) => running.has(c.id))) {
+			throw new StoreError('A conversation in this project is running. Stop it first.');
+		}
+		await store.deleteProject(id);
+		if (live.projectId === id) live.reset();
 		await Promise.all([this.refresh(), conversations.refresh()]);
 	}
 }

@@ -64,7 +64,8 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 					// Projects (#11). M1 conversations move into the default project.
 					db.createObjectStore('projects', { keyPath: 'id' });
 					tx.objectStore('conversations').createIndex('projectId', 'projectId');
-					void migrateToProjects(tx);
+					// Request errors abort the upgrade anyway; this keeps them from being unhandled.
+					migrateToProjects(tx).catch(() => tx.abort());
 				}
 			},
 			blocked() {

@@ -75,7 +75,12 @@
 		) {
 			return;
 		}
-		await projects.remove(project.id);
+		try {
+			await projects.remove(project.id);
+		} catch (e) {
+			status = e instanceof Error ? e.message : String(e);
+			return;
+		}
 		await goto(resolve('/'));
 	}
 </script>

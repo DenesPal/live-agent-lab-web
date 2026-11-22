@@ -225,8 +225,7 @@ describe('IndexedDB schema upgrade v1 → v2', () => {
 				db.createObjectStore('kv');
 				const c = db.createObjectStore('conversations', { keyPath: 'id' });
 				c.createIndex('startedAt', 'startedAt');
-				const f = db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
-				f.createIndex('conversationId', 'conversationId');
+				db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
 			}
 		});
 		await v1.put('conversations', { id: 'old', startedAt: 1 });

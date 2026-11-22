@@ -11,7 +11,7 @@ import {
 import { ConversationRecorder, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
-import { repairUnfinished } from './repair';
+import { adoptOrphans, repairUnfinished } from './repair';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
 const project = {
@@ -370,5 +370,18 @@ describe('repairUnfinished', () => {
 		await store.saveConversation({ id: 'other-tab', projectId: 'p', startedAt: 100 });
 		expect(await repairUnfinished(store, 1_000_000, (id) => id === 'other-tab')).toBe(0);
 		expect(await store.getConversation('other-tab')).toMatchObject({ startedAt: 100 });
+	});
+});
+
+describe('adoptOrphans', () => {
+	it('moves conversations of a deleted project into the first project', async () => {
+		const store = createMemoryStore();
+		const [first] = await store.listProjects();
+		await store.saveConversation({ id: 'lost', projectId: 'gone', startedAt: 1, endedAt: 2 });
+		await store.saveConversation({ id: 'ok', projectId: first.id, startedAt: 3, endedAt: 4 });
+		expect(await adoptOrphans(store)).toBe(1);
+		expect((await store.getConversation('lost'))?.projectId).toBe(first.id);
+		await store.deleteProject(first.id);
+		expect(await store.listConversations()).toEqual([]);
 	});
 });

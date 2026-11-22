@@ -119,7 +119,10 @@ Projects (#11): schema v2 adds `projects` and a `projectId` index on
 conversations. A default project, **General** (id `default`), is created on
 first run and receives the M1 conversations in the upgrade. `listProjects()`
 recreates it if every project was deleted, so there is always one. Deleting a
-project deletes its conversations. Routes: `/p/[projectId]` (new or live
+project deletes its conversations. It is refused while one of them is live in any tab
+(checked through the conversation Web Locks), and so is Clear all data while a
+session runs. On startup, conversations whose project no longer exists move
+to the first project, so nothing becomes invisible. Routes: `/p/[projectId]` (new or live
 conversation), `/p/[projectId]/settings`; `/` redirects to the live
 conversation's project or the first project. Only one session runs at a time;
 other projects show a notice while it does.
