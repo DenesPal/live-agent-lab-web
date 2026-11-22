@@ -19,3 +19,16 @@ export function missingForSession(s: Settings): string[] {
 	if (!s.apiBase.trim()) missing.push('API base URL');
 	return missing;
 }
+
+/** Why the API base URL can't be used, or undefined when it can. The key is sent there. */
+export function apiBaseProblem(apiBase: string): string | undefined {
+	let url: URL;
+	try {
+		url = new URL(apiBase);
+	} catch {
+		return 'The API base URL is not a valid URL.';
+	}
+	const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+	if (url.protocol === 'https:' || (url.protocol === 'http:' && local)) return undefined;
+	return 'The API base URL must use https (http only for localhost), because your key is sent there.';
+}

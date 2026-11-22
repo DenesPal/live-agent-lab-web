@@ -1,32 +1,36 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { normalizeSettings } from '#lib/settings.ts';
-	import { settings } from '#lib/state/settings.svelte.ts';
+	import { apiBaseProblem, normalizeSettings } from '#lib/settings.ts';
+	import { errorText, settings } from '#lib/state/settings.svelte.ts';
 	import type { Settings } from '#lib/store/index.ts';
 
 	const snapshot = (): Settings => ({ ...settings.current });
 	let draft = $state<Settings>(snapshot());
 	let showKey = $state(false);
 	let showToken = $state(false);
-	let status = $state<{ kind: 'idle' | 'saved' | 'error'; text: string }>({
-		kind: 'idle',
-		text: ''
-	});
+	let status = $state<{ kind: 'info' | 'error'; text: string }>({ kind: 'info', text: '' });
 
 	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(settings.current));
 
+	// A "Saved." message must not linger over new, unsaved edits.
+	$effect(() => {
+		if (dirty && status.kind === 'info' && status.text) status = { kind: 'info', text: '' };
+	});
+
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
+		const next = normalizeSettings($state.snapshot(draft));
+		const problem = apiBaseProblem(next.apiBase);
+		if (problem) {
+			status = { kind: 'error', text: problem };
+			return;
+		}
 		try {
-			const next = normalizeSettings($state.snapshot(draft));
 			await settings.save(next);
 			draft = snapshot();
-			status = { kind: 'saved', text: 'Saved.' };
+			status = { kind: 'info', text: 'Saved.' };
 		} catch (e) {
-			status = {
-				kind: 'error',
-				text: `Could not save: ${e instanceof Error ? e.message : String(e)}`
-			};
+			status = { kind: 'error', text: `Could not save: ${errorText(e)}` };
 		}
 	}
 
@@ -41,12 +45,9 @@
 		try {
 			await settings.clearAll();
 			draft = snapshot();
-			status = { kind: 'saved', text: 'All data cleared.' };
+			status = { kind: 'info', text: 'All data cleared.' };
 		} catch (e) {
-			status = {
-				kind: 'error',
-				text: `Could not clear: ${e instanceof Error ? e.message : String(e)}`
-			};
+			status = { kind: 'error', text: `Could not clear: ${errorText(e)}` };
 		}
 	}
 </script>
@@ -55,6 +56,49 @@
 	<title>Settings · Planning colleague</title>
 </svelte:head>
 
+{#snippet secretField(
+	id: string,
+	label: string,
+	placeholder: string,
+	shown: boolean,
+	toggle: () => void,
+	describedBy: string
+)}
+	<div class="field">
+		<label for={id}>{label}</label>
+		<div class="secret">
+			{#if id === 'openai-key'}
+				<input
+					{id}
+					type={shown ? 'text' : 'password'}
+					bind:value={draft.openaiKey}
+					autocomplete="new-password"
+					data-1p-ignore
+					data-lpignore="true"
+					spellcheck="false"
+					{placeholder}
+					aria-describedby={describedBy}
+				/>
+			{:else}
+				<input
+					{id}
+					type={shown ? 'text' : 'password'}
+					bind:value={draft.githubToken}
+					autocomplete="new-password"
+					data-1p-ignore
+					data-lpignore="true"
+					spellcheck="false"
+					{placeholder}
+					aria-describedby={describedBy}
+				/>
+			{/if}
+			<button type="button" aria-controls={id} aria-pressed={shown} onclick={toggle}>
+				{shown ? 'Hide' : 'Show'}<span class="visually-hidden"> {label}</span>
+			</button>
+		</div>
+	</div>
+{/snippet}
+
 <main>
 	<p class="back"><a href={resolve('/')}>← Back</a></p>
 	<h1>Settings</h1>
@@ -62,100 +106,98 @@
 	<form onsubmit={save}>
 		<section>
 			<h2>OpenAI</h2>
-			<label>
-				<span>OpenAI API key</span>
-				<span class="secret">
-					<input
-						type={showKey ? 'text' : 'password'}
-						bind:value={draft.openaiKey}
-						autocomplete="off"
-						spellcheck="false"
-						placeholder="sk-…"
-					/>
-					<button type="button" onclick={() => (showKey = !showKey)}>
-						{showKey ? 'Hide' : 'Show'}
-					</button>
-				</span>
-			</label>
-			<p class="warning">
+			{@render secretField(
+				'openai-key',
+				'OpenAI API key',
+				'sk-…',
+				showKey,
+				() => (showKey = !showKey),
+				'openai-key-warning'
+			)}
+			<p class="warning" id="openai-key-warning">
 				The key is stored in this browser. Use a separate OpenAI project with a spend cap, and never
 				share the key.
 			</p>
-			<label>
-				<span>Voice model</span>
-				<input bind:value={draft.voiceModel} spellcheck="false" />
-			</label>
-			<label>
-				<span>Reasoning (delegation) model</span>
-				<input bind:value={draft.reasoningModel} spellcheck="false" />
-			</label>
-			<label>
-				<span>Text model for summaries</span>
-				<input bind:value={draft.summaryModel} spellcheck="false" />
-			</label>
-			<label>
-				<span>Voice</span>
-				<input bind:value={draft.voice} spellcheck="false" placeholder="Provider default" />
-			</label>
-			<label>
-				<span>API base URL</span>
-				<input bind:value={draft.apiBase} spellcheck="false" />
-				<small>Leave as https://api.openai.com unless you run a session endpoint.</small>
-			</label>
+			<div class="field">
+				<label for="voice-model">Voice model</label>
+				<input id="voice-model" bind:value={draft.voiceModel} spellcheck="false" />
+			</div>
+			<div class="field">
+				<label for="reasoning-model">Reasoning (delegation) model</label>
+				<input id="reasoning-model" bind:value={draft.reasoningModel} spellcheck="false" />
+			</div>
+			<div class="field">
+				<label for="summary-model">Text model for summaries</label>
+				<input id="summary-model" bind:value={draft.summaryModel} spellcheck="false" />
+			</div>
+			<div class="field">
+				<label for="voice">Voice</label>
+				<input
+					id="voice"
+					bind:value={draft.voice}
+					spellcheck="false"
+					placeholder="Provider default"
+				/>
+			</div>
+			<div class="field">
+				<label for="api-base">API base URL</label>
+				<input
+					id="api-base"
+					bind:value={draft.apiBase}
+					spellcheck="false"
+					aria-describedby="api-base-help"
+				/>
+				<small id="api-base-help">
+					Leave as https://api.openai.com unless you run a session endpoint.
+				</small>
+			</div>
 		</section>
 
 		<section>
 			<h2>Conversation</h2>
-			<label>
-				<span>Interface language</span>
-				<select bind:value={draft.uiLanguage}>
+			<div class="field">
+				<label for="ui-language">Interface language</label>
+				<select id="ui-language" bind:value={draft.uiLanguage}>
 					<option value="en">English</option>
 				</select>
-			</label>
-			<label>
-				<span>Conversation language</span>
+			</div>
+			<div class="field">
+				<label for="conversation-language">Conversation language</label>
 				<input
+					id="conversation-language"
 					bind:value={draft.conversationLanguage}
 					placeholder="Empty: the model decides (for example Hungarian)"
 				/>
-			</label>
-			<label>
-				<span>Global instructions</span>
+			</div>
+			<div class="field">
+				<label for="global-instructions">Global instructions</label>
 				<textarea
+					id="global-instructions"
 					bind:value={draft.globalInstructions}
 					rows="5"
 					placeholder="Anything the colleague should always know or do."></textarea>
-			</label>
+			</div>
 		</section>
 
 		<section>
 			<h2>GitHub</h2>
-			<label>
-				<span>GitHub token</span>
-				<span class="secret">
-					<input
-						type={showToken ? 'text' : 'password'}
-						bind:value={draft.githubToken}
-						autocomplete="off"
-						spellcheck="false"
-						placeholder="github_pat_…"
-					/>
-					<button type="button" onclick={() => (showToken = !showToken)}>
-						{showToken ? 'Hide' : 'Show'}
-					</button>
-				</span>
-				<small>
-					Used from milestone 3. Fine-grained token, selected test repos only: Issues read/write,
-					Contents read-only, Metadata read-only, everything else none.
-				</small>
-			</label>
+			{@render secretField(
+				'github-token',
+				'GitHub token',
+				'github_pat_…',
+				showToken,
+				() => (showToken = !showToken),
+				'github-token-help'
+			)}
+			<small id="github-token-help">
+				Used from milestone 3. Fine-grained token, selected test repos only: Issues read/write,
+				Contents read-only, Metadata read-only, everything else none.
+			</small>
 		</section>
 
 		<div class="actions">
 			<button type="submit" class="primary" disabled={!dirty}>Save</button>
-			{#if status.kind !== 'idle'}
-				<span class={['status', status.kind]} role="status">{status.text}</span>
-			{/if}
+			<span class={['status', status.kind]} role="status">{status.text}</span>
 		</div>
 	</form>
 
@@ -182,11 +224,10 @@
 		font-size: 1.05rem;
 		margin-bottom: 0.5rem;
 	}
-	label {
-		display: block;
+	.field {
 		margin-block: 0.9rem;
 	}
-	label > span:first-child {
+	label {
 		display: block;
 		font-weight: 600;
 		margin-bottom: 0.25rem;
@@ -218,5 +259,13 @@
 	.danger-zone {
 		border-top: 1px solid var(--border);
 		padding-top: 1rem;
+	}
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>

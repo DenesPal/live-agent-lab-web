@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '#lib/store/index.ts';
-import { missingForSession, normalizeSettings } from './settings';
-import { redactSecret, redactText } from './redact';
+import { apiBaseProblem, missingForSession, normalizeSettings } from './settings.ts';
+import { redactSecret, redactText } from './redact.ts';
 
 describe('normalizeSettings', () => {
 	it('trims fields and strips trailing slashes from the API base', () => {
@@ -44,5 +44,17 @@ describe('redaction', () => {
 	it('redacts secrets inside text', () => {
 		const out = redactText(`Authorization: Bearer ${fakeKey} and ${fakeGhp}`);
 		expect(out).toBe('Authorization: Bearer sk-…1234 and …5678');
+	});
+});
+
+describe('apiBaseProblem', () => {
+	it('accepts https and local http', () => {
+		expect(apiBaseProblem('https://api.openai.com')).toBeUndefined();
+		expect(apiBaseProblem('http://localhost:8787')).toBeUndefined();
+		expect(apiBaseProblem('http://127.0.0.1:8787')).toBeUndefined();
+	});
+	it('rejects plain http elsewhere and junk', () => {
+		expect(apiBaseProblem('http://example.com')).toMatch(/https/);
+		expect(apiBaseProblem('not a url')).toMatch(/not a valid URL/);
 	});
 });
