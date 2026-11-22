@@ -108,12 +108,17 @@ function setup(env: FakeEnv = fakeEnv()) {
 	let clock = 10_000;
 	let ids = 0;
 	const snapshots: RecorderSnapshot[] = [];
+	const held = new Set<string>();
 	const recorder = new ConversationRecorder(
 		{
 			store,
 			createSession: (options) => createSession(options, env.deps),
 			now: () => clock,
-			newId: () => `conv_${++ids}`
+			newId: () => `conv_${++ids}`,
+			lock: (id) => {
+				held.add(id);
+				return Promise.resolve(() => held.delete(id));
+			}
 		},
 		(s) => snapshots.push(s)
 	);
@@ -122,6 +127,7 @@ function setup(env: FakeEnv = fakeEnv()) {
 		store,
 		recorder,
 		snapshots,
+		held,
 		last: () => snapshots.at(-1)!,
 		tick: (ms: number) => (clock += ms),
 		dc: () => env.pc.channels[0]
@@ -137,6 +143,35 @@ async function live() {
 }
 
 describe('ConversationRecorder', () => {
+	it('holds the conversation lock while the session runs', async () => {
+		const t = await live();
+		expect([...t.held]).toEqual(['conv_1']);
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(t.held.size).toBe(0);
+	});
+
+	it('releases the lock when the session fails', async () => {
+		const t = setup(
+			fakeEnv(() => new Response('{"error":{"message":"bad key"}}', { status: 401 }))
+		);
+		await t.recorder.start(settings);
+		expect(t.last().status).toBe('error');
+		expect(t.held.size).toBe(0);
+	});
+
+	it('clears an earlier error on the record when stopped normally', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		await t.store.updateConversation('conv_1', { error: 'stale' });
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect((await t.store.getConversation('conv_1'))?.error).toBeUndefined();
+	});
+
 	it('creates the conversation on start and goes live on session.started', async () => {
 		const t = setup();
 		const starting = t.recorder.start(settings);
@@ -314,5 +349,12 @@ describe('repairUnfinished', () => {
 			endReason: 'dropped',
 			title: 'Plan the beta'
 		});
+	});
+
+	it('leaves conversations that are live in another tab alone', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'other-tab', startedAt: 100 });
+		expect(await repairUnfinished(store, 1_000_000, (id) => id === 'other-tab')).toBe(0);
+		expect(await store.getConversation('other-tab')).toMatchObject({ startedAt: 100 });
 	});
 });

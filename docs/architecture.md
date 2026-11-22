@@ -87,6 +87,16 @@ Stop/drop/error saves `endedAt`, `endReason`, usage and a title from the
 first user words. A session that ends with **nothing said is deleted**, so
 failed starts (bad key) and empty Start/Stop leave no clutter.
 
+Reloads and closed tabs: on `pagehide` the app sends `session.close` best
+effort without waiting. On startup, **repair** finds conversations without
+`endedAt`: empty ones are deleted, the rest are marked `dropped` ("The page
+was closed or reloaded…") with `endedAt` from the last fragment. Utterance
+writes still queued at `pagehide` can be lost (at most the last ~second). A
+tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its
+conversation runs, and repair skips any conversation whose lock is held, so
+opening a second tab never touches a live conversation in the first. Without
+the Web Locks API (old browsers) repair runs unguarded.
+
 ## 5. Data model
 
 Stored in **IndexedDB** (localStorage is ~5 MB and synchronous), behind a

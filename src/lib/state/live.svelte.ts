@@ -1,5 +1,6 @@
 // The active voice conversation, shared by the layout and the pages.
 import { ConversationRecorder, IDLE, type RecorderSnapshot } from '#lib/conversation/recorder.ts';
+import { holdConversationLock } from '#lib/conversation/locks.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { getStore, type Settings } from '#lib/store/index.ts';
 import { conversations } from './conversations.svelte.ts';
@@ -26,6 +27,7 @@ class LiveConversationState {
 				createSession: (options) => createSession(options, browserDeps()),
 				now: () => Date.now(),
 				newId,
+				lock: holdConversationLock,
 				warn: (m) => logger.warn(m)
 			},
 			(s) => {

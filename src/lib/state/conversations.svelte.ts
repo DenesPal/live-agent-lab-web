@@ -1,4 +1,5 @@
 // The sidebar's conversation list.
+import { liveConversationIds } from '#lib/conversation/locks.ts';
 import { repairUnfinished } from '#lib/conversation/repair.ts';
 import { getStore, type Conversation } from '#lib/store/index.ts';
 
@@ -9,7 +10,8 @@ class ConversationsState {
 	/** First load: tidy up conversations a reload left unfinished, then list. Never throws. */
 	async init(): Promise<void> {
 		try {
-			await repairUnfinished(getStore(), Date.now());
+			const live = await liveConversationIds();
+			await repairUnfinished(getStore(), Date.now(), (id) => live.has(id));
 		} catch {
 			// Storage problems are reported by the settings banner.
 		}

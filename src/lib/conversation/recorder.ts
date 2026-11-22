@@ -32,6 +32,8 @@ export interface RecorderDeps {
 	newId(): string;
 	/** Called for internal failures that shouldn't stop the conversation (e.g. a failed write). */
 	warn?(message: string): void;
+	/** Marks the conversation live (for other tabs' startup repair) until the release is called. */
+	lock?(conversationId: string): Promise<() => void>;
 }
 
 export const IDLE: RecorderSnapshot = Object.freeze({ status: 'idle', fragments: [] });
@@ -47,6 +49,7 @@ export class ConversationRecorder {
 	private finished: Promise<void> | undefined;
 	/** Stop pressed before the session object existed (during the first save). */
 	private stopRequested = false;
+	private releaseLock: (() => void) | undefined;
 
 	constructor(
 		private readonly deps: RecorderDeps,
@@ -79,8 +82,11 @@ export class ConversationRecorder {
 		this.status = 'connecting';
 		this.changed();
 		try {
+			// Before the record exists, so another tab's repair never sees it unlocked.
+			this.releaseLock = await this.deps.lock?.(this.conversation.id);
 			await this.deps.store.saveConversation(this.conversation);
 		} catch (e) {
+			this.unlock();
 			this.conversation = undefined;
 			this.status = 'error';
 			this.error = `Could not save the conversation: ${e instanceof Error ? e.message : String(e)}`;
@@ -90,6 +96,7 @@ export class ConversationRecorder {
 		if (this.stopRequested) {
 			// Stopped before connecting: nothing was said, so nothing is kept.
 			await this.safely(() => this.deps.store.deleteConversation(this.conversation!.id));
+			this.unlock();
 			this.conversation = undefined;
 			this.status = 'ended';
 			this.changed();
@@ -164,6 +171,19 @@ export class ConversationRecorder {
 	}
 
 	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
+		try {
+			await this.saveOutcome(reason, detail);
+		} finally {
+			this.unlock();
+		}
+	}
+
+	private unlock() {
+		this.releaseLock?.();
+		this.releaseLock = undefined;
+	}
+
+	private async saveOutcome(reason: 'stopped' | 'dropped' | 'error', detail?: string) {
 		const conversation = this.conversation;
 		if (!conversation) return;
 		await this.writer.flush();
@@ -190,12 +210,15 @@ export class ConversationRecorder {
 			title: titleFrom(fragments),
 			...(this.usage !== undefined && { usage: this.usage }),
 			...(reason === 'error' && { error: this.error ?? detail }),
-			...(reason === 'dropped' && { error: `Connection lost (${detail ?? 'dropped'}).` })
+			...(reason === 'dropped' && { error: `Connection lost (${detail ?? 'dropped'}).` }),
+			// A normal stop clears any earlier error on the record.
+			...(reason === 'stopped' && { error: undefined })
 		};
 		this.conversation = { ...conversation, ...patch };
 		// A patch, so a concurrent writer (the stop hook in M2) can't lose fields.
 		await this.safely(async () => {
-			await this.deps.store.updateConversation(conversation.id, patch);
+			const saved = await this.deps.store.updateConversation(conversation.id, patch);
+			if (!saved) this.deps.warn?.(`conversation ${conversation.id} was missing at the end save`);
 		});
 		if (reason === 'dropped') {
 			this.error =
