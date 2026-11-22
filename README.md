@@ -14,7 +14,7 @@ agents: [AGENTS.md](AGENTS.md).
 
 ## Requirements
 
-- Node.js 22 or newer, npm.
+- Node.js 22.17 or newer, npm.
 - A Chromium-based browser or Firefox. The microphone only works on
   `localhost` or over HTTPS.
 
