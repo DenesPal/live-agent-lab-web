@@ -77,6 +77,26 @@ ChatGPT/Claude-like layout:
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
 
+Built in #8: routes `/` (new or live conversation), `/c/[id]` (read-only
+past conversation) and `/settings`. A live session survives navigating
+around the app (state lives in `src/lib/state/live.svelte.ts`, not in a
+page). `ConversationRecorder` (`src/lib/conversation`) is the UI-independent
+glue between the session module and the Store: it creates the conversation on
+Start, saves each utterance as it grows (coalesced writes), and on
+Stop/drop/error saves `endedAt`, `endReason`, usage and a title from the
+first user words. A session that ends with **nothing said is deleted**, so
+failed starts (bad key) and empty Start/Stop leave no clutter.
+
+Reloads and closed tabs: on `pagehide` the app sends `session.close` best
+effort without waiting. On startup, **repair** finds conversations without
+`endedAt`: empty ones are deleted, the rest are marked `dropped` ("The page
+was closed or reloaded…") with `endedAt` from the last fragment. Utterance
+writes still queued at `pagehide` can be lost (at most the last ~second). A
+tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its
+conversation runs, and repair skips any conversation whose lock is held, so
+opening a second tab never touches a live conversation in the first. Without
+the Web Locks API (old browsers) repair runs unguarded.
+
 ## 5. Data model
 
 Stored in **IndexedDB** (localStorage is ~5 MB and synchronous), behind a

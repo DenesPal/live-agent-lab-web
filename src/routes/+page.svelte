@@ -1,24 +1,154 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import Transcript from '#lib/components/Transcript.svelte';
+	import { live } from '#lib/state/live.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+
+	const snapshot = $derived(live.snapshot);
+	const status = $derived(snapshot.status);
+
+	const statusText: Record<typeof status, string> = {
+		idle: 'Ready',
+		connecting: 'Connecting…',
+		live: 'Live: talk any time',
+		closing: 'Closing…',
+		ended: 'Ended',
+		error: 'Error'
+	};
+
+	let starting = $state(false);
+
+	async function start() {
+		starting = true;
+		try {
+			await live.start($state.snapshot(settings.current));
+		} finally {
+			starting = false;
+		}
+	}
 </script>
 
-<main>
-	<h1>Planning colleague</h1>
-	{#if settings.ready}
-		<p>Ready. Conversations arrive in the next step.</p>
-	{:else}
-		<p>
+<svelte:head>
+	<title>New conversation · Planning colleague</title>
+</svelte:head>
+
+<section class="pane">
+	<header>
+		<h1>{status === 'idle' ? 'New conversation' : 'Conversation'}</h1>
+		<span class={['status', status]} role="status">{statusText[status]}</span>
+	</header>
+
+	{#if snapshot.error}
+		<p class="error" role="alert">{snapshot.error}</p>
+	{/if}
+
+	{#if status === 'idle' && !settings.ready}
+		<p class="notice">
 			Add your {settings.missing.join(', ')} in <a href={resolve('/settings')}>Settings</a> to start.
 		</p>
 	{/if}
-	<p><a href={resolve('/settings')}>Settings</a></p>
-</main>
+
+	{#if status !== 'idle'}
+		<Transcript fragments={snapshot.fragments} live={live.active} />
+	{:else}
+		<div class="intro">
+			<p>
+				Press <strong>Start</strong> and talk a project through. The colleague listens hands-free;
+				press
+				<strong>Stop</strong> when you're done. Conversations are saved in this browser.
+			</p>
+		</div>
+	{/if}
+
+	<footer>
+		{#if live.active}
+			<button
+				type="button"
+				class="primary stop"
+				onclick={() => live.stop()}
+				disabled={status === 'closing'}
+			>
+				Stop
+			</button>
+		{:else if status === 'ended' || status === 'error'}
+			<button type="button" onclick={() => live.reset()}>New conversation</button>
+			{#if snapshot.conversation}
+				<a href={resolve('/c/[id]', { id: snapshot.conversation.id })}>Open saved conversation</a>
+			{/if}
+		{:else}
+			<button
+				type="button"
+				class="primary"
+				onclick={start}
+				disabled={!settings.ready || starting}
+				title={settings.ready ? undefined : 'Set your OpenAI API key in Settings first'}
+			>
+				Start
+			</button>
+		{/if}
+	</footer>
+</section>
 
 <style>
-	main {
-		max-width: 40rem;
-		margin: 3rem auto;
-		padding: 0 1rem;
+	.pane {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		max-width: 52rem;
+		width: 100%;
+		margin: 0 auto;
+		padding: 1rem 1.5rem;
+	}
+	header {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	h1 {
+		font-size: 1.3rem;
+		margin: 0.5rem 0;
+	}
+	.status {
+		font-size: 0.85rem;
+		color: var(--fg-muted);
+	}
+	.status.live {
+		color: var(--danger);
+		font-weight: 600;
+	}
+	.status.error {
+		color: var(--danger);
+	}
+	.error {
+		color: var(--danger);
+		border: 1px solid var(--danger);
+		border-radius: var(--radius);
+		padding: 0.5rem 0.75rem;
+	}
+	.notice {
+		background: var(--warning-bg);
+		color: var(--warning-fg);
+		padding: 0.5rem 0.75rem;
+		border-radius: var(--radius);
+	}
+	.intro {
+		flex: 1;
+		color: var(--fg-muted);
+	}
+	footer {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--border);
+	}
+	footer button {
+		min-width: 7rem;
+	}
+	.stop {
+		background: var(--danger);
+		border-color: var(--danger);
 	}
 </style>

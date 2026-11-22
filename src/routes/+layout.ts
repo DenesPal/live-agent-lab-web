@@ -1,3 +1,4 @@
+import { conversations } from '#lib/state/conversations.svelte.ts';
 import { settings } from '#lib/state/settings.svelte.ts';
 import type { LayoutLoad } from './$types';
 
@@ -6,6 +7,9 @@ export const ssr = false;
 export const prerender = false;
 
 export const load: LayoutLoad = async () => {
-	if (!settings.loaded) await settings.load();
+	await Promise.all([
+		settings.loaded ? undefined : settings.load(),
+		conversations.loaded ? undefined : conversations.init()
+	]);
 	return {};
 };
