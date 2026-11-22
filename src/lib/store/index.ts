@@ -4,10 +4,13 @@ import { createMemoryStore } from './memory';
 import type { Store } from './types';
 
 export {
+	DEFAULT_PROJECT_ID,
 	DEFAULT_SETTINGS,
+	defaultProject,
 	StoreError,
 	type Conversation,
 	type JsonValue,
+	type Project,
 	type Settings,
 	type Speaker,
 	type Store,

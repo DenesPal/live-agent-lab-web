@@ -2,7 +2,7 @@
 import { ConversationRecorder, IDLE, type RecorderSnapshot } from '#lib/conversation/recorder.ts';
 import { holdConversationLock } from '#lib/conversation/locks.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
-import { getStore, type Settings } from '#lib/store/index.ts';
+import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { conversations } from './conversations.svelte.ts';
 
 const logger = devLogger('[conversation]');
@@ -17,10 +17,13 @@ class LiveConversationState {
 	snapshot = $state.raw<RecorderSnapshot>(IDLE);
 	/** A session is connecting, live or closing. */
 	active = $derived(['connecting', 'live', 'closing'].includes(this.snapshot.status));
+	/** Project of the current (or last) conversation. */
+	projectId = $state<string | undefined>();
 	private recorder: ConversationRecorder | undefined;
 
-	async start(settings: Settings): Promise<void> {
+	async start(settings: Settings, project: Project): Promise<void> {
 		if (this.active) return;
+		this.projectId = project.id;
 		const recorder = new ConversationRecorder(
 			{
 				store: getStore(),
@@ -41,7 +44,7 @@ class LiveConversationState {
 		this.recorder = recorder;
 		this.snapshot = recorder.snapshot();
 		try {
-			await recorder.start(settings);
+			await recorder.start(settings, project);
 		} finally {
 			await conversations.refresh();
 		}
@@ -61,6 +64,7 @@ class LiveConversationState {
 		if (this.active) return;
 		this.recorder = undefined;
 		this.snapshot = IDLE;
+		this.projectId = undefined;
 	}
 }
 

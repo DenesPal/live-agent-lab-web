@@ -6,11 +6,13 @@ import type { LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts'
 import type {
 	Conversation,
 	JsonValue,
+	Project,
 	Settings,
 	Store,
 	TranscriptFragment
 } from '#lib/store/index.ts';
 import { buildSessionConfig } from '#lib/prompts/session.ts';
+import { effectiveSettings } from '#lib/projects.ts';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter, type FragmentWriter } from './writer';
 
@@ -74,17 +76,19 @@ export class ConversationRecorder {
 	}
 
 	/** Creates the conversation and connects. Resolves when the session is created or has failed. */
-	async start(settings: Settings): Promise<void> {
+	async start(globalSettings: Settings, project: Project): Promise<void> {
 		if (this.status !== 'idle') throw new Error('This recorder was already started.');
+		const settings = effectiveSettings(globalSettings, project);
 		const startedAt = this.deps.now();
-		this.conversation = { id: this.deps.newId(), startedAt };
-		this.transcript = new TranscriptBuilder(this.conversation.id, startedAt);
+		const conversation: Conversation = { id: this.deps.newId(), projectId: project.id, startedAt };
+		this.conversation = conversation;
+		this.transcript = new TranscriptBuilder(conversation.id, startedAt);
 		this.status = 'connecting';
 		this.changed();
 		try {
 			// Before the record exists, so another tab's repair never sees it unlocked.
-			this.releaseLock = await this.deps.lock?.(this.conversation.id);
-			await this.deps.store.saveConversation(this.conversation);
+			this.releaseLock = await this.deps.lock?.(conversation.id);
+			await this.deps.store.saveConversation(conversation);
 		} catch (e) {
 			this.unlock();
 			this.conversation = undefined;
@@ -95,7 +99,7 @@ export class ConversationRecorder {
 		}
 		if (this.stopRequested) {
 			// Stopped before connecting: nothing was said, so nothing is kept.
-			await this.safely(() => this.deps.store.deleteConversation(this.conversation!.id));
+			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
 			this.unlock();
 			this.conversation = undefined;
 			this.status = 'ended';

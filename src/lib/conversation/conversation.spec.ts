@@ -2,13 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { createSession } from '#lib/live/session.ts';
 import { fakeEnv, type FakeEnv } from '#lib/live/fakes.ts';
 import { createMemoryStore } from '#lib/store/memory.ts';
-import { DEFAULT_SETTINGS, type Store, type TranscriptFragment } from '#lib/store/index.ts';
+import {
+	DEFAULT_SETTINGS,
+	defaultProject,
+	type Store,
+	type TranscriptFragment
+} from '#lib/store/index.ts';
 import { ConversationRecorder, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
 import { repairUnfinished } from './repair';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
+const project = {
+	...defaultProject(),
+	id: 'p1',
+	name: 'Launch',
+	conversationLanguage: 'Hungarian'
+};
 
 describe('TranscriptBuilder', () => {
 	it('extends the open utterance and starts a new one on speaker change', () => {
@@ -136,7 +147,7 @@ function setup(env: FakeEnv = fakeEnv()) {
 
 async function live() {
 	const t = setup();
-	await t.recorder.start(settings);
+	await t.recorder.start(settings, project);
 	t.dc().open();
 	t.dc().receive({ type: 'session.started', session: { id: 's' } });
 	return t;
@@ -157,7 +168,7 @@ describe('ConversationRecorder', () => {
 		const t = setup(
 			fakeEnv(() => new Response('{"error":{"message":"bad key"}}', { status: 401 }))
 		);
-		await t.recorder.start(settings);
+		await t.recorder.start(settings, project);
 		expect(t.last().status).toBe('error');
 		expect(t.held.size).toBe(0);
 	});
@@ -174,7 +185,7 @@ describe('ConversationRecorder', () => {
 
 	it('creates the conversation on start and goes live on session.started', async () => {
 		const t = setup();
-		const starting = t.recorder.start(settings);
+		const starting = t.recorder.start(settings, project);
 		expect(t.last().status).toBe('connecting');
 		await starting;
 		expect((await t.store.listConversations()).map((c) => c.id)).toEqual(['conv_1']);
@@ -185,6 +196,9 @@ describe('ConversationRecorder', () => {
 			session: { model: string };
 		};
 		expect(body.session.model).toBe(settings.voiceModel);
+		expect((await t.store.getConversation('conv_1'))?.projectId).toBe('p1');
+		// Project override reaches the session config.
+		expect(JSON.stringify(body.session)).toContain('Speak Hungarian');
 	});
 
 	it('streams the transcript into snapshots and the store', async () => {
@@ -235,7 +249,7 @@ describe('ConversationRecorder', () => {
 			() => new Response('{"error":{"message":"Incorrect API key"}}', { status: 401 })
 		);
 		const t = setup(env);
-		await t.recorder.start(settings);
+		await t.recorder.start(settings, project);
 		expect(t.last()).toMatchObject({ status: 'error', error: 'HTTP 401: Incorrect API key' });
 		expect(await t.store.listConversations()).toEqual([]);
 	});
@@ -261,7 +275,7 @@ describe('ConversationRecorder', () => {
 
 	it('can only start once', async () => {
 		const t = await live();
-		await expect(t.recorder.start(settings)).rejects.toThrow(/already started/);
+		await expect(t.recorder.start(settings, project)).rejects.toThrow(/already started/);
 	});
 });
 
@@ -283,7 +297,7 @@ describe('ConversationRecorder: early failures', () => {
 			},
 			(s) => snapshots.push(s)
 		);
-		await recorder.start(settings);
+		await recorder.start(settings, project);
 		expect(snapshots.at(-1)).toMatchObject({ status: 'error' });
 		expect(snapshots.at(-1)?.error).toMatch(/Could not save the conversation: QuotaExceededError/);
 		expect(env.requests).toHaveLength(0);
@@ -305,7 +319,7 @@ describe('ConversationRecorder: early failures', () => {
 			{ store, createSession: (o) => createSession(o, env.deps), now: () => 1, newId: () => 'c1' },
 			(s) => snapshots.push(s)
 		);
-		const starting = recorder.start(settings);
+		const starting = recorder.start(settings, project);
 		await Promise.resolve();
 		await recorder.stop();
 		expect(snapshots.at(-1)?.status).toBe('closing');
@@ -331,9 +345,9 @@ describe('ConversationRecorder: early failures', () => {
 describe('repairUnfinished', () => {
 	it('deletes empty unfinished conversations and marks the rest dropped', async () => {
 		const store = createMemoryStore();
-		await store.saveConversation({ id: 'empty', startedAt: 100 });
-		await store.saveConversation({ id: 'talked', startedAt: 200 });
-		await store.saveConversation({ id: 'done', startedAt: 300, endedAt: 400 });
+		await store.saveConversation({ id: 'empty', projectId: 'p', startedAt: 100 });
+		await store.saveConversation({ id: 'talked', projectId: 'p', startedAt: 200 });
+		await store.saveConversation({ id: 'done', projectId: 'p', startedAt: 300, endedAt: 400 });
 		await store.saveFragment({
 			conversationId: 'talked',
 			seq: 0,
@@ -353,7 +367,7 @@ describe('repairUnfinished', () => {
 
 	it('leaves conversations that are live in another tab alone', async () => {
 		const store = createMemoryStore();
-		await store.saveConversation({ id: 'other-tab', startedAt: 100 });
+		await store.saveConversation({ id: 'other-tab', projectId: 'p', startedAt: 100 });
 		expect(await repairUnfinished(store, 1_000_000, (id) => id === 'other-tab')).toBe(0);
 		expect(await store.getConversation('other-tab')).toMatchObject({ startedAt: 100 });
 	});

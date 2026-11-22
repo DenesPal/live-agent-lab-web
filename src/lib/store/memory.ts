@@ -4,7 +4,9 @@ import {
 	byNewest,
 	toPlain,
 	withDefaults,
+	defaultProject,
 	type Conversation,
+	type Project,
 	type Settings,
 	type Store,
 	type TranscriptFragment
@@ -12,10 +14,11 @@ import {
 
 export function createMemoryStore(): Store {
 	let settings: Partial<Settings> | undefined;
+	const projects = new Map<string, Project>();
 	const conversations = new Map<string, Conversation>();
 	const fragments = new Map<string, TranscriptFragment>();
 	/** Every collection, so clearAll can't miss one added later. */
-	const collections: Map<string, unknown>[] = [conversations, fragments];
+	const collections: Map<string, unknown>[] = [projects, conversations, fragments];
 	const fragmentKey = (conversationId: string, seq: number) => `${conversationId}\u0000${seq}`;
 
 	return {
@@ -25,8 +28,32 @@ export function createMemoryStore(): Store {
 		async saveSettings(s) {
 			settings = toPlain(s);
 		},
-		async listConversations() {
-			return [...conversations.values()].sort(byNewest).map((c) => toPlain(c));
+		async listProjects() {
+			if (projects.size === 0) projects.set(defaultProject().id, defaultProject());
+			return [...projects.values()]
+				.sort((a, b) => a.createdAt - b.createdAt)
+				.map((p) => toPlain(p));
+		},
+		async getProject(id) {
+			const p = projects.get(id);
+			return p && toPlain(p);
+		},
+		async saveProject(p) {
+			projects.set(p.id, toPlain(p));
+		},
+		async deleteProject(id) {
+			projects.delete(id);
+			for (const c of [...conversations.values()]) {
+				if (c.projectId !== id) continue;
+				conversations.delete(c.id);
+				for (const [key, f] of fragments) if (f.conversationId === c.id) fragments.delete(key);
+			}
+		},
+		async listConversations(projectId) {
+			return [...conversations.values()]
+				.filter((c) => projectId === undefined || c.projectId === projectId)
+				.sort(byNewest)
+				.map((c) => toPlain(c));
 		},
 		async getConversation(id) {
 			const c = conversations.get(id);

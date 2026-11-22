@@ -40,10 +40,37 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 
 export type Speaker = 'user' | 'assistant';
 
+/** A folder of conversations with its own settings (docs/architecture.md §5). */
+export interface Project {
+	id: string;
+	name: string;
+	/** GitHub repos as `owner/name` (used from M3). */
+	repos: string[];
+	instructions: string;
+	/** Overrides the global default when set. */
+	reasoningModel?: string;
+	/** Overrides the global default when set. */
+	conversationLanguage?: string;
+	createdAt: number;
+}
+
+/** Created on first run and for M1 conversations, which had no project. */
+export const DEFAULT_PROJECT_ID = 'default';
+
+export function defaultProject(createdAt = 0): Project {
+	return {
+		id: DEFAULT_PROJECT_ID,
+		name: 'General',
+		repos: [],
+		instructions: '',
+		createdAt
+	};
+}
+
 export interface Conversation {
 	id: string;
-	/** Set from M2 (projects); undefined for M1 conversations. */
-	projectId?: string;
+	/** Owning project. M1 conversations were migrated to DEFAULT_PROJECT_ID. */
+	projectId: string;
 	/** Epoch milliseconds. */
 	startedAt: number;
 	endedAt?: number;
@@ -77,8 +104,15 @@ export interface Store {
 	getSettings(): Promise<Settings>;
 	saveSettings(settings: Settings): Promise<void>;
 
-	/** Newest first (ties by id). */
-	listConversations(): Promise<Conversation[]>;
+	/** Oldest first. Never empty: creates the default project when there is none. */
+	listProjects(): Promise<Project[]>;
+	getProject(id: string): Promise<Project | undefined>;
+	saveProject(project: Project): Promise<void>;
+	/** Deletes the project with its conversations and their fragments. */
+	deleteProject(id: string): Promise<void>;
+
+	/** Newest first (ties by id); only the project's when `projectId` is given. */
+	listConversations(projectId?: string): Promise<Conversation[]>;
 	getConversation(id: string): Promise<Conversation | undefined>;
 	saveConversation(conversation: Conversation): Promise<void>;
 	/**
@@ -101,7 +135,6 @@ export interface Store {
 	/** Delete everything, settings included. */
 	clearAll(): Promise<void>;
 
-	// TODO(M2 #11): projects — listProjects, saveProject, deleteProject.
 	// TODO(M2 #12): memory — getMemory(scope), saveMemory.
 	// TODO(M2 #14): tool calls stored with the conversation.
 	// TODO(M3 #17): issue drafts.

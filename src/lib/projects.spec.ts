@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
+import { effectiveSettings, newProject, parseRepos } from './projects';
+
+describe('effectiveSettings', () => {
+	const global = {
+		...DEFAULT_SETTINGS,
+		reasoningModel: 'global-model',
+		conversationLanguage: 'English'
+	};
+
+	it('uses global defaults without a project or overrides', () => {
+		expect(effectiveSettings(global, undefined)).toEqual(global);
+		expect(effectiveSettings(global, defaultProject())).toEqual(global);
+	});
+
+	it('applies project overrides', () => {
+		const project = {
+			...defaultProject(),
+			reasoningModel: 'project-model',
+			conversationLanguage: 'Hungarian'
+		};
+		const s = effectiveSettings(global, project);
+		expect(s.reasoningModel).toBe('project-model');
+		expect(s.conversationLanguage).toBe('Hungarian');
+		expect(s.voiceModel).toBe(global.voiceModel);
+	});
+
+	it('ignores blank overrides', () => {
+		const project = { ...defaultProject(), reasoningModel: '  ', conversationLanguage: '' };
+		expect(effectiveSettings(global, project)).toEqual(global);
+	});
+});
+
+describe('parseRepos', () => {
+	it('accepts owner/name, URLs, commas and newlines', () => {
+		expect(
+			parseRepos('DenesPal/svelte-gpt-live, https://github.com/a/b.git\nc/d/ junk  a/b')
+		).toEqual(['DenesPal/svelte-gpt-live', 'a/b', 'c/d']);
+	});
+});
+
+describe('newProject', () => {
+	it('names untitled projects', () => {
+		expect(newProject('p1', '  ', 5)).toEqual({
+			id: 'p1',
+			name: 'Untitled project',
+			repos: [],
+			instructions: '',
+			createdAt: 5
+		});
+	});
+});
