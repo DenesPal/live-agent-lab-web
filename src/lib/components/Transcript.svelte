@@ -81,19 +81,23 @@
 	}
 
 	const now = () => performance.now();
-	const readerIsActive = () => touching || now() < intentUntil;
+	const readerIsActive = () => (touching && !touchTowardsTop) || now() < intentUntil;
 	const noteIntent = (ms = INTENT_MS) => (intentUntil = Math.max(intentUntil, now() + ms));
 
 	function onScroll() {
 		if (!container) return;
-		// Dragging the scrollbar sends no other input events: keep the intent alive while it scrolls.
-		if (draggingScrollbar) noteIntent();
 		const height = container.scrollHeight;
 		const view = container.clientHeight;
 		// Safari reports positions past either end while bouncing (overscroll); clamp them, or the
 		// bounce back from below the bottom reads as the reader scrolling up.
 		const top = Math.min(Math.max(container.scrollTop, 0), Math.max(0, height - view));
 		const gap = fromBottom(container);
+		// Dragging the scrollbar sends no other input events: keep the intent alive while it scrolls
+		// down, and end it on a move up.
+		if (draggingScrollbar) {
+			if (top < lastTop) intentUntil = 0;
+			else noteIntent();
+		}
 		// Any move up by the reader leaves the bottom, even a pixel, so the next words don't snap it
 		// back. A taller view or shorter content also moves the position up (clamped to the new
 		// bottom), but that's layout, not the reader: it falls through to the next check.
@@ -131,28 +135,56 @@
 		else noteIntent();
 	}
 
+	/** The finger moves down: the content scrolls up, away from the bottom. */
+	let touchTowardsTop = false;
+	let touchY = 0;
+	/** Nodes a touch began on, which get their own touchend (see onTouchStart). */
+	let touchNodes: Node[] = [];
+
 	function onTouchStart(e: TouchEvent) {
 		touching = true;
+		touchTowardsTop = false;
+		touchY = e.touches[0]?.clientY ?? 0;
 		// A touch ends on the node it started on: when that node leaves the page mid-gesture, the
-		// end never bubbles to the window, so listen on the node itself too.
+		// end never bubbles to the window, so listen on the node itself too (the same function, so
+		// a second finger on the node adds no second listener).
 		const node = e.target;
-		if (node instanceof Node && node !== container) {
-			const end = (ev: Event) => {
-				node.removeEventListener('touchend', end);
-				node.removeEventListener('touchcancel', end);
-				onTouchEnd(ev as TouchEvent);
-			};
-			node.addEventListener('touchend', end);
-			node.addEventListener('touchcancel', end);
+		if (node instanceof Node && node !== container && !touchNodes.includes(node)) {
+			touchNodes.push(node);
+			node.addEventListener('touchend', onNodeTouchEnd);
+			node.addEventListener('touchcancel', onNodeTouchEnd);
 		}
+	}
+
+	function onTouchMove(e: TouchEvent) {
+		const y = e.touches[0]?.clientY;
+		if (y === undefined || y === touchY) return;
+		touchTowardsTop = y > touchY;
+		touchY = y;
+		if (touchTowardsTop) intentUntil = 0;
+	}
+
+	function forgetTouchNode(node: Node) {
+		node.removeEventListener('touchend', onNodeTouchEnd);
+		node.removeEventListener('touchcancel', onNodeTouchEnd);
+		touchNodes = touchNodes.filter((n) => n !== node);
+	}
+
+	function onNodeTouchEnd(event: Event) {
+		const e = event as TouchEvent;
+		// Keep listening until the last finger on this node is up.
+		if (e.targetTouches.length === 0 && e.currentTarget instanceof Node)
+			forgetTouchNode(e.currentTarget);
+		onTouchEnd(e);
 	}
 
 	/**
 	 * Listened for on the window and on the touched node. With two fingers, one lifting isn't the end.
+	 * Touch momentum only counts towards the bottom: after a flick up it can't re-pin.
 	 */
 	function onTouchEnd(e: TouchEvent) {
 		if (e.touches.length > 0) return;
-		if (touching) noteIntent(TOUCH_MOMENTUM_MS);
+		if (touching && !touchTowardsTop) noteIntent(TOUCH_MOMENTUM_MS);
 		touching = false;
 	}
 
@@ -164,9 +196,7 @@
 	}
 
 	function onPointerUp() {
-		if (!draggingScrollbar) return;
 		draggingScrollbar = false;
-		noteIntent();
 	}
 
 	/** Some browsers send no pointerup after a scrollbar drag: a move with no button down ends it. */
@@ -211,6 +241,9 @@
 		untrack(settle);
 	});
 
+	// Touched nodes keep a listener until their last finger lifts: drop them with the component.
+	$effect(() => () => touchNodes.slice().forEach(forgetTouchNode));
+
 	// A taller or shorter view (window resize, panels above opening) moves the bottom edge.
 	$effect(() => {
 		if (!container || typeof ResizeObserver === 'undefined') return;
@@ -248,6 +281,7 @@
 		onwheel={onWheel}
 		onkeydown={onKeydown}
 		ontouchstart={onTouchStart}
+		ontouchmove={onTouchMove}
 		onpointerdown={onPointerDown}
 		aria-live={live ? 'polite' : 'off'}
 	>

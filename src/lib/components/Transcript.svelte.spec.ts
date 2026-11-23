@@ -267,6 +267,48 @@ describe('Transcript', () => {
 				expect(jump()).not.toBeNull();
 			});
 
+			it('ends a touch of two fingers on a node that left the page, at the last release', async () => {
+				const { scroller, grow } = await liveTranscript();
+				const card = document.createElement('div');
+				scroller.append(card);
+				await fireEvent.touchStart(card, { touches: [{ clientY: 50 }] });
+				await fireEvent.touchStart(card, { touches: [{ clientY: 50 }, { clientY: 60 }] });
+				card.remove();
+				// One finger lifts (another is still down on the node), then the last one.
+				await fireEvent.touchEnd(card, {
+					touches: [{ identifier: 2 }],
+					targetTouches: [{ identifier: 2 }]
+				});
+				await fireEvent.touchEnd(card);
+				vi.advanceTimersByTime(5000);
+				await readBackThenReturn(scroller, grow, async () => {});
+				expect(jump()).not.toBeNull();
+			});
+
+			it('does not resume after a touch flick up, momentum included', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					await fireEvent.touchStart(scroller, { touches: [{ clientY: 100 }] });
+					await fireEvent.touchMove(scroller, { touches: [{ clientY: 160 }] }); // finger down
+					await fireEvent.touchEnd(scroller);
+					vi.advanceTimersByTime(300);
+				});
+				expect(jump()).not.toBeNull();
+			});
+
+			it('does not resume right after a scrollbar drag up', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
+				scroller.scrollTop = 200;
+				await fireEvent.scroll(scroller); // dragged up
+				await fireEvent.pointerUp(window);
+				await grow('Hello there, friend');
+				// Layout (scroll anchoring) moves the position down to within the slack: not the reader.
+				scroller.scrollTop = 585;
+				await fireEvent.scroll(scroller);
+				expect(jump()).not.toBeNull();
+			});
+
 			it('does not resume on layout movement right after the reader scrolled up', async () => {
 				const { scroller, grow } = await liveTranscript();
 				await readBackThenReturn(scroller, grow, () => fireEvent.wheel(scroller, { deltaY: -40 }));
