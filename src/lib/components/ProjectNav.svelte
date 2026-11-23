@@ -16,7 +16,7 @@
 	}: {
 		projectId: string;
 		name?: string;
-		/** The tab of the screen on show; none on a past conversation. */
+		/** The tab of the screen on show. */
 		current?: ProjectTab;
 		/** This project's conversation is running: marks the Conversation tab. */
 		live?: boolean;

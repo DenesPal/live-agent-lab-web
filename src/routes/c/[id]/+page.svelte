@@ -28,6 +28,7 @@
 			<ProjectNav
 				projectId={project.id}
 				name={project.name}
+				current="conversation"
 				live={live.active && live.projectId === project.id}
 			/>
 		{/if}

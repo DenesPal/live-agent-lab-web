@@ -27,7 +27,7 @@ describe('ProjectNav', () => {
 		expect(current.map((a) => a.textContent?.trim())).toEqual(['Memory']);
 	});
 
-	it('marks none as current on a past conversation', () => {
+	it('marks none as current when no tab is given', () => {
 		render(ProjectNav, { projectId: 'p1', name: 'Atlas' });
 		expect(links().some((a) => a.hasAttribute('aria-current'))).toBe(false);
 	});

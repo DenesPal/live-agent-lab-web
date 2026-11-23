@@ -109,7 +109,7 @@ ChatGPT/Claude-like layout:
 - **Project header** (#76): every screen of a project (conversation, Memory,
   Project settings, a past conversation) starts with the project's name over
   a tab strip: Conversation, Memory, Settings. The tab on show is underlined
-  and `aria-current`; a past conversation underlines none. A red dot on the
+  and `aria-current`; a past conversation underlines Conversation. A red dot on the
   Conversation tab shows while that project's session runs, so it stays in
   view from the other tabs. The tabs only navigate; they start nothing, and
   they replace the "← Project" back links and the header text links.
