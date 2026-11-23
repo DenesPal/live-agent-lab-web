@@ -1,11 +1,17 @@
 // Turns backend events into tool calls (docs/gpt-live-protocol.md §5): runs
 // function tools from the registry and sends their results back, and tracks
-// hosted MCP calls, which OpenAI runs. Each call is an activity line in the
+// hosted MCP calls and built-in web searches, which OpenAI runs. Each call is an activity line in the
 // transcript and is stored with the conversation.
 import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
+import {
+	WEB_SEARCH_NAME,
+	webSearchArgs,
+	webSearchLabel,
+	webSearchSources
+} from '#lib/tools/web-search.ts';
 
 export interface ToolCallDeps {
 	conversationId: string;
@@ -66,6 +72,7 @@ export class ToolCallTracker {
 		if (item.type === 'function_call' && done) this.runFunction(item);
 		else if (item.type === 'mcp_call' && (added || done)) this.trackMcp(item, done);
 		else if (item.type === 'mcp_list_tools' && done) this.listedTools(item);
+		else if (item.type === 'web_search_call' && (added || done)) this.trackWebSearch(item, done);
 	}
 
 	/** Waits for running function tools (used before the final save), at most `timeout`. */
@@ -88,12 +95,13 @@ export class ToolCallTracker {
 		return (
 			failedList ||
 			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
-			(type === 'mcp_call' && envelope.eventType === 'response.output_item.added')
+			((type === 'mcp_call' || type === 'web_search_call') &&
+				envelope.eventType === 'response.output_item.added')
 		);
 	}
 
 	/** At session end: calls still running will never report back (or are given up on). */
-	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp']): void {
+	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp', 'hosted']): void {
 		for (const call of this.calls.values()) {
 			if (call.status === 'running' && kinds.includes(call.kind)) {
 				this.update(call.callId, { status: 'error', error: reason, endMs: this.deps.sinceStart() });
@@ -204,6 +212,42 @@ export class ToolCallTracker {
 				result: item.output ?? null,
 				label: name,
 				endMs: this.deps.sinceStart()
+			});
+		}
+	}
+
+	/** A built-in web search or page read (OpenAI runs it; nothing is sent back). */
+	private trackWebSearch(item: JsonObject, done: boolean) {
+		const id = str(item.id);
+		if (!id) return;
+		const call =
+			this.calls.get(id) ??
+			this.add({
+				callId: id,
+				name: WEB_SEARCH_NAME,
+				kind: 'hosted',
+				args: webSearchArgs(item),
+				label: webSearchLabel(item, false)
+			});
+		if (!done || call.status !== 'running') return;
+		// The action (query, URL) may only be filled in on `done`.
+		const args = webSearchArgs(item);
+		const known = typeof args === 'object' && args !== null && Object.keys(args).length > 0;
+		const fields = { ...(known ? { args } : {}), endMs: this.deps.sinceStart() };
+		const message = errorOf(item.error);
+		if (message || item.status === 'failed') {
+			this.update(id, {
+				...fields,
+				status: 'error',
+				label: webSearchLabel(item, false),
+				error: message ?? 'The web search failed.'
+			});
+		} else {
+			this.update(id, {
+				...fields,
+				status: 'done',
+				label: webSearchLabel(item, true),
+				result: webSearchSources(item)
 			});
 		}
 	}

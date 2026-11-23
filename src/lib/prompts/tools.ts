@@ -19,6 +19,13 @@ export const GITHUB = {
 		'GitHub MCP tools: list, read, search, create and update issues and comments, read files. Use only the repositories listed above, by their exact owner/name; with several, use the first unless the user names another (do not ask which). "My issues" means this project\'s issues, not issues assigned to the user. Create or change an issue only when the user asks for it, and say its number afterwards. Read files instead of guessing their content.'
 };
 
+export const WEB_SEARCH = {
+	voiceHint:
+		'web search: whenever the user asks about anything current or outside the project, or about documentation, versions, error messages, prices or news, e.g. "look it up", "search for…", "what\'s the latest version of…", "check the docs for…", "read this page / the page at…". You can search the web and read pages through the backend; never say you can\'t browse.',
+	backendHint:
+		"web_search: search the public web and open pages, including any address the user gives. Use it for anything current or that you are unsure about (documentation, library versions, error messages, news) instead of answering from memory, and open the most relevant pages rather than relying on snippets. Name the source site in a few words; don't read URLs aloud. Never put the user's keys, tokens or private memory into a search query."
+};
+
 export const DRAFT_ISSUES = {
 	description:
 		'Show proposed GitHub issues to the user as draft cards on screen, before creating them. Use for any breakdown into several issues, or when an issue needs a longer body.',

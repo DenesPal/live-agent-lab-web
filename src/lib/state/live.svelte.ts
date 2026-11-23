@@ -7,6 +7,7 @@ import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
 import { githubTool } from '#lib/tools/github.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
+import { webSearchTool } from '#lib/tools/web-search.ts';
 import { saveMemoryTool } from '#lib/tools/save-memory.ts';
 import { conversations } from './conversations.svelte.ts';
 import { memory } from './memory.svelte.ts';
@@ -76,7 +77,8 @@ class LiveConversationState {
 									]
 								: [])
 						],
-						github ? [github] : []
+						// Web search runs on OpenAI's side, so it needs no token and works in every project.
+						[...(github ? [github] : []), webSearchTool()]
 					);
 				},
 				warn: (m) => logger.warn(m),

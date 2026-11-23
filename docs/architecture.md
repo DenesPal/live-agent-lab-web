@@ -29,7 +29,8 @@ Browser (SvelteKit SPA)
  ├─ WebRTC audio + data channel ──► OpenAI GPT-Live (voice model)
  │                                    └─ Responses delegation ─► reasoning model
  │                                         ├─ function tools ─► back to browser (data channel)
- │                                         └─ hosted MCP tool ─► GitHub MCP server
+ │                                         ├─ hosted MCP tool ─► GitHub MCP server
+ │                                         └─ built-in web_search ─► the web (run by OpenAI)
  ├─ fetch: session create (SDP offer → answer) with user's key
  ├─ fetch: post-session summary / memory update (Responses API)
  └─ IndexedDB (projects, conversations, transcripts, memory, settings)
@@ -274,6 +275,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
+| `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives |
 
 **No write gate in the PoC.** The model writes to GitHub directly via hosted
 MCP. Safety comes from scoping, three layers:
@@ -358,6 +360,35 @@ Built in #17 (issue draft cards):
   as activity lines between the utterances, live and in past conversations.
 Later: confirmation via MCP approval mode, or browser-side create tool after
 a click on the draft card.
+
+Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
+
+- OpenAI's **built-in `web_search` tool** in the delegation's tool list,
+  `{ "type": "web_search" }`, as in the owner's Playground example
+  (docs/gpt-live-protocol.md §2). The reasoning model searches, opens pages
+  (`open_page`) and searches inside them (`find_in_page`) on OpenAI's side and
+  gets the content directly, so "read this page" works for search results and
+  for addresses the user gives.
+- **Why not a page fetcher in the browser:** the app has no backend, and
+  arbitrary sites don't send CORS headers, so `fetch` from the page fails for
+  most of the web. Working around that needs a CORS proxy (a server, or a
+  third party that sees every URL) plus HTML-to-text extraction and size
+  limits. The built-in tool needs none of that, no extra key, and keeps page
+  text out of the browser. Cost: OpenAI bills web search per call on top of
+  tokens. A browser-side `fetch_page` function tool remains an option if the
+  built-in reader turns out to miss pages (e.g. raw files on a host it
+  can't open).
+- Always offered, in every project: no token or repos needed. Both prompts
+  name it (spike lesson); the backend is told to name the source site in a
+  few words, not read URLs aloud, and never put keys, tokens or private
+  memory into a query.
+- `web_search_call` items (`response.output_item.added` / `done`) become
+  activity lines, kind `hosted` ("Searching the web for “…”…" → "Searched the
+  web for “…”", "Reading svelte.dev…" → "Read svelte.dev"). The action
+  (query, URL) may only arrive with `done`, so the line starts generic and is
+  filled in then. Stored as a tool call: `args` = the action, `result` = the
+  source URLs when the API includes them. Nothing is sent back. Searches
+  still running at session end are marked failed, like MCP calls.
 
 ### Session module (`src/lib/live`, #7)
 

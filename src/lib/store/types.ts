@@ -88,11 +88,12 @@ export type ToolCallStatus = 'running' | 'done' | 'error';
 /** One tool call during a conversation: a function tool run by the page, or a hosted MCP call. */
 export interface ToolCall {
 	conversationId: string;
-	/** The API's `call_id` (function tools) or item id (MCP calls). */
+	/** The API's `call_id` (function tools) or item id (MCP and built-in calls). */
 	callId: string;
-	/** `save_memory`, or `github.<tool>` for MCP calls. */
+	/** `save_memory`, `github.<tool>` for MCP calls, or `web_search`. */
 	name: string;
-	kind: 'function' | 'mcp';
+	/** `function`: run by the page; `mcp`: hosted MCP; `hosted`: an OpenAI built-in tool (web search). */
+	kind: 'function' | 'mcp' | 'hosted';
 	/** Arguments as sent by the model (parsed when they were JSON). */
 	args: JsonValue;
 	status: ToolCallStatus;

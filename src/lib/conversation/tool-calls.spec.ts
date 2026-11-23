@@ -176,6 +176,62 @@ describe('ToolCallTracker answers', () => {
 		expect(t.tracker.list()[0]).toMatchObject({ status: 'done', label: 'Echoing' });
 	});
 
+	it('tracks built-in web searches from added to done, filling in the query on done', () => {
+		const t = setup();
+		t.tracker.handle(added({ type: 'web_search_call', id: 'ws_1', status: 'in_progress' }));
+		expect(t.tracker.list()[0]).toMatchObject({
+			callId: 'ws_1',
+			name: 'web_search',
+			kind: 'hosted',
+			status: 'running',
+			label: 'Searching the web…'
+		});
+		t.tick(900);
+		const item = {
+			type: 'web_search_call',
+			id: 'ws_1',
+			status: 'completed',
+			action: {
+				type: 'search',
+				query: 'svelte runes',
+				sources: [{ type: 'url', url: 'https://svelte.dev/' }]
+			}
+		};
+		t.tracker.handle(done(item));
+		t.tracker.handle(done(item)); // delivered twice: no change
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'done',
+			label: 'Searched the web for “svelte runes”',
+			args: { type: 'search', query: 'svelte runes' },
+			result: { sources: ['https://svelte.dev/'] },
+			endMs: 900
+		});
+		expect(t.sent).toEqual([]); // OpenAI runs it: nothing goes back
+	});
+
+	it('records failed web searches and ends running ones at session end', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_1',
+				status: 'failed',
+				action: { type: 'open_page', url: 'https://x.dev/a' }
+			})
+		);
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'error',
+			label: 'Reading x.dev…',
+			error: 'The web search failed.'
+		});
+		t.tracker.handle(added({ type: 'web_search_call', id: 'ws_2' }));
+		t.tracker.handle(added({ type: 'web_search_call' })); // no id: ignored
+		t.tracker.endRunning('ended');
+		expect(t.tracker.list()).toHaveLength(2);
+		expect(t.tracker.list()[1]).toMatchObject({ status: 'error', error: 'ended' });
+	});
+
 	it('starts an activity line only for added MCP calls and done function calls', () => {
 		const fn = fnCall('a', 'echo', '{}');
 		const mcp = { type: 'mcp_call', id: 'm' };
@@ -183,6 +239,9 @@ describe('ToolCallTracker answers', () => {
 		expect(ToolCallTracker.startsCall(added(fn))).toBe(false);
 		expect(ToolCallTracker.startsCall(added(mcp))).toBe(true);
 		expect(ToolCallTracker.startsCall(done(mcp))).toBe(false);
+		const search = { type: 'web_search_call', id: 'ws' };
+		expect(ToolCallTracker.startsCall(added(search))).toBe(true);
+		expect(ToolCallTracker.startsCall(done(search))).toBe(false);
 	});
 });
 
