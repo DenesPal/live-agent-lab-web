@@ -3,7 +3,8 @@ import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import ModelSelect from './ModelSelect.svelte';
 
-const ids = ['gpt-6-luna', 'gpt-live-1.1', 'text-embedding-3-small'];
+// Newest first, as parseModelList returns them.
+const ids = ['gpt-live-1.1', 'gpt-6-luna', 'gpt-realtime', 'text-embedding-3-small', 'gpt-6-mini'];
 const base = { id: 'm', label: 'Voice model', kind: 'voice' as const, ids };
 
 const options = (container: HTMLElement) =>
@@ -16,17 +17,27 @@ describe('ModelSelect', () => {
 		expect(container.querySelector<HTMLInputElement>('input#m')?.value).toBe('gpt-live-1.1');
 	});
 
-	it('groups fitting models first and keeps the rest', () => {
+	it('lists only voice models for a voice setting, in list order', () => {
 		const { container } = render(ModelSelect, { ...base, value: 'gpt-live-1.1' });
-		const groups = [...container.querySelectorAll('optgroup')].map((g) => g.label);
-		expect(groups).toEqual(['Voice models', 'Other models']);
+		expect(container.querySelector('optgroup')).toBeNull();
+		expect(options(container)).toEqual(['gpt-live-1.1', 'gpt-realtime', 'Other (type an id)…']);
+		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('gpt-live-1.1');
+	});
+
+	it('lists only text models for a text setting, in list order', () => {
+		const { container } = render(ModelSelect, { ...base, kind: 'text', value: 'gpt-6-luna' });
+		expect(options(container)).toEqual(['gpt-6-luna', 'gpt-6-mini', 'Other (type an id)…']);
+	});
+
+	it('keeps a saved id of the other kind selectable', () => {
+		const { container } = render(ModelSelect, { ...base, value: 'gpt-6-luna' });
 		expect(options(container)).toEqual([
-			'gpt-live-1.1',
 			'gpt-6-luna',
-			'text-embedding-3-small',
+			'gpt-live-1.1',
+			'gpt-realtime',
 			'Other (type an id)…'
 		]);
-		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('gpt-live-1.1');
+		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('gpt-6-luna');
 	});
 
 	it("keeps a saved id the key doesn't list", () => {

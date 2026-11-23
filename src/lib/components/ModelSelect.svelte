@@ -74,25 +74,16 @@
 			{:else if !value.trim() && !typing}
 				<NativeSelect.Option value="" disabled>Choose a model</NativeSelect.Option>
 			{/if}
-			{#if options.unlisted}
-				<NativeSelect.Option value={options.unlisted}>
-					{options.unlisted} (not in your key's list)
+			{#if options.current}
+				<NativeSelect.Option value={options.current.id}>
+					{options.current.listed
+						? options.current.id
+						: `${options.current.id} (not in your key's list)`}
 				</NativeSelect.Option>
 			{/if}
-			{#if options.suggested.length}
-				<NativeSelect.OptGroup label={kind === 'voice' ? 'Voice models' : 'Text models'}>
-					{#each options.suggested as model (model)}
-						<NativeSelect.Option value={model}>{model}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.OptGroup>
-			{/if}
-			{#if options.other.length}
-				<NativeSelect.OptGroup label="Other models">
-					{#each options.other as model (model)}
-						<NativeSelect.Option value={model}>{model}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.OptGroup>
-			{/if}
+			{#each options.models as model (model)}
+				<NativeSelect.Option value={model}>{model}</NativeSelect.Option>
+			{/each}
 			<NativeSelect.Option value={OTHER}>Other (type an id)…</NativeSelect.Option>
 		</NativeSelect.Root>
 		{#if typing}
