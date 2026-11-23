@@ -674,7 +674,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const pLast = pBlocks[pBlocks.length - 1];
 	const pOpener = pLast && lp[pLast.end - 1] !== FENCE_CLOSE ? p[pLast.start] : null;
 	// That block's opening fence is the last of the rewrite's lines with its text.
-	const pOpenerAt = rest.findLastIndex((o) => o.rewrite && o.text === pOpener);
+	const pOpenerAt = rest.findLastIndex(
+		(o) => o.rewrite && o.level === FENCE_OPEN && o.text === pOpener
+	);
 	const keptTexts = rest.map((o) => o.text);
 	const keptLevels = headingLevels(keptTexts);
 	const open = fencedBlocks(keptTexts, keptLevels).find(

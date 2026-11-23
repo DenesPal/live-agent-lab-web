@@ -808,6 +808,13 @@ describe('mergeMemory', () => {
 			);
 		});
 
+		it('does not take a fence-like line inside the final block for its opener', () => {
+			// The second ```ts is content of the unclosed block, not a block of its own.
+			expect(
+				mergeMemory('- a\nanchor\n', '- a\nx\nanchor\n', '- a\n```ts\nanchor\n```ts\ny\n')
+			).toBe('- a\n```ts\nx\nanchor\n```ts\ny\n');
+		});
+
 		it('keeps a block the other writer left open', () => {
 			expect(mergeMemory('- a\n', '- a\n```\nx\n', '- a\n- b\n')).toBe('- a\n- b\n```\nx\n');
 		});
