@@ -55,6 +55,16 @@ const issue = (over: Partial<IssueCard> = {}): IssueCard => ({
 });
 
 describe('WorkPanel', () => {
+	it('contains its screen-reader text so the page behind it never scrolls (#114)', () => {
+		// jsdom has no layout, so this pins the cause: the scrolling region is the containing block of
+		// the absolutely positioned `sr-only` status text inside it. Otherwise that text escapes the
+		// region's clipping and lets the page behind it scroll.
+		const { container } = render(WorkPanel, { toolCalls: [call({ callId: 'a' })] });
+		const region = container.querySelector<HTMLElement>('[role="region"]')!;
+		expect(region.querySelector('.sr-only')).not.toBeNull();
+		expect(region.classList.contains('relative')).toBe(true);
+	});
+
 	it('shows web sources as safe external links', () => {
 		const { container } = render(WorkPanel, {
 			toolCalls: [
