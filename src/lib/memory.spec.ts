@@ -167,6 +167,16 @@ describe('mergeMemory', () => {
 		).toBe('- x\n- a\n- b\n- c\n');
 	});
 
+	it('keeps lines swapped meanwhile when the rewrite deleted one of them', () => {
+		expect(
+			mergeMemory(
+				'- a\n- keep 1\n- keep 2\n- b\n',
+				'- b\n- keep 1\n- keep 2\n- a\n',
+				'- keep 1\n- keep 2\n- b\n'
+			)
+		).toBe('- b\n- keep 1\n- keep 2\n- a\n');
+	});
+
 	it('keeps repeated headings and blank lines the rewrite added', () => {
 		const doc = '## A\n### Notes\n- a1\n\n## B\n### Notes\n- b1\n';
 		expect(mergeMemory(doc, '## A\n### Notes\n- a1\n', `${doc}\n## C\n### Notes\n- c1\n`)).toBe(
