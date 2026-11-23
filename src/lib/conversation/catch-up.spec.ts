@@ -171,10 +171,20 @@ describe('summariseRepaired', () => {
 		expect(order).toEqual(['old']);
 		expect(events).toEqual([
 			'old: running',
-			'old: The result could not be saved: QuotaExceededError (retry: true)'
+			'old: The summary was saved, but marking it finished failed: QuotaExceededError (retry: true)'
 		]);
 		expect(stops).toBe(1);
 		expect((await store.getConversation('old'))?.summaryPending).toBe(true);
+	});
+
+	it('reports nothing when storage fails before a conversation runs', async () => {
+		const store = await seeded();
+		store.getProject = () => Promise.reject(new Error('IndexedDB went away'));
+		const events: string[] = [];
+		const { deps: d, order } = deps(store, { onProgress: (id) => events.push(id) });
+		await expect(summariseRepaired(d)).rejects.toThrow('IndexedDB went away');
+		expect(order).toEqual([]);
+		expect(events).toEqual([]);
 	});
 
 	it('keeps the mark when cancelled, and stops the queue', async () => {

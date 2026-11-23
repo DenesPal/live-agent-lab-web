@@ -77,11 +77,11 @@ export async function summariseRepaired(deps: CatchUpDeps): Promise<number> {
 					// Storage failed: the mark stays and this conversation runs again later. Its
 					// status line must still end, not stay at "Summarising…" (#67).
 					const why = e instanceof Error ? e.message : String(e);
-					progress = {
-						status: 'error',
-						message: `The result could not be saved: ${why}`,
-						retry: true
-					};
+					const message =
+						progress.status === 'error'
+							? progress.message
+							: `The summary was saved, but marking it finished failed: ${why}`;
+					progress = { status: 'error', message, retry: true };
 				}
 			}
 			if (progress.status === 'error' && progress.retry) {
