@@ -153,11 +153,14 @@ Start with 01: if it fails, the payloads or network are wrong and the rest
 tells you nothing. Then 02, the safest ChatGPT test, since the official
 client does the login. Run 03 and 04 only if you want to see the raw flows
 (for example, which scopes the token gets). 03 and 04 duplicate 02's result
-when everything behaves. 06 is the one that matters for a real app: it's
-OpenAI's sanctioned plan route for open-source apps, with its own client.
-It saves a host ID and the client ID OpenAI issues (not tokens) in
-`~/.codex/gpt-live-auth-spike/siwc-host.json`, which is inside the Docker
-volume. You can remove the app's access at
+when everything behaves. 06 shows what OpenAI's sanctioned plan route for
+open-source apps allows, with its own client. Whether this browser-only app
+could use that route is a separate question (it needs a 127.0.0.1 callback).
+06 saves a host ID and the client ID OpenAI issues (not tokens) in
+`~/.codex/gpt-live-auth-spike/siwc-host.json`, inside the Docker volume.
+Both show up in the sign-in URL it prints, so don't paste that URL
+anywhere. If the text check picks a model that isn't a text model, pass
+`--responses-model`. You can remove the app's access at
 https://chatgpt.com/settings/usage.
 
 Useful options (all scripts):
@@ -247,8 +250,10 @@ Two ways to look, both on your machine (untested suggestions):
 
 ## Terms of service: read before running 03, 04 or `--probe-backend`
 
-- **06 is sanctioned.** It follows OpenAI's documented plan-usage route for
-  open-source and local apps, with its own registered client.
+- **06's sign-in and its `/models` and `/responses` calls follow OpenAI's
+  documented plan-usage route** for open-source and local apps, with its own
+  registered client. Its Realtime and GPT-Live checks go beyond what those
+  docs cover, which is the point of the test.
 - **02 is the cleanest Codex-based test.** The official Codex client signs in and
   this only reuses its token on your own machine for a handful of calls.
 - **03 and 04 sign in as Codex** (Codex's public client ID

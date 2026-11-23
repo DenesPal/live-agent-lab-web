@@ -102,8 +102,8 @@ call with a minted key, then a look at the API organization's usage page.
   instead. ([OpenAI docs](https://developers.openai.com/siwc/token-sharing-open-source),
   read 2026-11-23; details partly from a summary, so 06 is the check.)
 
-  This is presumably how open-source coding agents use a ChatGPT plan
-  legitimately. Results: pending the owner's run of script 06.
+  Which client open-source coding agents use for their ChatGPT sign-in
+  hasn't been checked. Results: pending the owner's run of script 06.
 
 ## Recommendation
 
@@ -120,7 +120,8 @@ call with a minted key, then a look at the API organization's usage page.
      would mean leaving GPT-Live's delegation, which is a redesign, not a
      setting.
 3. **Don't build on Codex tokens or the `chatgpt.com/backend-api` routes**
-   (the open-source plan route in 06 is the sanctioned alternative).
+   The open-source plan route in 06 is the documented alternative for text.
+   It's untested so far, and whether it fits a browser-only app is open.
    They are undocumented, have no SLA, and using them from this app means
    impersonating another client.
 

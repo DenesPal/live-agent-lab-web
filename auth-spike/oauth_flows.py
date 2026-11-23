@@ -1,6 +1,6 @@
 """The two interactive ChatGPT login flows (browser PKCE and device code).
 
-Used by 03, 04 and 05. Constants for the Codex client come from community
+Used by 03, 04, 05 and 06. Constants for the Codex client come from community
 reimplementations of the Codex CLI login and from the Codex source; see the
 README's sources. Every value can be overridden from the command line.
 """

@@ -286,7 +286,7 @@ class Credential:
     def __post_init__(self) -> None:
         for s in (self.token, self.id_token, self.refresh_token):
             register_secret(s)
-        if self.kind == "chatgpt_oauth" and not self.account_id:
+        if self.kind in ("chatgpt_oauth", "chatgpt_plan") and not self.account_id:
             self.account_id = account_id_from_tokens(self.id_token, self.token)
         register_id(self.account_id)
 
@@ -424,8 +424,8 @@ def arg_parser(description: str) -> argparse.ArgumentParser:
         action="store_true",
         help="Skip the checks that create a live/realtime session (with an API key these bill ~15 s each)",
     )
-    p.add_argument("--responses-model", help="Model for the ChatGPT-backend text check (default: first model the backend lists)")
-    p.add_argument("--skip-responses", action="store_true", help="Skip the ChatGPT-backend text control check")
+    p.add_argument("--responses-model", help="Model for the text check (Codex backend for 02-04, /v1/responses for 06; default: first model listed)")
+    p.add_argument("--skip-responses", action="store_true", help="Skip the text check (Codex backend for 02-04, /v1/responses for 06)")
     p.add_argument(
         "--extra-live-url",
         action="append",
@@ -667,13 +667,13 @@ def _responses_call(report: Report, name: str, url: str, headers: dict[str, str]
         return
     text = "".join(re.findall(r'"delta"\s*:\s*"([^"]*)"', r.body))
     done = "response.completed" in r.body
-    failed = re.search(r'"type"\s*:\s*"response\.(failed|incomplete)"', r.body)
+    failed = re.search(r'"type"\s*:\s*"(response\.failed|response\.incomplete|error)"', r.body)
     if failed:
-        report.add(name, "FAIL", r.status, f"stream ended with response.{failed.group(1)}:\n" + redact(r.body[-1200:]))
+        report.add(name, "FAIL", r.status, f"stream ended with {failed.group(1)}:\n" + redact(r.body)[-1200:])
         return
     report.add(
         name,
-        "PASS" if done or text else "WARN",
+        "PASS" if done else "WARN",
         r.status,
         f"model said: {text[:80]!r}" + ("" if done else "\n(no response.completed event seen)"),
     )

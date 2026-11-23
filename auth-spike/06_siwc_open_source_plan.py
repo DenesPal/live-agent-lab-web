@@ -40,6 +40,14 @@ STATE_FILE = Path(
 ).expanduser()
 
 
+def _shown(path: Path) -> str:
+    """Path for the report, with the home folder as ~ (keeps usernames out of results/)."""
+    try:
+        return "~/" + str(path.relative_to(Path.home()))
+    except ValueError:
+        return str(path)
+
+
 def load_state() -> dict[str, str]:
     if STATE_FILE.exists():
         return json.loads(STATE_FILE.read_text(encoding="utf-8"))
@@ -70,7 +78,7 @@ def main() -> None:
     common.register_id(saved_client)
     report.info(
         "Registration",
-        f"host id {common.mask_id(host_id)} from {STATE_FILE}\n"
+        f"host id {common.mask_id(host_id)} from {_shown(STATE_FILE)}\n"
         + (f"returning sign-in with saved client_id {common.mask_id(saved_client)}" if saved_client else "first sign-in: client_id dynamic_agent_client"),
     )
 
@@ -92,6 +100,8 @@ def main() -> None:
         token_extra={"resource": RESOURCE},
     )
     if not tokens:
+        if saved_client:
+            print("\nIf you removed this app at chatgpt.com/settings/usage, rerun with --new-registration.")
         report.finish()
         return
 
@@ -101,7 +111,7 @@ def main() -> None:
             report.add("Client ID unchanged on re-authorization", "FAIL", None, "the redirect returned a different client_id")
         state["client_id"] = issued
         save_state(state)
-        report.info("Saved issued client_id", f"{common.mask_id(issued)} in {STATE_FILE}")
+        report.info("Saved issued client_id", f"{common.mask_id(issued)} in {_shown(STATE_FILE)}")
     elif not issued and not saved_client:
         report.add("Dynamic registration returned a client_id", "WARN", None, "the redirect had no client_id parameter")
 
@@ -122,7 +132,6 @@ def main() -> None:
             "signature not verified (spike)",
         )
 
-    client_id = issued or saved_client or "dynamic_agent_client"
     cred = common.Credential(
         "ChatGPT plan (open-source SIWC)",
         "chatgpt_plan",
@@ -130,7 +139,6 @@ def main() -> None:
         id_token=tokens.get("id_token"),
         refresh_token=tokens.get("refresh_token"),
     )
-    common.register_id(client_id)
     common.run_checks(cred, report, opts)
     report.finish()
 
