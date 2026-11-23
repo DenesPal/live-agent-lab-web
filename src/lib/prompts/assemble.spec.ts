@@ -75,13 +75,21 @@ describe('assembleSessionConfig', () => {
 		});
 	});
 
-	it('sends voice only when set', () => {
-		expect(assembleSessionConfig(bare)).not.toHaveProperty('voice');
+	it('leaves the voice out when none is set (provider default)', () => {
+		for (const voice of ['', '   ']) {
+			const config = assembleSessionConfig({ ...bare, settings: { ...DEFAULT_SETTINGS, voice } });
+			expect(config).not.toHaveProperty('audio');
+			expect(config).not.toHaveProperty('voice');
+		}
+	});
+
+	it('sends a set voice under audio.output.voice, never as session.voice', () => {
 		const config = assembleSessionConfig({
 			...bare,
 			settings: { ...DEFAULT_SETTINGS, voice: ' marin ' }
 		});
-		expect(config.voice).toBe('marin');
+		expect(config.audio).toEqual({ output: { voice: 'marin' } });
+		expect(config).not.toHaveProperty('voice');
 	});
 });
 
