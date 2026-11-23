@@ -48,8 +48,13 @@ const docLines = (text: string): string[] => {
 /** The level `headingLevels` gives a line that isn't a heading. */
 const NOT_HEADING = 7;
 
-/** The level `headingLevels` gives a line in a fenced code block. */
+/**
+ * The levels `headingLevels` gives a line in a fenced code block: inside it, or its
+ * opening or closing fence. All three are at least FENCED.
+ */
 const FENCED = 8;
+const FENCE_OPEN = 9;
+const FENCE_CLOSE = 10;
 
 /** A fence line: three or more backticks or tildes, up to three spaces of indent. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -84,36 +89,39 @@ function fenceRoles(lines: readonly string[]): FenceRole[] {
 
 /**
  * Each line's heading level (1 to 6), NOT_HEADING for a line outside code blocks that
- * isn't a heading, or FENCED for a line in a code block (fence lines included). A `#`
- * line inside a code block is not a heading.
+ * isn't a heading, or a FENCED level for a line in a code block (fence lines included).
+ * A `#` line inside a code block is not a heading.
  */
 function headingLevels(lines: readonly string[]): number[] {
 	const roles = fenceRoles(lines);
-	return lines.map((line, i) =>
-		roles[i] ? FENCED : (/^(#{1,6})\s/.exec(line)?.[1].length ?? NOT_HEADING)
-	);
+	const fenced = { open: FENCE_OPEN, inside: FENCED, close: FENCE_CLOSE };
+	return lines.map((line, i) => {
+		const role = roles[i];
+		return role ? fenced[role] : (/^(#{1,6})\s/.exec(line)?.[1].length ?? NOT_HEADING);
+	});
 }
 
-/** The fenced code blocks among `lines`, given their levels: line range and text. */
+/**
+ * The fenced code blocks among `lines`, given their levels: line range and text. A block
+ * runs from an opening fence to its closing fence, or to the end of the lines that are
+ * fenced.
+ */
 function fencedBlocks(lines: readonly string[], levels: readonly number[]) {
 	const found: { start: number; end: number; key: string }[] = [];
-	for (let i = 0; i < lines.length;) {
-		if (levels[i] !== FENCED) {
-			i++;
-			continue;
+	let start = -1;
+	const end = (at: number) => {
+		if (start >= 0) found.push({ start, end: at, key: lines.slice(start, at).join('\n') });
+		start = -1;
+	};
+	lines.forEach((_, i) => {
+		if (levels[i] < FENCED) return end(i);
+		if (start < 0 || levels[i] === FENCE_OPEN) {
+			end(i);
+			start = i;
 		}
-		// A stretch of fenced lines holds whole blocks, found by scanning it on its own.
-		let end = i;
-		while (end < lines.length && levels[end] === FENCED) end++;
-		const run = lines.slice(i, end);
-		let start = 0;
-		fenceRoles(run).forEach((role, k) => {
-			if (role !== 'close' && k < run.length - 1) return;
-			found.push({ start: i + start, end: i + k + 1, key: run.slice(start, k + 1).join('\n') });
-			start = k + 1;
-		});
-		i = end;
-	}
+		if (levels[i] === FENCE_CLOSE) end(i + 1);
+	});
+	end(lines.length);
 	return found;
 }
 
@@ -274,7 +282,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		for (let i = 0; i < p.length; i++) {
 			const block = blocks.get(i);
 			if (!block) {
-				if (lp[i] !== FENCED && p[i].trim() && !known.has(p[i])) added.push(p[i]);
+				if (lp[i] < FENCED && p[i].trim() && !known.has(p[i])) added.push(p[i]);
 				continue;
 			}
 			if (!knownBlocks.has(block.key)) added.push(...p.slice(block.start, block.end));
@@ -302,7 +310,23 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			const same = ours.some(
 				(o) => o.start === at && o.end === at && o.lines.join('\n') === h.lines.join('\n')
 			);
-			if (!same) kept.push({ ...h, start: at, end: at });
+			// A closing fence both added for a block that began earlier counts once, after the
+			// rewrite's lines.
+			const end = h.lines.length - 1;
+			const closer =
+				h.levels[end] === FENCE_CLOSE &&
+				h.levels.slice(0, end).every((l) => l === FENCED) &&
+				ours.some(
+					(o) =>
+						o.start === at &&
+						o.end === at &&
+						o.levels[0] === FENCE_CLOSE &&
+						o.lines[0] === h.lines[end]
+				);
+			const lines = closer ? h.lines.slice(0, end) : h.lines;
+			if (!same && lines.length > 0) {
+				kept.push({ ...h, start: at, end: at, lines, levels: h.levels.slice(0, lines.length) });
+			}
 			continue;
 		}
 		if (overlapping.length === 0) {
@@ -322,7 +346,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		// it, or is added with its fences, but its fence lines never match one by one.
 		const blocks = new Map(
 			fencedBlocks(h.lines, h.levels)
-				.filter((f) => FENCE.test(h.lines[f.start])) // not one that began before the hunk
+				.filter((f) => h.levels[f.start] === FENCE_OPEN) // not one that began before the hunk
 				.map((f) => [f.start, f])
 		);
 		let blockEnd = 0;
@@ -463,23 +487,17 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	}
 	// The other writer's insertion that closes a code block goes before a code block the
 	// rewrite inserts at the same spot: that one would land inside the block it closes.
-	const roles = fenceRoles(c);
+	// A new block starts with an opening fence; a closing one ends a block begun earlier.
+	const startsBlock = (h: Hunk) =>
+		h.levels.find((l) => l === FENCE_OPEN || l === FENCE_CLOSE) === FENCE_OPEN;
 	const rewriteBlocks = new Set(
-		kept
-			.filter((h) => {
-				const roles = fenceRoles(h.lines); // a new block (or the start of one), not a line inside one
-				return h.start === h.end && roles.includes('open');
-			})
-			.map((h) => h.start)
+		kept.filter((h) => h.start === h.end && startsBlock(h)).map((h) => h.start)
 	);
-	let shift = 0; // lines the other writer's earlier changes added, to find a line in `current`
 	const mine: { h: Hunk; rank: number }[] = [];
 	for (const o of ours) {
 		// Its first fence line, if that closes a block opened before the insertion.
-		const role = (k: number) => roles[o.start + shift + k];
-		const fence = o.lines.findIndex((_, k) => role(k) === 'open' || role(k) === 'close');
-		const closes = fence >= 0 && role(fence) === 'close' ? fence : -1;
-		shift += o.lines.length - (o.end - o.start);
+		const fence = o.levels.findIndex((l) => l === FENCE_OPEN || l === FENCE_CLOSE);
+		const closes = fence >= 0 && o.levels[fence] === FENCE_CLOSE ? fence : -1;
 		let rest = o;
 		if (o.start === o.end && closes >= 0 && rewriteBlocks.has(o.start)) {
 			mine.push({
@@ -547,12 +565,12 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 
 	// The other lines. Lines in a code block count like any other, but only a line outside
 	// code blocks can go; fence lines don't count.
-	const isFence = (text: string, level: number) => level === FENCED && FENCE.test(text);
+	const isFence = (level: number) => level === FENCE_OPEN || level === FENCE_CLOSE;
 	const counted = (lines: readonly string[], levels: readonly number[], plainOnly: boolean) =>
-		counts(lines.filter((l, i) => !isFence(l, levels[i]) && !(plainOnly && isHeading(levels[i]))));
+		counts(lines.filter((l, i) => !isFence(levels[i]) && !(plainOnly && isHeading(levels[i]))));
 	const [ob, oc, op] = [counted(b, lb, false), counted(c, lc, false), counted(p, lp, false)];
 	const [pb, pc, pp] = [counted(b, lb, true), counted(c, lc, true), counted(p, lp, true)];
-	const live = out.filter((o, i) => !drop.has(i) && !isFence(o.text, o.level));
+	const live = out.filter((o, i) => !drop.has(i) && !isFence(o.level));
 	const outHeadings = counts(live.filter((o) => isHeading(o.level)).map((o) => o.text));
 	// Per text: extra heading copies, extra other copies, and any rest, which only a line
 	// fenced or unfenced between the documents can leave. When a kind's extra copies aren't
@@ -575,7 +593,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	for (const pass of ['by kind', 'rest'] as const) {
 		for (let i = out.length - 1; i >= 0; i--) {
 			const e = extra.get(out[i].text);
-			if (!e || out[i].level === FENCED || !out[i].rewrite || drop.has(i)) continue;
+			if (!e || out[i].level >= FENCED || !out[i].rewrite || drop.has(i)) continue;
 			const key = pass === 'rest' ? 'rest' : isHeading(out[i].level) ? 'heading' : 'plain';
 			if (e[key] > 0) {
 				drop.add(i);

@@ -670,6 +670,24 @@ describe('mergeMemory', () => {
 			expect(same.split('\n').filter((l) => l === fence)).toHaveLength(2);
 		});
 
+		it('keeps a closing fence both writers added for one block once', () => {
+			expect(mergeMemory('```\na\n', '```\na\n```\n', '```\na\nb\n```\n')).toBe('```\na\nb\n```\n');
+			expect(mergeMemory('```\na\n', '```\na\n```\n- n\n', '```\na\nb\n```\n')).toBe(
+				'```\na\nb\n```\n- n\n'
+			);
+		});
+
+		it('treats a fence-like line inside a block as an ordinary line', () => {
+			// The rewrite's longer wording of an edited line is dropped, and the `~~~` line stays.
+			expect(
+				mergeMemory(
+					'````\n- launch on Friday\n````\n',
+					'````\n- launch on Monday\n````\n',
+					'````\n~~~\n- launch on Friday at 5pm\n````\n'
+				)
+			).toBe('````\n- launch on Monday\n~~~\n````\n');
+		});
+
 		it('keeps a block both added in different places once, as a whole', () => {
 			const base = '## A\n- a\n## B\n- b\n';
 			expect(
