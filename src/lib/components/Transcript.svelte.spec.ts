@@ -141,6 +141,27 @@ describe('Transcript', () => {
 			expect(jump()).not.toBeNull();
 		});
 
+		it('stays unpinned after a small scroll up while text keeps arriving', async () => {
+			const { scroller, rerender, grow } = await liveTranscript();
+			scroller.scrollTop = 390;
+			await fireEvent.scroll(scroller);
+			// An update that doesn't change the height (a tool call finishing) must not re-pin...
+			await rerender({
+				fragments: [said('Hello there')],
+				toolCalls: [call({ status: 'done' })],
+				live: true
+			});
+			expect(jump()).not.toBeNull();
+			// ...so the next words don't move the view.
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(390);
+		});
+
+		it('can be reached with Tab', async () => {
+			const { scroller } = await liveTranscript();
+			expect(scroller.tabIndex).toBe(0);
+		});
+
 		it('leaves the bottom on a wheel turn up, before the scroll lands', async () => {
 			const { scroller, grow } = await liveTranscript();
 			await fireEvent.wheel(scroller, { deltaY: -40 });

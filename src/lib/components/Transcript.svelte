@@ -96,10 +96,14 @@
 		atBottom = true;
 	}
 
-	/** After the content or the view changed size: stay pinned to the bottom, or re-check. */
+	/**
+	 * After the content or the view changed size. Live, a pinned view stays at the bottom and an
+	 * unpinned one stays put: only the reader scrolling down (or the jump button) pins it again,
+	 * so new text never pulls back a reader who scrolled up a little. Otherwise just re-check.
+	 */
 	function settle() {
-		if (live && atBottom) toBottom();
-		else measure();
+		if (!live) measure();
+		else if (atBottom) toBottom();
 	}
 
 	// Follow the conversation while it's live, unless the reader has scrolled up to read back.
@@ -130,10 +134,14 @@
 </script>
 
 <div class="relative flex min-h-0 flex-1 flex-col">
+	<!-- A scrolling region must be reachable with Tab so keyboard users can read back. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
-		class="flex-1 overflow-y-auto py-4 outline-none"
+		role="region"
+		aria-label="Transcript"
+		class="focus-visible:ring-ring/50 flex-1 overflow-y-auto rounded-md py-4 outline-none focus-visible:ring-[3px]"
 		bind:this={container}
-		tabindex="-1"
+		tabindex="0"
 		onscroll={onScroll}
 		onwheel={onWheel}
 		aria-live={live ? 'polite' : 'off'}
