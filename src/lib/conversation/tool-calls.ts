@@ -5,6 +5,7 @@
 import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
+import { REASONING_REPLY_NAME, replyResult } from '#lib/tools/reasoning-reply.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
 import {
 	citedSources,
@@ -90,7 +91,10 @@ export class ToolCallTracker {
 		else if (item.type === 'mcp_call' && (added || done)) this.trackMcp(item, done);
 		else if (item.type === 'mcp_list_tools' && done) this.listedTools(item);
 		else if (item.type === 'web_search_call' && (added || done)) this.trackWebSearch(item, done);
-		else if (item.type === 'message' && done) this.citations(item);
+		else if (item.type === 'message' && done) {
+			this.reply(item);
+			this.citations(item);
+		}
 	}
 
 	/** Waits for running function tools (used before the final save), at most `timeout`. */
@@ -276,6 +280,23 @@ export class ToolCallTracker {
 				result: webSearchSources(item)
 			});
 		}
+	}
+
+	/** The reasoning model's answer, for the work panel (#107). */
+	private reply(item: JsonObject) {
+		const result = replyResult(item);
+		const id = str(item.id);
+		if (result === null || !id) return;
+		const callId = `${id}.reply`;
+		if (this.calls.has(callId)) return;
+		this.add({
+			callId,
+			name: REASONING_REPLY_NAME,
+			kind: 'builtin',
+			args: {},
+			label: 'Reasoning model replied'
+		});
+		this.update(callId, { status: 'done', result, endMs: this.deps.sinceStart() });
 	}
 
 	/** A backend answer that cites web pages: a "Sources" line with links. */

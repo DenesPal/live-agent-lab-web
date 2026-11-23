@@ -1,21 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+import type { TranscriptFragment } from '#lib/store/index.ts';
 import Transcript from './Transcript.svelte';
-
-function call(fields: Partial<ToolCall>): ToolCall {
-	return {
-		conversationId: 'c1',
-		callId: 'x',
-		name: 'web_search',
-		kind: 'builtin',
-		args: {},
-		status: 'done',
-		label: 'Searched the web',
-		startMs: 0,
-		...fields
-	};
-}
 
 function said(text: string, seq = 0): TranscriptFragment {
 	return {
@@ -46,47 +32,25 @@ function fakeGeometry(el: HTMLElement, height: () => number, view: () => number 
 }
 
 describe('Transcript', () => {
-	it('shows web sources as safe external links', () => {
+	it('lists what was said, speaker by speaker, and nothing else', () => {
 		const { container } = render(Transcript, {
-			fragments: [],
-			toolCalls: [
-				call({
-					callId: 'a',
-					name: 'web_search.sources',
-					label: 'Sources',
-					result: {
-						sources: [
-							{ url: 'https://svelte.dev/blog', title: 'Svelte blog' },
-							{ url: 'https://example.com/a' },
-							{ url: 'javascript:alert(1)' }
-						]
-					}
-				})
+			fragments: [
+				{ ...said('Hi', 0), speaker: 'user' },
+				{ ...said('Hello', 1), speaker: 'assistant' }
 			]
 		});
-		const line = container.querySelector('.activity');
-		const links = [...(line?.querySelectorAll('a') ?? [])];
-		expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
-			['Svelte blog', 'https://svelte.dev/blog'],
-			['example.com', 'https://example.com/a']
-		]);
-		expect(links.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer')).toBe(true);
-		expect(line?.textContent?.replace(/\s+/g, ' ')).toContain('Sources: Svelte blog · example.com');
+		expect(
+			[...container.querySelectorAll('p')].map((p) => p.textContent?.replace(/\s+/g, ' ').trim())
+		).toEqual(['You Hi', 'Colleague Hello']);
 	});
 
-	it('shows no links for other tools', () => {
-		const { container } = render(Transcript, {
-			fragments: [],
-			toolCalls: [
-				call({
-					kind: 'function',
-					name: 'save_memory',
-					label: 'Saved',
-					result: { sources: [{ url: 'https://a.example/' }] }
-				})
-			]
-		});
-		expect(container.querySelectorAll('a')).toHaveLength(0);
+	it('says what is missing when nothing was said', async () => {
+		const view = render(Transcript, { fragments: [] });
+		expect(view.container.querySelector('.empty')?.textContent).toBe('No transcript.');
+		await view.rerender({ fragments: [], live: true });
+		expect(view.container.querySelector('.empty')?.textContent).toBe('Listening… say something.');
+		await view.rerender({ fragments: [], live: true, muted: true });
+		expect(view.container.querySelector('.empty')?.textContent).toContain('Microphone muted');
 	});
 
 	describe('scrolling', () => {
@@ -156,12 +120,8 @@ describe('Transcript', () => {
 			const { scroller, rerender, grow } = await liveTranscript();
 			scroller.scrollTop = 390;
 			await fireEvent.scroll(scroller);
-			// An update that doesn't change the height (a tool call finishing) must not re-pin...
-			await rerender({
-				fragments: [said('Hello there')],
-				toolCalls: [call({ status: 'done' })],
-				live: true
-			});
+			// An update that doesn't change the height (the same text again) must not re-pin...
+			await rerender({ fragments: [said('Hello there')], live: true });
 			expect(jump()).not.toBeNull();
 			// ...so the next words don't move the view.
 			await grow('Hello there, friend');

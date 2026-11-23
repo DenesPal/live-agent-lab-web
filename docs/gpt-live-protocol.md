@@ -211,6 +211,10 @@ Audio never travels on the data channel (no `input_audio.append` /
   "Sources" line with links. The
   real session log already shows `tool_usage.web_search.num_requests` on
   delegated responses.
+- ❓ The backend's `message` item (`response.output_item.done`, `role`
+  `assistant`) also carries the answer text in `content[].text` (`output_text`
+  parts); the app keeps it as the "Reasoning model" entry of the work panel
+  (#107). Shape from the Responses API docs; not yet seen in a GPT-Live log.
 - 💎 `mcp_approval_request` only appears if `require_approval` isn't `never`;
   answer with `mcp_approval_response` (`approval_request_id`, `approve`).
 
