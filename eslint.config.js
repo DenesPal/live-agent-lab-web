@@ -37,6 +37,16 @@ export default defineConfig(
 		}
 	},
 	{
+		// shadcn-svelte components copied from its registry (#50). Kept close to upstream so
+		// they can be updated; callers pass resolve()d hrefs, and `value` props are typed loosely
+		// upstream.
+		files: ['src/lib/components/ui/**'],
+		rules: {
+			'svelte/no-navigation-without-resolve': 'off',
+			'@typescript-eslint/no-unsafe-assignment': 'off'
+		}
+	},
+	{
 		// Override or add rule settings here, such as:
 		// 'svelte/button-has-type': 'error'
 		rules: {}

@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { parseRepos } from '#lib/projects.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { models } from '#lib/state/models.svelte.ts';
@@ -103,149 +110,125 @@
 	<title>{project?.name ?? 'Project'} settings · Planning colleague</title>
 </svelte:head>
 
-<main>
-	<p class="back">
+<main class="mx-auto w-full max-w-160 px-4 pt-6 pb-16">
+	<p>
 		<a href={resolve('/p/[projectId]', { projectId: data.projectId })}>← {project?.name}</a>
 	</p>
-	<h1>Project settings</h1>
+	<h1 class="mt-2 mb-6 text-2xl font-semibold tracking-tight">Project settings</h1>
 
-	<form onsubmit={save}>
-		<label>
-			<span>Name</span>
-			<input bind:value={draft.name} required />
-		</label>
-		<label>
-			<span>GitHub repositories</span>
-			<textarea
-				bind:value={draft.repos}
-				rows="3"
-				spellcheck="false"
-				placeholder="owner/name, one per line"></textarea>
-			<small>
-				{#if parsedRepos.length}
-					Will save: {parsedRepos.join(', ')}.
-				{/if}
-				Used from milestone 3 (GitHub tools). Put only repos your token may write to.
-			</small>
-		</label>
-		<label>
-			<span>Project instructions</span>
-			<textarea
-				bind:value={draft.instructions}
-				rows="5"
-				placeholder="What this project is, who it's for, conventions the colleague should follow."
-			></textarea>
-		</label>
-		<fieldset>
-			<legend>Overrides (empty: use the global setting)</legend>
-			<div class="field">
-				<label for="reasoning-model">Reasoning (delegation) model</label>
-				<ModelSelect
-					id="reasoning-model"
-					label="Reasoning (delegation) model"
-					kind="text"
-					ids={models.ids}
-					bind:value={draft.reasoningModel}
-					inherit={settings.current.reasoningModel}
-					describedBy="models-status"
-				/>
-				<small id="models-status" aria-live="polite">
-					{#if models.status === 'loading'}
-						Loading the models available to your key…
-					{:else if models.status === 'error'}
-						Could not list the models ({models.error}). Type a model id, or leave it empty.
-					{:else if models.status === 'idle'}
-						Set your API key in <a href={resolve('/settings')}>Settings</a> to choose from a list.
-					{/if}
-				</small>
-			</div>
-			<label>
-				<span>Conversation language</span>
-				<input
-					bind:value={draft.conversationLanguage}
-					placeholder={settings.current.conversationLanguage || 'The model decides'}
-				/>
-			</label>
-			<div class="field">
-				<label for="web-search">Web search</label>
-				<select id="web-search" bind:value={draft.webSearch} aria-describedby="web-search-help">
-					<option value="">Global setting ({settings.current.webSearch ? 'on' : 'off'})</option>
-					<option value="on">On</option>
-					<option value="off">Off</option>
-				</select>
-				<small id="web-search-help">
-					Searching the web and reading pages; OpenAI bills each search.
-				</small>
-			</div>
-		</fieldset>
+	<form onsubmit={save} class="grid gap-6">
+		<Card.Root>
+			<Card.Content class="grid gap-5">
+				<div class="grid gap-2">
+					<Label for="project-name">Name</Label>
+					<Input id="project-name" bind:value={draft.name} required />
+				</div>
+				<div class="grid gap-2">
+					<Label for="project-repos">GitHub repositories</Label>
+					<Textarea
+						class="field-sizing-fixed"
+						id="project-repos"
+						bind:value={draft.repos}
+						rows={3}
+						spellcheck="false"
+						placeholder="owner/name, one per line"
+						aria-describedby="project-repos-help"
+					/>
+					<small id="project-repos-help" class="text-muted-foreground">
+						{#if parsedRepos.length}
+							Will save: {parsedRepos.join(', ')}.
+						{/if}
+						Used from milestone 3 (GitHub tools). Put only repos your token may write to.
+					</small>
+				</div>
+				<div class="grid gap-2">
+					<Label for="project-instructions">Project instructions</Label>
+					<Textarea
+						class="field-sizing-fixed"
+						id="project-instructions"
+						bind:value={draft.instructions}
+						rows={5}
+						placeholder="What this project is, who it's for, conventions the colleague should follow."
+					/>
+				</div>
+			</Card.Content>
+		</Card.Root>
 
-		<div class="actions">
-			<button type="submit" class="primary" disabled={!dirty}>Save</button>
-			{#if status}<span role="status">{status}</span>{/if}
+		<!-- A group named like the old fieldset legend: "Overrides (empty: use the global setting)". -->
+		<Card.Root role="group" aria-labelledby="overrides-title" aria-describedby="overrides-help">
+			<Card.Header>
+				<Card.Title id="overrides-title" class="text-base"><h2>Overrides</h2></Card.Title>
+				<Card.Description id="overrides-help">Empty: use the global setting.</Card.Description>
+			</Card.Header>
+			<Card.Content class="grid gap-5">
+				<div class="grid gap-2">
+					<Label for="reasoning-model">Reasoning (delegation) model</Label>
+					<ModelSelect
+						id="reasoning-model"
+						label="Reasoning (delegation) model"
+						kind="text"
+						ids={models.ids}
+						bind:value={draft.reasoningModel}
+						inherit={settings.current.reasoningModel}
+						describedBy="models-status"
+					/>
+					<small id="models-status" class="text-muted-foreground" aria-live="polite">
+						{#if models.status === 'loading'}
+							Loading the models available to your key…
+						{:else if models.status === 'error'}
+							Could not list the models ({models.error}). Type a model id, or leave it empty.
+						{:else if models.status === 'idle'}
+							Set your API key in <a href={resolve('/settings')}>Settings</a> to choose from a list.
+						{/if}
+					</small>
+				</div>
+				<div class="grid gap-2">
+					<Label for="project-language">Conversation language</Label>
+					<Input
+						id="project-language"
+						bind:value={draft.conversationLanguage}
+						placeholder={settings.current.conversationLanguage || 'The model decides'}
+					/>
+				</div>
+				<div class="grid gap-2">
+					<Label for="web-search">Web search</Label>
+					<NativeSelect.Root
+						id="web-search"
+						class="w-full"
+						bind:value={draft.webSearch}
+						aria-describedby="web-search-help"
+					>
+						<NativeSelect.Option value="">
+							Global setting ({settings.current.webSearch ? 'on' : 'off'})
+						</NativeSelect.Option>
+						<NativeSelect.Option value="on">On</NativeSelect.Option>
+						<NativeSelect.Option value="off">Off</NativeSelect.Option>
+					</NativeSelect.Root>
+					<small id="web-search-help" class="text-muted-foreground">
+						Searching the web and reading pages; OpenAI bills each search.
+					</small>
+				</div>
+			</Card.Content>
+		</Card.Root>
+
+		<div class="flex items-center gap-4">
+			<Button type="submit" disabled={!dirty}>Save</Button>
+			{#if status}<span class="text-sm" role="status">{status}</span>{/if}
 		</div>
 	</form>
 
-	<section class="danger-zone">
-		<h2>Delete project</h2>
-		<p>Deletes the project and all its conversations from this browser.</p>
-		<button type="button" class="danger" onclick={remove}>Delete project</button>
-	</section>
+	<Card.Root class="border-destructive/40 mt-8">
+		<Card.Header>
+			<Card.Title class="text-base"><h2>Delete project</h2></Card.Title>
+			<Card.Description>
+				Deletes the project and all its conversations from this browser.
+			</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<Button variant="destructive" onclick={remove}>
+				<Trash2Icon aria-hidden="true" />
+				Delete project
+			</Button>
+		</Card.Content>
+	</Card.Root>
 </main>
-
-<style>
-	main {
-		max-width: 40rem;
-		width: 100%;
-		margin: 0 auto;
-		padding: 1.5rem 1rem 4rem;
-	}
-	.back {
-		margin: 0;
-	}
-	label {
-		display: block;
-		margin-block: 0.9rem;
-	}
-	.field {
-		margin-block: 0.9rem;
-	}
-	.field > label {
-		display: block;
-		font-weight: 600;
-		margin: 0 0 0.25rem;
-	}
-	label > span:first-child {
-		display: block;
-		font-weight: 600;
-		margin-bottom: 0.25rem;
-	}
-	small {
-		display: block;
-		color: var(--fg-muted);
-		margin-top: 0.25rem;
-	}
-	fieldset {
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: 0 1rem;
-	}
-	legend {
-		color: var(--fg-muted);
-		font-size: 0.9rem;
-		padding: 0 0.25rem;
-	}
-	.actions {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		margin-top: 1rem;
-	}
-	.danger-zone {
-		border-top: 1px solid var(--border);
-		margin-top: 2rem;
-		padding-top: 1rem;
-	}
-	h2 {
-		font-size: 1.05rem;
-	}
-</style>

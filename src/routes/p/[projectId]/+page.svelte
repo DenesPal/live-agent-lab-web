@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
+	import InfoIcon from '@lucide/svelte/icons/info';
+	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+	import MicIcon from '@lucide/svelte/icons/mic';
+	import MicOffIcon from '@lucide/svelte/icons/mic-off';
+	import SquareIcon from '@lucide/svelte/icons/square';
 	import Transcript from '#lib/components/Transcript.svelte';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import { IDLE } from '#lib/conversation/recorder.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
@@ -46,19 +55,27 @@
 	<title>{project?.name ?? 'Project'} · Planning colleague</title>
 </svelte:head>
 
-<section class="pane">
-	<header>
+<section class="mx-auto flex min-h-0 w-full max-w-208 flex-1 flex-col px-6 py-4">
+	<header class="flex items-start justify-between gap-4">
 		<div>
-			<p class="project">
-				{project?.name}
+			<p class="text-muted-foreground mt-2 flex flex-wrap items-center gap-3 text-sm">
+				<span class="text-foreground font-medium">{project?.name}</span>
 				<a href={resolve('/p/[projectId]/memory', { projectId: data.projectId })}>Memory</a>
 				<a href={resolve('/p/[projectId]/settings', { projectId: data.projectId })}>
 					Project settings
 				</a>
 			</p>
-			<h1>{status === 'idle' ? 'New conversation' : 'Conversation'}</h1>
+			<h1 class="mt-1 mb-3 text-2xl font-semibold tracking-tight">
+				{status === 'idle' ? 'New conversation' : 'Conversation'}
+			</h1>
 		</div>
-		<span class={['status', status]} role="status">
+		<Badge
+			variant={status === 'live' ? 'destructive' : status === 'error' ? 'outline' : 'secondary'}
+			class={['mt-2', status === 'error' && 'border-destructive text-destructive']}
+			role="status"
+		>
+			{#if status === 'live'}<span class="size-1.5 animate-pulse rounded-full bg-current"
+				></span>{/if}
 			{#if muted && status === 'live'}
 				Live: microphone muted
 			{:else if muted}
@@ -66,29 +83,39 @@
 			{:else}
 				{statusText[status]}
 			{/if}
-		</span>
+		</Badge>
 	</header>
 
 	{#if muted}
-		<p class="muted-banner">
-			<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-				<path
-					fill="currentColor"
-					d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-8.6 3.5l-1.4 1.4A7 7 0 0 0 11 17.9V21h2v-3.1A7 7 0 0 0 19 11h-2ZM3.3 2.3 2 3.7l18.3 18.3 1.4-1.4L3.3 2.3Z"
-				/>
-			</svg>
-			<span>
-				<strong>Microphone muted.</strong> The colleague can't hear you. Press Unmute to talk.
-			</span>
-		</p>
+		<Alert.Root
+			variant="warning"
+			role={null}
+			class="mb-3 border-2 px-4 py-3 text-base has-[>svg]:grid-cols-[calc(var(--spacing)*5.5)_1fr] [&>svg]:size-5.5 [&>svg]:translate-y-0"
+		>
+			<MicOffIcon aria-hidden="true" />
+			<Alert.Description class="text-base">
+				<span>
+					<strong>Microphone muted.</strong> The colleague can't hear you. Press Unmute to talk.
+				</span>
+			</Alert.Description>
+		</Alert.Root>
 	{/if}
 
 	{#if snapshot.error}
-		<p class="error" role="alert">{snapshot.error}</p>
+		<Alert.Root variant="destructive" class="mb-3 border-destructive">
+			<CircleAlertIcon aria-hidden="true" />
+			<Alert.Description>{snapshot.error}</Alert.Description>
+		</Alert.Root>
 	{/if}
 
 	{#if mine && live.hook.status !== 'idle'}
-		<p class={['hook', live.hook.status]} role="status">
+		<p
+			class={[
+				'mb-2 text-sm',
+				live.hook.status === 'error' ? 'text-destructive' : 'text-muted-foreground'
+			]}
+			role="status"
+		>
 			{#if live.hook.status === 'running'}
 				Summarising the conversation and updating memory…
 			{:else if live.hook.status === 'done'}
@@ -102,24 +129,34 @@
 	{/if}
 
 	{#if live.waitingForSummary}
-		<p class="hook running" role="status">
+		<p class="text-muted-foreground mb-2 text-sm" role="status">
 			Finishing the summary of a conversation a reload cut off, then starting…
 		</p>
 	{/if}
 
 	{#if busyElsewhere && live.projectId}
-		<p class="notice">
-			A conversation is running in
-			<a href={resolve('/p/[projectId]', { projectId: live.projectId })}>
-				{otherProject?.name ?? 'another project'}
-			</a>. Stop it before starting one here.
-		</p>
+		<Alert.Root variant="warning" role={null} class="mb-3">
+			<InfoIcon aria-hidden="true" />
+			<Alert.Description>
+				<p>
+					A conversation is running in
+					<a href={resolve('/p/[projectId]', { projectId: live.projectId })}>
+						{otherProject?.name ?? 'another project'}
+					</a>. Stop it before starting one here.
+				</p>
+			</Alert.Description>
+		</Alert.Root>
 	{/if}
 
 	{#if status === 'idle' && !settings.ready}
-		<p class="notice">
-			Add your {settings.missing.join(', ')} in <a href={resolve('/settings')}>Settings</a> to start.
-		</p>
+		<Alert.Root variant="warning" role={null} class="mb-3">
+			<KeyRoundIcon aria-hidden="true" />
+			<Alert.Description>
+				<p>
+					Add your {settings.missing.join(', ')} in <a href={resolve('/settings')}>Settings</a> to start.
+				</p>
+			</Alert.Description>
+		</Alert.Root>
 	{/if}
 
 	{#if status !== 'idle'}
@@ -131,7 +168,7 @@
 			{muted}
 		/>
 	{:else}
-		<div class="intro">
+		<div class="text-muted-foreground flex-1">
 			<p>
 				Press <strong>Start</strong> and talk a project through. The colleague listens hands-free;
 				press
@@ -140,139 +177,45 @@
 		</div>
 	{/if}
 
-	<footer>
+	<footer class="flex items-center gap-3 border-t pt-3">
 		{#if live.active && mine}
-			<button
-				type="button"
-				class="primary stop"
+			<Button
+				variant="destructive"
+				class="min-w-28"
 				onclick={() => live.stop()}
 				disabled={status === 'closing'}
 			>
+				<SquareIcon aria-hidden="true" />
 				Stop
-			</button>
-			<button
-				type="button"
-				class={['mute', { on: muted }]}
+			</Button>
+			<Button
+				variant="outline"
+				class={[
+					'min-w-28',
+					muted &&
+						'border-warning-border bg-warning text-warning-foreground hover:bg-warning/80 hover:text-warning-foreground dark:border-warning-border dark:bg-warning dark:hover:bg-warning/80 font-semibold'
+				]}
 				onclick={() => live.toggleMute()}
 				disabled={status === 'closing'}
 			>
+				{#if muted}<MicIcon aria-hidden="true" />{:else}<MicOffIcon aria-hidden="true" />{/if}
 				{muted ? 'Unmute' : 'Mute'}
-			</button>
+			</Button>
 		{:else if status === 'ended' || status === 'error'}
-			<button type="button" onclick={() => live.reset()}>New conversation</button>
+			<Button variant="outline" onclick={() => live.reset()}>New conversation</Button>
 			{#if snapshot.conversation}
 				<a href={resolve('/c/[id]', { id: snapshot.conversation.id })}>Open saved conversation</a>
 			{/if}
 		{:else}
-			<button
-				type="button"
-				class="primary"
+			<Button
+				class="min-w-28 disabled:pointer-events-auto disabled:cursor-not-allowed"
 				onclick={start}
 				disabled={!settings.ready || starting || busyElsewhere || !project}
 				title={settings.ready ? undefined : 'Set your OpenAI API key in Settings first'}
 			>
+				<MicIcon aria-hidden="true" />
 				Start
-			</button>
+			</Button>
 		{/if}
 	</footer>
 </section>
-
-<style>
-	.pane {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		min-height: 0;
-		max-width: 52rem;
-		width: 100%;
-		margin: 0 auto;
-		padding: 1rem 1.5rem;
-	}
-	header {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 1rem;
-	}
-	h1 {
-		font-size: 1.3rem;
-		margin: 0 0 0.5rem;
-	}
-	.project {
-		margin: 0.5rem 0 0;
-		font-size: 0.85rem;
-		color: var(--fg-muted);
-		display: flex;
-		gap: 0.75rem;
-	}
-	.status {
-		font-size: 0.85rem;
-		color: var(--fg-muted);
-	}
-	.status.live {
-		color: var(--danger);
-		font-weight: 600;
-	}
-	.status.error {
-		color: var(--danger);
-	}
-	.error {
-		color: var(--danger);
-		border: 1px solid var(--danger);
-		border-radius: var(--radius);
-		padding: 0.5rem 0.75rem;
-	}
-	.notice {
-		background: var(--warning-bg);
-		color: var(--warning-fg);
-		padding: 0.5rem 0.75rem;
-		border-radius: var(--radius);
-	}
-	.intro {
-		flex: 1;
-		color: var(--fg-muted);
-	}
-	footer {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		padding-top: 0.75rem;
-		border-top: 1px solid var(--border);
-	}
-	footer button {
-		min-width: 7rem;
-	}
-	.stop {
-		background: var(--danger);
-		border-color: var(--danger);
-	}
-	.mute.on {
-		background: var(--warning-bg);
-		color: var(--warning-fg);
-		border-color: var(--warning-fg);
-		font-weight: 600;
-	}
-	.muted-banner {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		margin: 0.25rem 0 0.75rem;
-		padding: 0.75rem 1rem;
-		font-size: 1.05rem;
-		background: var(--warning-bg);
-		color: var(--warning-fg);
-		border: 2px solid var(--warning-fg);
-		border-radius: var(--radius);
-	}
-	.muted-banner svg {
-		flex: none;
-	}
-	.hook {
-		font-size: 0.9rem;
-		color: var(--fg-muted);
-		margin: 0.25rem 0 0.5rem;
-	}
-	.hook.error {
-		color: var(--danger);
-	}
-</style>

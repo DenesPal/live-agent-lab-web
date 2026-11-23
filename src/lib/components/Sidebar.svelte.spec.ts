@@ -78,7 +78,7 @@ describe('Sidebar conversation histories', () => {
 	it('keeps the New conversation links visible while collapsed', () => {
 		render(Sidebar);
 
-		const links = screen.getAllByRole('link', { name: '+ New conversation' });
+		const links = screen.getAllByRole('link', { name: 'New conversation' });
 		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/p/a', '/p/b']);
 	});
 
@@ -126,7 +126,7 @@ describe('Sidebar conversation histories', () => {
 		state.live.reset = reset;
 		render(Sidebar, { onnavigate });
 
-		const [alpha, beta] = screen.getAllByRole('link', { name: '+ New conversation' });
+		const [alpha, beta] = screen.getAllByRole('link', { name: 'New conversation' });
 		await fireEvent.click(beta);
 		expect(reset).not.toHaveBeenCalled();
 		expect(onnavigate).toHaveBeenCalledTimes(1);

@@ -63,11 +63,18 @@
 	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
-<div class="transcript" bind:this={container} aria-live={live ? 'polite' : 'off'}>
+<div class="flex-1 overflow-y-auto py-4" bind:this={container} aria-live={live ? 'polite' : 'off'}>
 	{#each entries as entry (entry.key)}
 		{#if entry.kind === 'utterance'}
-			<p class={entry.fragment.speaker}>
-				<span class="speaker">{label(entry.fragment.speaker)}</span>
+			<p class={['mb-4 max-w-184', entry.fragment.speaker]}>
+				<span
+					class={[
+						'block text-xs font-semibold tracking-wide uppercase',
+						entry.fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
+					]}
+				>
+					{label(entry.fragment.speaker)}
+				</span>
 				<span class="text">{entry.fragment.text}</span>
 			</p>
 		{:else if entry.kind === 'draft'}
@@ -75,7 +82,16 @@
 		{:else}
 			<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
 			{@const links = entry.call.kind === 'builtin' ? linkSources(entry.call.result) : []}
-			<p class="activity {entry.call.status}" title={entry.call.name}>
+			<p
+				class={[
+					'activity mb-4 max-w-184 border-l-2 pl-2.5 text-sm',
+					entry.call.status,
+					entry.call.status === 'error'
+						? 'border-destructive text-destructive'
+						: 'text-muted-foreground'
+				]}
+				title={entry.call.name}
+			>
 				<span aria-hidden="true">{icon[entry.call.status]}</span>
 				{#if entry.call.status === 'error'}
 					{entry.call.label.replace(/…$/, '')}: {entry.call.error ?? 'failed'}
@@ -92,7 +108,7 @@
 			</p>
 		{/if}
 	{:else}
-		<p class="empty">
+		<p class="empty text-muted-foreground">
 			{#if !live}
 				No transcript.
 			{:else if muted}
@@ -103,45 +119,3 @@
 		</p>
 	{/each}
 </div>
-
-<style>
-	.transcript {
-		flex: 1;
-		overflow-y: auto;
-		padding: 1rem 0;
-	}
-	p {
-		margin: 0 0 0.9rem;
-		max-width: 46rem;
-	}
-	.speaker {
-		display: block;
-		font-size: 0.8rem;
-		font-weight: 600;
-		color: var(--fg-muted);
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
-	}
-	.user .text {
-		color: var(--fg);
-	}
-	.assistant .speaker {
-		color: var(--accent);
-	}
-	.activity {
-		font-size: 0.85rem;
-		color: var(--fg-muted);
-		border-left: 2px solid var(--border);
-		padding-left: 0.6rem;
-	}
-	.activity a {
-		color: var(--accent);
-	}
-	.activity.error {
-		color: var(--danger);
-		border-left-color: var(--danger);
-	}
-	.empty {
-		color: var(--fg-muted);
-	}
-</style>

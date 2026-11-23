@@ -1,6 +1,19 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
+	import { Switch } from '#lib/components/ui/switch/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { apiBaseProblem, normalizeSettings } from '#lib/settings.ts';
 	import { conversations } from '#lib/state/conversations.svelte.ts';
 	import { live } from '#lib/state/live.svelte.ts';
@@ -90,11 +103,11 @@
 	toggle: () => void,
 	describedBy: string
 )}
-	<div class="field">
-		<label for={id}>{label}</label>
-		<div class="secret">
+	<div class="grid gap-2">
+		<Label for={id}>{label}</Label>
+		<div class="flex gap-2">
 			{#if id === 'openai-key'}
-				<input
+				<Input
 					{id}
 					type={shown ? 'text' : 'password'}
 					bind:value={draft.openaiKey}
@@ -106,7 +119,7 @@
 					aria-describedby={describedBy}
 				/>
 			{:else}
-				<input
+				<Input
 					{id}
 					type={shown ? 'text' : 'password'}
 					bind:value={draft.githubToken}
@@ -118,261 +131,221 @@
 					aria-describedby={describedBy}
 				/>
 			{/if}
-			<button type="button" aria-controls={id} aria-pressed={shown} onclick={toggle}>
-				{shown ? 'Hide' : 'Show'}<span class="visually-hidden"> {label}</span>
-			</button>
+			<Button variant="outline" aria-controls={id} aria-pressed={shown} onclick={toggle}>
+				{#if shown}<EyeOffIcon aria-hidden="true" />{:else}<EyeIcon aria-hidden="true" />{/if}
+				{shown ? 'Hide' : 'Show'}<span class="sr-only"> {label}</span>
+			</Button>
 		</div>
 	</div>
 {/snippet}
 
-<main>
-	<p class="back"><a href={resolve('/')}>← Back</a></p>
-	<h1>Settings</h1>
+<main class="mx-auto w-full max-w-160 px-4 pt-6 pb-16">
+	<p><a href={resolve('/')}>← Back</a></p>
+	<h1 class="mt-2 mb-6 text-2xl font-semibold tracking-tight">Settings</h1>
 
-	<form onsubmit={save}>
-		<section>
-			<h2>OpenAI</h2>
-			{@render secretField(
-				'openai-key',
-				'OpenAI API key',
-				'sk-…',
-				showKey,
-				() => (showKey = !showKey),
-				'openai-key-warning'
-			)}
-			<p class="warning" id="openai-key-warning">
-				The key is stored in this browser. Use a separate OpenAI project with a spend cap, and never
-				share the key.
-			</p>
-			<div class="field">
-				<label for="voice-model">Voice model</label>
-				<ModelSelect
-					id="voice-model"
-					label="Voice model"
-					kind="voice"
-					ids={models.ids}
-					bind:value={draft.voiceModel}
-					describedBy="models-status"
-				/>
-			</div>
-			<div class="field">
-				<label for="reasoning-model">Reasoning (delegation) model</label>
-				<ModelSelect
-					id="reasoning-model"
-					label="Reasoning (delegation) model"
-					kind="text"
-					ids={models.ids}
-					bind:value={draft.reasoningModel}
-					describedBy="models-status"
-				/>
-			</div>
-			<div class="field">
-				<label for="summary-model">Text model for summaries</label>
-				<ModelSelect
-					id="summary-model"
-					label="Text model for summaries"
-					kind="text"
-					ids={models.ids}
-					bind:value={draft.summaryModel}
-					describedBy="models-status"
-				/>
-			</div>
-			<div class="models-status">
-				<small id="models-status" aria-live="polite">
-					{#if models.status === 'loading'}
-						Loading the models available to your key…
-					{:else if models.status === 'ready'}
-						{models.ids.length} models available to your key.
-					{:else if models.status === 'error'}
-						Could not list the models ({models.error}). Type the model ids instead.
-					{:else}
-						Enter your API key to choose from the models available to it.
-					{/if}
-					{#if baseChanged}
-						Save to list models from the new API base URL.
-					{/if}
-				</small>
-				<button
-					type="button"
-					disabled={!draft.openaiKey.trim() || baseChanged}
-					onclick={() =>
-						models.load({ openaiKey: draft.openaiKey, apiBase: settings.current.apiBase }, true)}
-				>
-					{keyChanged ? 'Load models for this key' : 'Refresh models'}
-				</button>
-			</div>
-			<div class="field">
-				<label for="voice">Voice</label>
-				<input
-					id="voice"
-					bind:value={draft.voice}
-					spellcheck="false"
-					placeholder="Provider default"
-				/>
-			</div>
-			<div class="field">
-				<label for="api-base">API base URL</label>
-				<input
-					id="api-base"
-					bind:value={draft.apiBase}
-					spellcheck="false"
-					aria-describedby="api-base-help"
-				/>
-				<small id="api-base-help">
-					Leave as https://api.openai.com unless you run a session endpoint.
-				</small>
-			</div>
-			<div class="field">
-				<label class="check">
-					<input
-						type="checkbox"
-						bind:checked={draft.webSearch}
-						aria-describedby="web-search-help"
+	<form onsubmit={save} class="grid gap-6">
+		<Card.Root>
+			<Card.Header>
+				<Card.Title class="text-base"><h2>OpenAI</h2></Card.Title>
+			</Card.Header>
+			<Card.Content class="grid gap-5">
+				<div class="grid gap-2">
+					{@render secretField(
+						'openai-key',
+						'OpenAI API key',
+						'sk-…',
+						showKey,
+						() => (showKey = !showKey),
+						'openai-key-warning'
+					)}
+					<Alert.Root variant="warning" role={null} id="openai-key-warning">
+						<TriangleAlertIcon aria-hidden="true" />
+						<Alert.Description>
+							The key is stored in this browser. Use a separate OpenAI project with a spend cap, and
+							never share the key.
+						</Alert.Description>
+					</Alert.Root>
+				</div>
+				<div class="grid gap-2">
+					<Label for="voice-model">Voice model</Label>
+					<ModelSelect
+						id="voice-model"
+						label="Voice model"
+						kind="voice"
+						ids={models.ids}
+						bind:value={draft.voiceModel}
+						describedBy="models-status"
 					/>
-					Web search
-				</label>
-				<small id="web-search-help">
-					Lets the colleague search the web and read pages (OpenAI's built-in tool). OpenAI bills
-					each search on top of tokens. Turn it off if your reasoning model or OpenAI project
-					doesn't support web search; otherwise conversations fail to start. Projects can override
-					this.
+				</div>
+				<div class="grid gap-2">
+					<Label for="reasoning-model">Reasoning (delegation) model</Label>
+					<ModelSelect
+						id="reasoning-model"
+						label="Reasoning (delegation) model"
+						kind="text"
+						ids={models.ids}
+						bind:value={draft.reasoningModel}
+						describedBy="models-status"
+					/>
+				</div>
+				<div class="grid gap-2">
+					<Label for="summary-model">Text model for summaries</Label>
+					<ModelSelect
+						id="summary-model"
+						label="Text model for summaries"
+						kind="text"
+						ids={models.ids}
+						bind:value={draft.summaryModel}
+						describedBy="models-status"
+					/>
+				</div>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<small
+						id="models-status"
+						class="text-muted-foreground flex-[1_1_16rem]"
+						aria-live="polite"
+					>
+						{#if models.status === 'loading'}
+							Loading the models available to your key…
+						{:else if models.status === 'ready'}
+							{models.ids.length} models available to your key.
+						{:else if models.status === 'error'}
+							Could not list the models ({models.error}). Type the model ids instead.
+						{:else}
+							Enter your API key to choose from the models available to it.
+						{/if}
+						{#if baseChanged}
+							Save to list models from the new API base URL.
+						{/if}
+					</small>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={!draft.openaiKey.trim() || baseChanged}
+						onclick={() =>
+							models.load({ openaiKey: draft.openaiKey, apiBase: settings.current.apiBase }, true)}
+					>
+						<RefreshCwIcon aria-hidden="true" />
+						{keyChanged ? 'Load models for this key' : 'Refresh models'}
+					</Button>
+				</div>
+				<div class="grid gap-2">
+					<Label for="voice">Voice</Label>
+					<Input
+						id="voice"
+						bind:value={draft.voice}
+						spellcheck="false"
+						placeholder="Provider default"
+					/>
+				</div>
+				<div class="grid gap-2">
+					<Label for="api-base">API base URL</Label>
+					<Input
+						id="api-base"
+						bind:value={draft.apiBase}
+						spellcheck="false"
+						aria-describedby="api-base-help"
+					/>
+					<small id="api-base-help" class="text-muted-foreground">
+						Leave as https://api.openai.com unless you run a session endpoint.
+					</small>
+				</div>
+				<div class="grid gap-2">
+					<div class="flex items-center gap-3">
+						<Switch
+							id="web-search"
+							bind:checked={draft.webSearch}
+							aria-describedby="web-search-help"
+						/>
+						<Label for="web-search">Web search</Label>
+					</div>
+					<small id="web-search-help" class="text-muted-foreground">
+						Lets the colleague search the web and read pages (OpenAI's built-in tool). OpenAI bills
+						each search on top of tokens. Turn it off if your reasoning model or OpenAI project
+						doesn't support web search; otherwise conversations fail to start. Projects can override
+						this.
+					</small>
+				</div>
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root>
+			<Card.Header>
+				<Card.Title class="text-base"><h2>Conversation</h2></Card.Title>
+			</Card.Header>
+			<Card.Content class="grid gap-5">
+				<div class="grid gap-2">
+					<Label for="ui-language">Interface language</Label>
+					<NativeSelect.Root id="ui-language" class="w-full" bind:value={draft.uiLanguage}>
+						<NativeSelect.Option value="en">English</NativeSelect.Option>
+					</NativeSelect.Root>
+				</div>
+				<div class="grid gap-2">
+					<Label for="conversation-language">Conversation language</Label>
+					<Input
+						id="conversation-language"
+						bind:value={draft.conversationLanguage}
+						placeholder="Empty: the model decides (for example Hungarian)"
+					/>
+				</div>
+				<div class="grid gap-2">
+					<Label for="global-instructions">Global instructions</Label>
+					<Textarea
+						class="field-sizing-fixed"
+						id="global-instructions"
+						bind:value={draft.globalInstructions}
+						rows={5}
+						placeholder="Anything the colleague should always know or do."
+					/>
+				</div>
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root>
+			<Card.Header>
+				<Card.Title class="text-base"><h2>GitHub</h2></Card.Title>
+			</Card.Header>
+			<Card.Content class="grid gap-2">
+				{@render secretField(
+					'github-token',
+					'GitHub token',
+					'github_pat_…',
+					showToken,
+					() => (showToken = !showToken),
+					'github-token-help'
+				)}
+				<small id="github-token-help" class="text-muted-foreground">
+					Lets the colleague read and create issues and read files in the repositories you list in a
+					project's settings. Create a <strong>fine-grained</strong> personal access token for the
+					<strong>selected repositories only</strong>, with
+					<strong>Issues: read and write</strong>, <strong>Contents: read-only</strong> and Metadata:
+					read-only (automatic); everything else none. There is no confirmation step: the model creates
+					and edits issues directly, so the token's scope is the safety limit. Project boards are out
+					of reach.
 				</small>
-			</div>
-		</section>
+			</Card.Content>
+		</Card.Root>
 
-		<section>
-			<h2>Conversation</h2>
-			<div class="field">
-				<label for="ui-language">Interface language</label>
-				<select id="ui-language" bind:value={draft.uiLanguage}>
-					<option value="en">English</option>
-				</select>
-			</div>
-			<div class="field">
-				<label for="conversation-language">Conversation language</label>
-				<input
-					id="conversation-language"
-					bind:value={draft.conversationLanguage}
-					placeholder="Empty: the model decides (for example Hungarian)"
-				/>
-			</div>
-			<div class="field">
-				<label for="global-instructions">Global instructions</label>
-				<textarea
-					id="global-instructions"
-					bind:value={draft.globalInstructions}
-					rows="5"
-					placeholder="Anything the colleague should always know or do."></textarea>
-			</div>
-		</section>
-
-		<section>
-			<h2>GitHub</h2>
-			{@render secretField(
-				'github-token',
-				'GitHub token',
-				'github_pat_…',
-				showToken,
-				() => (showToken = !showToken),
-				'github-token-help'
-			)}
-			<small id="github-token-help">
-				Lets the colleague read and create issues and read files in the repositories you list in a
-				project's settings. Create a <strong>fine-grained</strong> personal access token for the
-				<strong>selected repositories only</strong>, with <strong>Issues: read and write</strong>,
-				<strong>Contents: read-only</strong> and Metadata: read-only (automatic); everything else none.
-				There is no confirmation step: the model creates and edits issues directly, so the token's scope
-				is the safety limit. Project boards are out of reach.
-			</small>
-		</section>
-
-		<div class="actions">
-			<button type="submit" class="primary" disabled={!dirty}>Save</button>
-			<span class={['status', status.kind]} role="status">{status.text}</span>
+		<div class="flex items-center gap-4">
+			<Button type="submit" disabled={!dirty}>Save</Button>
+			<span class={['text-sm', status.kind === 'error' && 'text-destructive']} role="status">
+				{status.text}
+			</span>
 		</div>
 	</form>
 
-	<section class="danger-zone">
-		<h2>Data</h2>
-		<p>Everything (settings, keys, conversations) lives only in this browser.</p>
-		<button type="button" class="danger" onclick={clearAll}>Clear all data</button>
-	</section>
+	<Card.Root class="border-destructive/40 mt-8">
+		<Card.Header>
+			<Card.Title class="text-base"><h2>Data</h2></Card.Title>
+			<Card.Description>
+				Everything (settings, keys, conversations) lives only in this browser.
+			</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<Button variant="destructive" onclick={clearAll}>
+				<Trash2Icon aria-hidden="true" />
+				Clear all data
+			</Button>
+		</Card.Content>
+	</Card.Root>
 </main>
-
-<style>
-	main {
-		max-width: 40rem;
-		margin: 0 auto;
-		padding: 1.5rem 1rem 4rem;
-	}
-	.back {
-		margin: 0;
-	}
-	section {
-		margin-block: 1.5rem;
-	}
-	h2 {
-		font-size: 1.05rem;
-		margin-bottom: 0.5rem;
-	}
-	.field {
-		margin-block: 0.9rem;
-	}
-	label {
-		display: block;
-		font-weight: 600;
-		margin-bottom: 0.25rem;
-	}
-	label.check {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-	small {
-		display: block;
-		color: var(--fg-muted);
-		margin-top: 0.25rem;
-	}
-	.models-status {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-	.models-status small {
-		margin-top: 0;
-		flex: 1 1 16rem;
-	}
-	.secret {
-		display: flex;
-		gap: 0.5rem;
-	}
-	.warning {
-		background: var(--warning-bg);
-		color: var(--warning-fg);
-		padding: 0.5rem 0.75rem;
-		border-radius: var(--radius);
-		font-size: 0.9rem;
-	}
-	.actions {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-	}
-	.status.error {
-		color: var(--danger);
-	}
-	.danger-zone {
-		border-top: 1px solid var(--border);
-		padding-top: 1rem;
-	}
-	.visually-hidden {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
-</style>
