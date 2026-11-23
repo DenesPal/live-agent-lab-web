@@ -135,6 +135,11 @@ def sign_in(report: common.Report, opts: argparse.Namespace) -> Optional[common.
             "signature not verified (spike)",
         )
 
+    if PLAN_SCOPE not in granted.split():
+        # Without the plan scope a refusal would say nothing about plan tokens.
+        report.info("Plan checks", f"skipped: the token lacks {PLAN_SCOPE}")
+        return None
+
     return common.Credential(
         "ChatGPT plan (open-source SIWC)",
         "chatgpt_plan",

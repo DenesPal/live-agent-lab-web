@@ -349,6 +349,10 @@ def talk(report: common.Report, ws: Any, label: str, opts: argparse.Namespace, w
     if any(e.startswith("server closed") for e in turn.errors):
         report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, "the server closed the connection in the typed turn")
         return
+    if turn.done is None:
+        # Its late audio or response.done would be counted for the spoken turn.
+        report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, "the typed turn never got response.done")
+        return
     chunk = RATE * 2 // 2  # 0.5 s of pcm16
     for i in range(0, len(wav), chunk):
         ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(wav[i : i + chunk]).decode()}))
