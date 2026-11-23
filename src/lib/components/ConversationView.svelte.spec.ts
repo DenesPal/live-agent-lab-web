@@ -39,6 +39,30 @@ describe('ConversationView', () => {
 		expect(container.querySelector('.user')).toBeNull();
 	});
 
+	it('shows the user’s words when a finished conversation has no answer, and says no transcript only when empty', () => {
+		const { container } = render(ConversationView, {
+			fragments: [said(0, 'user', 'Anyone there?')]
+		});
+		expect(container.querySelector('.user .text')?.textContent?.trim()).toBe('Anyone there?');
+		expect(container.querySelector('.empty')?.textContent).not.toBe('No transcript.');
+	});
+
+	it('hides and shows the previews on phones, keeping the way to the full transcript', async () => {
+		const { container } = render(ConversationView, { fragments: history, live: true });
+		const previews = () =>
+			container.querySelector<HTMLElement>('[aria-label="Latest speech"] [aria-live]')!;
+		const toggle = () => screen.getByRole('button', { name: /latest speech$/ });
+		expect(toggle().getAttribute('aria-expanded')).toBe('true');
+		expect(previews().className).not.toContain('hidden');
+		await fireEvent.click(toggle());
+		expect(toggle().getAttribute('aria-expanded')).toBe('false');
+		expect(toggle().getAttribute('aria-label')).toBe('Show latest speech');
+		expect(previews().className).toContain('max-[720px]:hidden');
+		expect(screen.getByRole('button', { name: 'Open full transcript' })).not.toBeNull();
+		await fireEvent.click(toggle());
+		expect(previews().className).not.toContain('hidden');
+	});
+
 	it('keeps the user’s last words out of a finished conversation', () => {
 		const { container } = render(ConversationView, { fragments: history });
 		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe('Here it is.');
