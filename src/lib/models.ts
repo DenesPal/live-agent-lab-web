@@ -58,7 +58,10 @@ export async function fetchModelIds(deps: FetchModelsDeps): Promise<string[]> {
 			`Could not reach ${deps.apiBase}: ${hide(e instanceof Error ? e.message : String(e))}`
 		);
 	}
-	if (!response.ok) throw new ModelsError(hide(apiErrorMessage(response.status, body).message));
+	if (!response.ok) {
+		// Hide the key before apiErrorMessage cuts a plain-text body: a cut could leave part of it.
+		throw new ModelsError(hide(apiErrorMessage(response.status, hide(body)).message));
+	}
 	let json: unknown;
 	try {
 		json = JSON.parse(body);
