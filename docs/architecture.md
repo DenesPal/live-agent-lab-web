@@ -76,8 +76,10 @@ ChatGPT/Claude-like layout:
   Each project's conversation history is collapsed by default; the triangle
   next to the project toggles it (#42). The project holding the conversation
   on screen, or the live one, opens by itself once per conversation. The
-  open/closed state lives in the sidebar only and resets on reload. "+ New
-  conversation" stays visible.
+  open/closed state lives in the sidebar only and resets on reload. New
+  conversation is the first icon in each project's header, before Memory and
+  Settings, tinted so it stands out, and stays visible while the history is
+  collapsed (#71).
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default

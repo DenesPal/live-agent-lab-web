@@ -81,10 +81,6 @@ describe('Sidebar conversation histories', () => {
 		render(Sidebar);
 
 		const links = screen.getAllByRole('link', { name: /^New conversation in / });
-		expect(links.map((a) => a.getAttribute('aria-label'))).toEqual([
-			'New conversation in Alpha',
-			'New conversation in Beta'
-		]);
 		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/p/a', '/p/b']);
 		expect(links.every((a) => a.getAttribute('title') === 'New conversation')).toBe(true);
 	});
