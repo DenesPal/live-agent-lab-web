@@ -167,11 +167,14 @@
 
 <div class="relative flex min-h-24 flex-1 flex-col">
 	<!-- A scrolling region must be reachable with Tab so keyboard users can scroll it. -->
+	<!-- `relative` makes the region the containing block of the absolutely positioned screen-reader
+		text (`sr-only`) inside it. Without it that text escapes the region's clipping and stretches
+		the page's scroll area (#114). -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
 		role="region"
 		aria-label="Work"
-		class="focus-visible:ring-ring/50 flex-1 overflow-y-auto rounded-md py-2 outline-none focus-visible:ring-[3px]"
+		class="focus-visible:ring-ring/50 relative flex-1 overflow-y-auto rounded-md py-2 outline-none focus-visible:ring-[3px]"
 		bind:this={container}
 		tabindex="0"
 		onscroll={onScroll}
