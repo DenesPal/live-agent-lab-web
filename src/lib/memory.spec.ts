@@ -266,6 +266,57 @@ describe('mergeMemory', () => {
 		).toBe('## A\n- a1\n- a3\n- a2\n## B\n- b1\n');
 	});
 
+	it('keeps a subsection added meanwhile in its parent section, before a new section (#60)', () => {
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n### Notes\n- a2\n', '## A\n- a1\n- a3\n## B\n- b1\n')
+		).toBe('## A\n- a1\n- a3\n### Notes\n- a2\n## B\n- b1\n');
+		// A new subsection from the rewrite also goes after a deeper one added meanwhile.
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n#### Deep\n- d\n', '## A\n- a1\n### B\n- b1\n')
+		).toBe('## A\n- a1\n#### Deep\n- d\n### B\n- b1\n');
+		// Sections of the same level, or a higher one added meanwhile: the rewrite's come first.
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n## C\n- c1\n', '## A\n- a1\n- a3\n## B\n- b1\n')
+		).toBe('## A\n- a1\n- a3\n## B\n- b1\n## C\n- c1\n');
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n# Top\n- t\n', '## A\n- a1\n## B\n- b1\n')
+		).toBe('## A\n- a1\n## B\n- b1\n# Top\n- t\n');
+	});
+
+	it('puts a new section between lines added meanwhile that continue the section and a later section', () => {
+		// The other writer's own new section at the same level goes after the rewrite's.
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n#### Deep\n- d\n### C\n- c\n',
+				'## A\n- a1\n### B\n- b1\n'
+			)
+		).toBe('## A\n- a1\n#### Deep\n- d\n### B\n- b1\n### C\n- c\n');
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n## C\n- c\n', '## A\n- a1\n## B\n- b1\n')
+		).toBe('## A\n- a1\n- a2\n## B\n- b1\n## C\n- c\n');
+		// A subsection added meanwhile stays above a higher section the rewrite starts later on.
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n- a2\n### C\n- c\n',
+				'## A\n- a1\n### B\n- b\n## D\n- d\n'
+			)
+		).toBe('## A\n- a1\n- a2\n### C\n- c\n### B\n- b\n## D\n- d\n');
+		// The same when the subsection added meanwhile has the level of the rewrite's first heading.
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n### C\n- c\n', '## A\n- a1\n### B\n- b\n## D\n- d\n')
+		).toBe('## A\n- a1\n### C\n- c\n### B\n- b\n## D\n- d\n');
+		// Blank lines before a heading stay with that heading when an insertion is split.
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n\n### Notes\n- a2\n',
+				'## A\n- a1\n- a3\n\n## B\n- b1\n'
+			)
+		).toBe('## A\n- a1\n- a3\n\n### Notes\n- a2\n\n## B\n- b1\n');
+	});
+
 	it('drops a merge of two lines when one of them was edited meanwhile', () => {
 		expect(
 			mergeMemory(
