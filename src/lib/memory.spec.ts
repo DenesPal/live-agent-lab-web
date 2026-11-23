@@ -237,6 +237,35 @@ describe('mergeMemory', () => {
 		).toBe('- Deploy on Friday after QA\n- a\n');
 	});
 
+	it('keeps a folded line unless another rewrite line holds all of it, or the rewrite kept a copy', () => {
+		// "staging uses Redis" shares words with the folded production line but doesn't carry it.
+		expect(
+			mergeMemory(
+				'- deploys via CLI\n- nightly backups\n- production uses Redis\n',
+				'- deploys via dashboard\n- nightly backups\n- production uses Redis\n',
+				'- deploys via CLI; production uses Redis\n- nightly backups\n- staging uses Redis\n'
+			)
+		).toBe(
+			'- deploys via dashboard\n- nightly backups\n- production uses Redis\n- staging uses Redis\n'
+		);
+		// The rewrite kept the Cache copy and folded the Database copy: the Database copy stays.
+		expect(
+			mergeMemory(
+				'## Database\n- deploy with Terraform\n- Private subnet only\n## Cache\n- Private subnet only\n',
+				'## Database\n- deploy with Pulumi\n- Private subnet only\n## Cache\n- Private subnet only\n',
+				'## Database\n- deploy with Terraform, private subnet only\n## Cache\n- Private subnet only\n'
+			)
+		).toBe(
+			'## Database\n- deploy with Pulumi\n- Private subnet only\n## Cache\n- Private subnet only\n'
+		);
+	});
+
+	it('splits a rewrite insertion at its new section after lines added meanwhile', () => {
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n', '## A\n- a1\n- a3\n## B\n- b1\n')
+		).toBe('## A\n- a1\n- a3\n- a2\n## B\n- b1\n');
+	});
+
 	it('drops a merge of two lines when one of them was edited meanwhile', () => {
 		expect(
 			mergeMemory(

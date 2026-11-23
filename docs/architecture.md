@@ -260,17 +260,21 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
     Word-based checks for contradictions were tried and dropped as too
     fragile. A line the rewrite deleted elsewhere is kept when a dropped
     rewording absorbed it (holds at least half its words, some of them beyond
-    the line it reworded) and no other rewrite line rewords it, so a fact
-    already in memory isn't lost with the rewording;
+    the line it reworded) no other rewrite line holds all its words, and the
+    rewrite didn't keep every copy of it, so a fact already in memory isn't
+    lost with the rewording;
   - anything else is added after the stretch.
 
   A moved line appears once (not at all if it was edited or deleted
   meanwhile), and a line both added appears once, except headings, which
   repeat across sections. Where both added lines at one spot, the rewrite's
-  come first, unless the rewrite starts a new section there and the other
-  writer's lines continue the one above. Known limit: a line the rewrite both
-  moved and reworded counts as new, so after an edit meanwhile both wordings
-  can appear; duplicates are preferred over losing a fact. Only rewordings are
+  come first, except a new section from the rewrite, which goes after the
+  other writer's lines that continue the section above (a rewrite insertion is
+  split at its first heading). A line the user only moved keeps the rewrite's
+  rewording when the line diff sees the user's other lines as the moved ones,
+  since its text wasn't changed. Known limit: a line the rewrite both moved
+  and reworded counts as new, so after an edit meanwhile both wordings can
+  appear; duplicates are preferred over losing a fact. Only rewordings are
   judged against a change made meanwhile: a new line the rewrite added next to
   it is kept even if it repeats a word the user removed, since dropping new
   lines on word overlap alone would lose real facts. Where the rewrite deleted

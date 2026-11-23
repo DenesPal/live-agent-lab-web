@@ -264,7 +264,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// A line the rewrite deleted elsewhere may have been folded into a dropped rewording:
 	// keep it, so a fact already in memory isn't lost with the rewording.
 	const restored: Hunk[] = [];
-	const proposedSet = new Set(p);
+	const nb = counts(b);
+	const nc = counts(c);
+	const np = counts(p);
 	const droppedLines = new Set(dropped.map((d) => d.line));
 	const rewritten = p.filter((l) => !baseSet.has(l) && !droppedLines.has(l)).map(words);
 	// The dropped line holds some of the base line's words beyond what it reworded, and at
@@ -276,12 +278,24 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	for (const h of clean) {
 		const folded = b.slice(h.start, h.end).filter((line, k) => {
 			const bw = baseWords[h.start + k];
-			if (bw.size === 0 || proposedSet.has(line)) return false; // kept or moved by the rewrite
-			// Reworded somewhere else by the rewrite: that rewording carries it.
-			if (rewritten.some((w) => rewordScore(w, bw, isHeading(line)) >= SAME_LINE)) return false;
+			if (bw.size === 0) return false;
+			// Every copy still in the rewrite: this one was kept or moved.
+			if ((np.get(line) ?? 0) >= (nb.get(line) ?? 0)) return false;
+			// Another rewrite line holds all its words: that one carries it.
+			if (rewritten.some((w) => [...bw].every((x) => w.has(x)))) return false;
 			return dropped.some((d) => foldedInto(bw, d));
 		});
 		if (folded.length > 0) restored.push({ start: h.start, end: h.start, lines: folded });
+	}
+
+	// An insertion from the rewrite that continues a section and then starts a new one is
+	// split at the heading, so the new section can go after the other writer's additions.
+	for (let k = kept.length - 1; k >= 0; k--) {
+		const h = kept[k];
+		if (h.start !== h.end) continue;
+		const at = h.lines.findIndex(isHeading);
+		if (at <= 0 || !h.lines.slice(0, at).some((l) => l.trim())) continue;
+		kept.splice(k, 1, { ...h, lines: h.lines.slice(0, at) }, { ...h, lines: h.lines.slice(at) });
 	}
 
 	// At one position: additions before a replaced range, the rewrite's before the other writer's.
@@ -318,9 +332,6 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// count allow (copies both added count once, except headings, which
 	// repeat across sections); extra copies the rewrite put in are dropped.
 	// Blank lines are left alone.
-	const nb = counts(b);
-	const nc = counts(c);
-	const np = counts(p);
 	const extra = new Map<string, number>();
 	for (const [text, n] of counts(out.map((o) => o.text))) {
 		if (!text.trim()) continue;
