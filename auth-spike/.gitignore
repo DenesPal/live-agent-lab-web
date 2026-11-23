@@ -1,0 +1,8 @@
+# Redacted run output; share it by pasting, don't commit it.
+results/
+__pycache__/
+*.pyc
+# Never keep tokens here (the scripts refuse to save inside the repo anyway).
+*auth*.json
+*token*.json
+.env
