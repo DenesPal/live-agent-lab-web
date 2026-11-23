@@ -56,6 +56,28 @@ export interface SummaryOutput {
 
 export class StopHookError extends Error {
 	override name = 'StopHookError';
+	/**
+	 * The problem lies with the connection, the key or the service, not with
+	 * this conversation, so a later try can work.
+	 */
+	readonly retryable: boolean;
+	constructor(message: string, options: { retryable?: boolean } = {}) {
+		super(message);
+		this.retryable = options.retryable ?? false;
+	}
+}
+
+/** Error codes that are about this request's input, so trying the same conversation again won't help. */
+const INPUT_ERRORS = new Set(['context_length_exceeded', 'string_above_max_length']);
+
+/**
+ * HTTP errors that say nothing about the conversation itself: key, model or
+ * setting problems, limits, outages. A 400 usually means a setting (a model
+ * without structured output), so only a too-long input counts as the
+ * conversation's own problem.
+ */
+export function retryableHttpError(status: number, code?: string): boolean {
+	return status !== 413 && !(code !== undefined && INPUT_ERRORS.has(code));
 }
 
 /** The output text of a Responses API reply (`output_text`, or the message content parts). */
@@ -140,6 +162,9 @@ export function parseSummary(text: string): SummaryOutput {
 	} catch {
 		throw new StopHookError('The summary was not valid JSON.');
 	}
+	if (!json || typeof json !== 'object') {
+		throw new StopHookError('The summary did not match the expected shape.');
+	}
 	const o = json as Partial<Record<keyof SummaryOutput, unknown>>;
 	if (
 		typeof o.summary !== 'string' ||
@@ -201,11 +226,15 @@ export async function runStopHook(
 		});
 	} catch (e) {
 		throw new StopHookError(
-			`Could not reach ${deps.apiBase}: ${redactText(e instanceof Error ? e.message : String(e))}`
+			`Could not reach ${deps.apiBase}: ${redactText(e instanceof Error ? e.message : String(e))}`,
+			{ retryable: true }
 		);
 	}
 	const body = await response.text();
-	if (!response.ok) throw new StopHookError(apiErrorMessage(response.status, body).message);
+	if (!response.ok) {
+		const { message, code } = apiErrorMessage(response.status, body);
+		throw new StopHookError(message, { retryable: retryableHttpError(response.status, code) });
+	}
 	let json: unknown;
 	try {
 		json = JSON.parse(body);

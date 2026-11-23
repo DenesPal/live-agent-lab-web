@@ -1,4 +1,5 @@
 import { conversations } from '#lib/state/conversations.svelte.ts';
+import { live } from '#lib/state/live.svelte.ts';
 import { projects } from '#lib/state/projects.svelte.ts';
 import { settings } from '#lib/state/settings.svelte.ts';
 import type { LayoutLoad } from './$types';
@@ -13,5 +14,7 @@ export const load: LayoutLoad = async () => {
 		conversations.loaded ? undefined : conversations.init(),
 		projects.loaded ? undefined : projects.refresh()
 	]);
+	// After repair: summarise what a reload cut off, in the background (once per page load).
+	if (!settings.error) void live.summariseRepaired(settings.current);
 	return {};
 };

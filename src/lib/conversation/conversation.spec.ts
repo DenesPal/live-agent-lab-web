@@ -613,8 +613,11 @@ describe('repairUnfinished', () => {
 		expect(await store.getConversation('talked')).toMatchObject({
 			endedAt: 5200,
 			endReason: 'dropped',
-			title: 'Plan the beta'
+			title: 'Plan the beta',
+			summaryPending: true
 		});
+		// Only conversations repaired now wait for a summary.
+		expect((await store.getConversation('done'))?.summaryPending).toBeUndefined();
 	});
 
 	it('marks tool calls left running as failed', async () => {
