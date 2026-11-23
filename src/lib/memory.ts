@@ -664,5 +664,25 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			}
 		}
 	}
-	return finish(out.filter((_, i) => !drop.has(i)).map((o) => o.text));
+	// A block the rewrite opened must not stay open: its closing fence may have gone with a
+	// change the other writer made. Drop such an opening fence, so the rest of the document is
+	// not read as code. A block either document left open is theirs, and stays.
+	let rest = out.filter((_, i) => !drop.has(i));
+	// The rewrite's own unclosed block, which runs to the end, is kept as it is.
+	const pBlocks = fencedBlocks(p, lp);
+	const pLast = pBlocks[pBlocks.length - 1];
+	const openedByRewrite = pLast && lp[pLast.end - 1] !== FENCE_CLOSE ? p[pLast.start] : null;
+	for (;;) {
+		const texts = rest.map((o) => o.text);
+		const levels = headingLevels(texts);
+		const open = fencedBlocks(texts, levels).find(
+			(f) =>
+				levels[f.end - 1] !== FENCE_CLOSE &&
+				rest[f.start].rewrite &&
+				!(f.end === texts.length && openedByRewrite === texts[f.start])
+		);
+		if (!open) break;
+		rest = rest.filter((_, i) => i !== open.start);
+	}
+	return finish(rest.map((o) => o.text));
 }

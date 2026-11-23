@@ -767,6 +767,24 @@ describe('mergeMemory', () => {
 			expect(out.match(/^(```|~~~)/gm)?.length).toBe(2);
 		});
 
+		it('does not leave a block open when the other writer removed its closing fence', () => {
+			// The rewrite moved the opening fence up and changed the content; the other
+			// writer had removed the fences around the old content.
+			expect(
+				mergeMemory(
+					'## Build\nmake\n```sh\nnpm test\n```\n## Notes\n- n\n',
+					'## Build\nmake\nnpm test\n## Notes\n- n\n',
+					'## Build\n```sh\nmake\nnpm run lint\n```\n## Notes\n- n\n'
+				)
+			).toBe('## Build\nmake\nnpm test\nnpm run lint\n## Notes\n- n\n');
+			expect(mergeMemory('- a\n~~~\n~~~\n', '- a\n', '~~~\n- a\n- b\n~~~\n')).toBe('- a\n- b\n');
+			expect(mergeMemory('```\n## b\n```\n', '', '```\nmake\n```\n## b\n')).toBe('make\n');
+		});
+
+		it('keeps a block the other writer left open', () => {
+			expect(mergeMemory('- a\n', '- a\n```\nx\n', '- a\n- b\n')).toBe('- a\n- b\n```\nx\n');
+		});
+
 		it('does not restore a fact the other writer deleted from a rejected block', () => {
 			const base = '~~~\n- launch on Friday\n~~~\n\n## Notes\n- nightly backups\n';
 			const current = '~~~\n- launch on Monday\n~~~\n\n## Notes\n';
