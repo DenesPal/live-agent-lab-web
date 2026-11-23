@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { groupTurns } from '#lib/conversation/transcript.ts';
 	import type { TranscriptFragment } from '#lib/store/index.ts';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
@@ -24,13 +25,15 @@
 		onopen: () => void;
 	} = $props();
 
-	const lastAssistant = $derived(fragments.findLast((f) => f.speaker === 'assistant'));
+	/** A tool call splits an answer into two fragments: the strip shows the turn, not the piece. */
+	const turns = $derived(groupTurns(fragments));
+	const lastAssistant = $derived(turns.findLast((t) => t.speaker === 'assistant'));
 	/**
 	 * The user's words to show: while they are speaking (the newest fragment is theirs), or, when
 	 * the colleague never answered, the last thing they said.
 	 */
 	const caption = $derived.by(() => {
-		const last = fragments.at(-1);
+		const last = turns.at(-1);
 		if (live && last?.speaker === 'user') return last;
 		return lastAssistant ? undefined : last;
 	});
