@@ -1,0 +1,108 @@
+# Auth spike findings: ChatGPT subscription vs. API key (#51)
+
+**Question:** can the app create GPT-Live sessions with a ChatGPT
+subscription login instead of a paid OpenAI API key?
+
+**Answer: no.** Every ChatGPT login method got as far as a valid token, and
+`POST /v1/live/sessions` then refused it with `403 Voice session access
+denied.` Keep the API key. One loose end (the older Realtime API accepted
+the same token) is described below. It doesn't change the decision.
+
+Run on 2026-11-23 from the owner's machine in Docker, with the scripts in
+[`auth-spike/`](../auth-spike/README.md). The ChatGPT account was on the
+**Plus** plan. Personal data (email, account, user and organization IDs,
+tokens, request IDs) is left out of this page on purpose.
+
+## Results per method
+
+| #   | Method                                                     | Login                 | GPT-Live session                     | Realtime API session                  |
+| --- | ---------------------------------------------------------- | --------------------- | ------------------------------------ | ------------------------------------- |
+| 01  | API key (service-account key), control                     | n/a                   | ✅ 201, answer SDP                   | ✅ 201, answer SDP                    |
+| 02  | Codex CLI login, reused (`codex login --device-auth`)      | ✅                    | ❌ 403 `Voice session access denied.` | ⚠️ 201, answer SDP (see below)        |
+| 03  | Browser "Sign in with ChatGPT" (OAuth + PKCE, Codex client) | ✅                    | ❌ 403, same error                    | ⚠️ 201, answer SDP                    |
+| 04  | Device code (Codex client)                                 | ✅                    | ❌ 403, same error                    | ⚠️ 201, answer SDP                    |
+| 05  | Sign in with ChatGPT with our own client ID                | ⏭ not possible        | n/a                                  | n/a                                   |
+
+GPT-Live was tried with `gpt-live-1.1` and `gpt-live-1-codex`; both got the
+same 403. The 403 (not 401) means the token is recognised and the account is
+simply not allowed to open voice sessions this way.
+
+### What else the ChatGPT tokens showed
+
+The three ChatGPT logins (02, 03, 04) behave identically. They are the same
+Codex OAuth client, so they yield the same kind of token:
+
+- Scopes `openid profile email offline_access`, audience
+  `https://api.openai.com/v1`, access token valid for 10 days, with a
+  refresh token. The token carries the plan type (`plus`).
+- `GET /v1/models`: **403**, `Missing scopes: api.model.read`. The token is
+  not a general API credential.
+- `GET chatgpt.com/backend-api/codex/models`: **200**. This is the Codex
+  backend that the subscription does pay for. It listed only Codex coding
+  models (e.g. `gpt-6.2-sol`), nothing for voice.
+- The text control call to the Codex backend failed with 400
+  `model_not_found` because the script fell back to `gpt-5.5`, which the
+  subscription no longer offers. That's a script bug (fixed in the same PR:
+  the model list was cut off at 500 KB, so no listed model was picked). It
+  says nothing about auth: the model-list call already proved the backend
+  accepts the token.
+- Token exchange of the id_token for a Platform API key (what older Codex
+  builds did): **401** `Invalid ID token: missing organization_id`. That
+  path is gone, or needs an API organization picked at login, which the
+  Codex flow no longer does.
+
+### The Realtime API loose end
+
+With each ChatGPT token, `POST /v1/realtime/client_secrets` (model
+`gpt-realtime`) minted an ephemeral key, and `POST /v1/realtime/calls` with
+that key answered the SDP offer with 201. That contradicts the community
+reports read beforehand (HTTP 500 or rejected keys), so it's new.
+
+It doesn't change the answer, for three reasons:
+
+1. **Not proven usable.** The test never connected media. Only the SDP
+   answer came back; nobody heard audio. A session can still be cut off once
+   it starts.
+2. **Unknown billing.** The account also owns an API organization, and the
+   test can't tell whether such a call would bill that organization, count
+   against the subscription, or be blocked later.
+3. **Wrong API and wrong client.** The app is built on GPT-Live, whose
+   backend delegation (tools, memory, GitHub) the Realtime API doesn't have.
+   And the token comes from Codex's OAuth client. Shipping that in our app
+   would mean impersonating Codex, which isn't a sanctioned use. See the
+   terms section of the [spike README](../auth-spike/README.md).
+
+If it's ever worth pursuing, it needs its own issue: a connected browser
+call with a minted key, then a look at the API organization's usage page.
+
+### Sign in with ChatGPT for third-party apps (05)
+
+OpenAI's sanctioned route for an app to use a person's ChatGPT plan is
+"Sign in with ChatGPT" with the app's own client ID. Its request page says:
+"Sign in with ChatGPT is currently offered to a select group of commercial
+partners." So it isn't available to this project, and its docs only promise
+the Responses API anyway.
+
+## Recommendation
+
+1. **Keep the API key** as the only auth. The design in
+   [architecture.md](architecture.md) stays as it is (it now links here), as
+   does its advice: a separate OpenAI project with a spend cap.
+2. **Ways to pay less, all with a normal key:**
+   - "API credits for ChatGPT subscribers": **Pro** and **Business** plans
+     come with monthly API credits that cover GPT-Live and Realtime. **Plus
+     isn't eligible**, so this only helps after an upgrade, and only if the
+     credits outweigh the price difference.
+   - The key also lists cheaper realtime models (`gpt-realtime-2.1-mini`,
+     `gpt-realtime-mini`), but GPT-Live has no mini variant. Moving to them
+     would mean leaving GPT-Live's delegation, which is a redesign, not a
+     setting.
+3. **Don't build on Codex tokens or the `chatgpt.com/backend-api` routes.**
+   They are undocumented, have no SLA, and using them from this app means
+   impersonating another client.
+
+## Sources
+
+The research behind the spike, with links, is in the
+[auth-spike README](../auth-spike/README.md#sources). The owner checked
+the SIWC partner restriction at https://developers.openai.com/siwc/request-client-id.

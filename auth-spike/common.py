@@ -572,10 +572,18 @@ def check_api_models(cred: Credential, report: Report, live_models: list[str]) -
 
 def check_backend_models(cred: Credential, report: Report) -> list[str]:
     section(f"ChatGPT backend model list: GET {CHATGPT_BACKEND}/models")
-    r = http("GET", f"{CHATGPT_BACKEND}/models?client_version=1.0.0", headers=cred.auth_headers())
+    # The Codex catalogue is large (~0.5 MB on 2026-11-23), so allow a big body.
+    r = http(
+        "GET",
+        f"{CHATGPT_BACKEND}/models?client_version=1.0.0",
+        headers=cred.auth_headers(),
+        max_body=20_000_000,
+    )
     data = r.json() if r.ok else None
     if data is None:
-        report.add("List models on the ChatGPT (Codex) backend", "FAIL", r.status, r.excerpt())
+        # A 2xx with an unreadable body still means the token was accepted.
+        status = "WARN" if r.ok else "FAIL"
+        report.add("List models on the ChatGPT (Codex) backend", status, r.status, r.excerpt())
         return []
     items = data.get("models") if isinstance(data, dict) else data
     slugs: list[str] = []
@@ -733,7 +741,7 @@ def run_checks(cred: Credential, report: Report, opts: argparse.Namespace) -> No
     if cred.kind == "chatgpt_oauth":
         slugs = check_backend_models(cred, report)
         if not opts.skip_responses:
-            check_backend_responses(cred, report, opts.responses_model or (slugs[0] if slugs else "gpt-5.5"))
+            check_backend_responses(cred, report, opts.responses_model or (slugs[0] if slugs else "gpt-6.2-sol"))
     check_realtime_client_secret(cred, report, opts, sdp)
     check_live_sessions(cred, report, opts, sdp)
 

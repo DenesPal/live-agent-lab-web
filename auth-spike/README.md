@@ -7,6 +7,10 @@ error bodies. You do the sign-in by hand; the scripts do the rest.
 The question: can we create a GPT-Live (or Realtime) session with a ChatGPT
 Plus/Pro login instead of a paid API key?
 
+**Results (2026-11-23): no.** GPT-Live answered every ChatGPT login with
+`403 Voice session access denied.` See
+[docs/auth-spike-findings.md](../docs/auth-spike-findings.md).
+
 ## What the research says before running anything
 
 Read on 2026-11-23. Sources are at the bottom.
@@ -135,13 +139,13 @@ python3 01_api_key.py --help     # every script takes the same check options
 
 ## Run order
 
-| #   | Script                         | Sign-in                                                    | You do                                                  |
-| --- | ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------- |
-| 1   | `01_api_key.py`                | Platform API key (control)                                 | `export OPENAI_API_KEY=…` or paste at the hidden prompt |
-| 2   | `02_codex_cli_login.py`        | Reuses the official Codex CLI login                        | `codex login` (or `codex login --device-auth`) first    |
-| 3   | `03_chatgpt_browser_oauth.py`  | Browser "Sign in with ChatGPT", OAuth + PKCE, Codex client | sign in in the browser tab it opens                     |
-| 4   | `04_chatgpt_device_code.py`    | Device code, Codex client                                  | open the page it prints, type the code                  |
-| 5   | `05_siwc_registered_client.py` | SIWC with your own client ID                               | only once OpenAI gives you a client ID                  |
+| #   | Script                         | Sign-in                                                    | You do                                                                          |
+| --- | ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1   | `01_api_key.py`                | Platform API key (control)                                 | `export OPENAI_API_KEY=…` or paste at the hidden prompt                         |
+| 2   | `02_codex_cli_login.py`        | Reuses the official Codex CLI login                        | `codex login` (or `codex login --device-auth`) first                            |
+| 3   | `03_chatgpt_browser_oauth.py`  | Browser "Sign in with ChatGPT", OAuth + PKCE, Codex client | sign in in the browser tab it opens                                             |
+| 4   | `04_chatgpt_device_code.py`    | Device code, Codex client                                  | open the page it prints, type the code                                          |
+| 5   | `05_siwc_registered_client.py` | SIWC with your own client ID                               | not available: OpenAI offers SIWC client IDs only to select commercial partners |
 
 Start with 01: if it fails, the payloads or network are wrong and the rest
 tells you nothing. Then 02, the safest ChatGPT test, since the official

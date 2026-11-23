@@ -14,6 +14,8 @@ The PoC is **backend-less**, for personal use or one friend:
 
 - Static SvelteKit app, no server.
 - Each user pastes **their own** OpenAI API key (and GitHub token) in Settings.
+  A ChatGPT subscription login can't stand in for the key: GPT-Live refuses
+  it ([auth-spike-findings.md](auth-spike-findings.md), #51).
 - All state lives in the browser.
 
 Out of scope for the PoC: multi-user, hosted backend, mobile, cross-device sync,
