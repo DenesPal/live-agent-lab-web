@@ -196,21 +196,23 @@ describe('mergeMemory', () => {
 		).toContain('- demo on Monday');
 	});
 
-	it('keeps a fact the rewrite merged into a line edited meanwhile', () => {
+	it('keeps a line the rewrite folded into a rewording of a line edited meanwhile', () => {
+		// The rewording goes with its new fact ("QA")...
 		expect(
 			mergeMemory(
 				'- a\n- Anna owns release\n- c\n',
 				'- a\n- Anna owns release (backup Ben)\n- c\n',
 				'- a\n- Anna owns release and QA\n- c\n'
 			)
-		).toBe('- a\n- Anna owns release (backup Ben)\n- Anna owns release and QA\n- c\n');
-		const out = mergeMemory(
-			'## Stack\n- deploys to Netlify\n- uses SvelteKit\n## Notes\n- static only\n',
-			'## Stack\n- deploys to Netlify via CLI\n- uses SvelteKit\n## Notes\n- static only\n',
-			'## Stack\n- deploys to Netlify, static only\n- uses SvelteKit\n'
-		);
-		expect(out).toContain('- deploys to Netlify via CLI');
-		expect(out).toContain('static only');
+		).toBe('- a\n- Anna owns release (backup Ben)\n- c\n');
+		// ...but a line already in memory that it absorbed stays.
+		expect(
+			mergeMemory(
+				'## Stack\n- deploys to Netlify\n- uses SvelteKit\n## Notes\n- static only\n',
+				'## Stack\n- deploys to Netlify via CLI\n- uses SvelteKit\n## Notes\n- static only\n',
+				'## Stack\n- deploys to Netlify, static only\n- uses SvelteKit\n'
+			)
+		).toBe('## Stack\n- deploys to Netlify via CLI\n- uses SvelteKit\n- static only\n');
 	});
 
 	it('does not take a neighbour edited meanwhile for a version of a deleted line', () => {
@@ -252,32 +254,25 @@ describe('mergeMemory', () => {
 		}
 	});
 
-	it('keeps a new fact when an edit made meanwhile only uses a negation-like word', () => {
+	it('drops any rewording of a line edited meanwhile, even one with new words', () => {
 		const cases: [string, string, string][] = [
 			['- Call the vendor', '- Call the vendor with Don', '- Call the vendor by Friday'],
-			['- ACME contract', '- ACME contract won', '- ACME contract, due Dec 1'],
-			['- Deploy on Friday', '- Deploy on Friday, no hotfixes after', '- Deploy on Friday at 5pm'],
-			['- Meeting at 3', '- Meeting at 3 in room no 5', '- Meeting at 3 with Bob']
+			['- uses Redis', '- uses Redis 7 with sentinel clustering', '- uses Redis cluster'],
+			['- Deploy on Friday', '- Deploy on Friday, not on Monday', '- Deploy on Friday at 5pm']
 		];
 		for (const [b, c, p] of cases) {
-			expect(mergeMemory(`${b}\n- b\n`, `${c}\n- b\n`, `${p}\n- b\n`)).toBe(`${c}\n${p}\n- b\n`);
+			expect(mergeMemory(`${b}\n- b\n`, `${c}\n- b\n`, `${p}\n- b\n`)).toBe(`${c}\n- b\n`);
 		}
+		// The rewrite made the same edit and also a rewording: the edit stays, the rewording goes.
+		expect(
+			mergeMemory('- uses Redis\n', '- uses Redis 7\n', '- uses Redis 7\n- uses Redis cluster\n')
+		).toBe('- uses Redis 7\n');
 	});
 
 	it('keeps a line added meanwhile in its section when the rewrite starts a new one there', () => {
 		expect(mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n', '## A\n- a1\n## B\n- b1\n')).toBe(
 			'## A\n- a1\n- a2\n## B\n- b1\n'
 		);
-	});
-
-	it('takes a long edit made meanwhile as the new version of its line', () => {
-		expect(
-			mergeMemory(
-				'- uses Redis\n',
-				'- uses Redis 7 with sentinel clustering\n',
-				'- uses Redis cluster\n'
-			)
-		).toBe('- uses Redis 7 with sentinel clustering\n- uses Redis cluster\n');
 	});
 
 	it('does not let a reformatted line undo an edit made meanwhile', () => {
@@ -309,14 +304,17 @@ describe('mergeMemory', () => {
 		).toBe('- Meeting on Wednesday at 10\n- x\n');
 	});
 
-	it('keeps a new fact the rewrite added to a line moved meanwhile', () => {
+	it('drops a rewording of a line moved meanwhile', () => {
 		expect(
 			mergeMemory(
 				'- a\n- Deadline on Friday\n- b\n',
 				'- Deadline on Friday\n- a\n- b\n',
 				'- a\n- Deadline on Friday at 5pm\n- b\n'
 			)
-		).toBe('- Deadline on Friday\n- a\n- Deadline on Friday at 5pm\n- b\n');
+		).toBe('- Deadline on Friday\n- a\n- b\n');
+		expect(
+			mergeMemory('- a\n- b\n- c\n- x\n', '- x\n- a\n- b\n- c\n', '- a\n- b\n- c\n- x reworded\n')
+		).toBe('- x\n- a\n- b\n- c\n');
 	});
 
 	it('drops a longer rewording of a line deleted meanwhile, and every part of a split', () => {
@@ -341,18 +339,6 @@ describe('mergeMemory', () => {
 		expect(mergeMemory(doc, `${doc}## C\n### Notes\n- c1\n`, `${doc}## D\n### Notes\n- d1\n`)).toBe(
 			`${doc}## D\n### Notes\n- d1\n## C\n### Notes\n- c1\n`
 		);
-	});
-
-	it('keeps a new fact next to an edit both sides made', () => {
-		expect(
-			mergeMemory('- uses Redis\n', '- uses Redis 7\n', '- uses Redis 7\n- uses Redis cluster\n')
-		).toBe('- uses Redis 7\n- uses Redis cluster\n');
-	});
-
-	it('keeps a line moved meanwhile and the rewrite rewording it with new words', () => {
-		expect(
-			mergeMemory('- a\n- b\n- c\n- x\n', '- x\n- a\n- b\n- c\n', '- a\n- b\n- c\n- x reworded\n')
-		).toBe('- x\n- a\n- b\n- c\n- x reworded\n');
 	});
 
 	it('keeps lines swapped meanwhile when the rewrite deleted one of them', () => {

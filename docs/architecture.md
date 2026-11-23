@@ -250,38 +250,34 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   word overlap with the base line it most likely rewords (best pairs first;
   a line holding at least 3/4 of a base line's words also counts):
   - a rewording of an untouched line replaces it;
-  - a rewording of a line deleted meanwhile is dropped, and so is every part
-    of a split of it;
-  - a rewording of a line edited meanwhile is dropped if it brings back a word
-    the edit removed that the document no longer has (it contradicts the edit:
-    "Tuesday" after the user wrote "Wednesday"). Otherwise it is added after
-    the edit when it has words neither version has (a new fact), and dropped
-    when it has none. An edit that negates the line overrules any rewording of
-    it that doesn't keep the negation: it adds "not", "never", "can't", "nem"…
-    right before a word of the line ("Do not deploy on Friday"); a "no" or
-    "Don" elsewhere doesn't count. A line only moved meanwhile counts as
-    edited into itself;
+  - a rewording of a line edited, deleted or moved meanwhile is dropped, and
+    so is every part of a split of it. The user's change wins even when the
+    rewording carried a new fact ("uses Redis 7" meanwhile drops the rewrite's
+    "uses Redis cluster"): such a fact can come back on a later run, while
+    keeping a rewording next to a correction can keep a contradiction
+    ("Tuesday" after the user wrote "Wednesday", "Deploy on Friday" after "Do
+    not deploy on Friday"). Word-based checks for contradictions were tried
+    and dropped as too fragile. A line the rewrite deleted elsewhere is kept
+    when a dropped rewording held most of its words, so a fact already in
+    memory isn't lost with the rewording;
   - anything else is added after the stretch.
 
-  When undoing the other writer's change and losing a rewrite's fact are the
-  only two choices, the other writer wins: a stale fact next to a correction
-  would read as the correction undone. A moved line appears once (not at all
-  if it was edited or deleted meanwhile), and a line both added appears once,
-  except headings, which repeat across sections. Where both added lines at one
-  spot, the rewrite's come first, unless the rewrite starts a new section
-  there and the other writer's lines continue the one above. Known limit: a
-  line the rewrite both moved and reworded counts as new, so after an edit
-  meanwhile both wordings can appear; duplicates are preferred over losing a
-  fact. Only rewordings are judged against a change made meanwhile: a new line
-  the rewrite added next to it is kept even if it repeats a word the user
-  removed, since dropping new lines on word overlap alone would lose real
-  facts. Where the rewrite deleted untouched lines around an insertion made
-  meanwhile, those deletions don't apply either: the stretch counts as changed
-  by both. If edits meanwhile plus the rewrite would empty a document, the
-  current text is kept. Documents too large to diff (over ~4M line pairs) keep
-  the current text and append the rewrite's new lines; with no edit meanwhile
-  the rewrite applies as is. "Memory updated" is shown only when the merge
-  changed the document.
+  A moved line appears once (not at all if it was edited or deleted
+  meanwhile), and a line both added appears once, except headings, which
+  repeat across sections. Where both added lines at one spot, the rewrite's
+  come first, unless the rewrite starts a new section there and the other
+  writer's lines continue the one above. Known limit: a line the rewrite both
+  moved and reworded counts as new, so after an edit meanwhile both wordings
+  can appear; duplicates are preferred over losing a fact. Only rewordings are
+  judged against a change made meanwhile: a new line the rewrite added next to
+  it is kept even if it repeats a word the user removed, since dropping new
+  lines on word overlap alone would lose real facts. Where the rewrite deleted
+  untouched lines around an insertion made meanwhile, those deletions don't
+  apply either: the stretch counts as changed by both. If edits meanwhile plus
+  the rewrite would empty a document, the current text is kept. Documents too
+  large to diff (over ~4M line pairs) keep the current text and append the
+  rewrite's new lines; with no edit meanwhile the rewrite applies as is.
+  "Memory updated" is shown only when the merge changed the document.
 - Global memory changes only when the model sets `global_memory_changed`
   **and** one of the user's own lines asks for it ("globally", "every
   project", "minden projekt"…): text the assistant relayed from an issue can't
