@@ -39,6 +39,20 @@ describe('ConversationView', () => {
 		expect(container.querySelector('.user')).toBeNull();
 	});
 
+	it('shows the whole answer when a tool call split it into two messages', () => {
+		const { container } = render(ConversationView, {
+			fragments: [
+				...history,
+				said(3, 'assistant', 'Let me open it.'),
+				said(4, 'assistant', 'It is open now.')
+			],
+			live: true
+		});
+		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe(
+			'Let me open it. It is open now.'
+		);
+	});
+
 	it('shows the user’s words when a finished conversation has no answer, and says no transcript only when empty', () => {
 		const { container } = render(ConversationView, {
 			fragments: [said(0, 'user', 'Anyone there?')]

@@ -46,6 +46,33 @@ export class TranscriptBuilder {
 	}
 }
 
+/** One speaker's words between the other speaker's: what the person hears as a single turn. */
+export interface Turn {
+	/** The `seq` of the turn's first fragment, which never changes as more words arrive. */
+	seq: number;
+	speaker: Speaker;
+	text: string;
+}
+
+/**
+ * Joins consecutive fragments of one speaker into turns. A tool call closes the open utterance, so
+ * an answer it interrupted is stored as two fragments (see `closeTurns`), but it is one answer.
+ */
+export function groupTurns(fragments: readonly TranscriptFragment[]): Turn[] {
+	const turns: Turn[] = [];
+	for (const fragment of fragments) {
+		const last = turns.at(-1);
+		if (last && last.speaker === fragment.speaker) {
+			const text = fragment.text.trim();
+			// The pieces may or may not carry the space between them.
+			if (text) last.text = last.text.trimEnd() ? `${last.text.trimEnd()} ${text}` : text;
+		} else {
+			turns.push({ seq: fragment.seq, speaker: fragment.speaker, text: fragment.text });
+		}
+	}
+	return turns;
+}
+
 /** First user words, for the sidebar. */
 export function titleFrom(fragments: readonly TranscriptFragment[], max = 60): string | undefined {
 	const first = fragments.find((f) => f.speaker === 'user' && f.text.trim());

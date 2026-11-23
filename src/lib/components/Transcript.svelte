@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { groupTurns } from '#lib/conversation/transcript.ts';
 	import type { TranscriptFragment } from '#lib/store/index.ts';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import { untrack } from 'svelte';
@@ -123,6 +124,9 @@
 		return () => observer.disconnect();
 	});
 
+	/** An answer a tool call interrupted reads as one answer. */
+	const turns = $derived(groupTurns(fragments));
+
 	const label = (speaker: TranscriptFragment['speaker']) =>
 		speaker === 'user' ? 'You' : 'Colleague';
 </script>
@@ -140,7 +144,7 @@
 		onwheel={onWheel}
 		aria-live={live ? 'polite' : 'off'}
 	>
-		{#each fragments as fragment (fragment.seq)}
+		{#each turns as fragment (fragment.seq)}
 			<p class={['mb-4 max-w-184', fragment.speaker]}>
 				<span
 					class={[

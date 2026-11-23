@@ -44,6 +44,19 @@ describe('Transcript', () => {
 		).toEqual(['You Hi', 'Colleague Hello']);
 	});
 
+	it('reads an answer a tool call split as one answer', () => {
+		const { container } = render(Transcript, {
+			fragments: [
+				{ ...said('Hi', 0), speaker: 'user' },
+				said('Let me look.', 1),
+				said('Found it.', 2)
+			]
+		});
+		expect(
+			[...container.querySelectorAll('p')].map((p) => p.textContent?.replace(/\s+/g, ' ').trim())
+		).toEqual(['You Hi', 'Colleague Let me look. Found it.']);
+	});
+
 	it('says what is missing when nothing was said', async () => {
 		const view = render(Transcript, { fragments: [] });
 		expect(view.container.querySelector('.empty')?.textContent).toBe('No transcript.');
