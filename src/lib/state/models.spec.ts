@@ -105,4 +105,25 @@ describe('ModelsState', () => {
 		expect(models.status).toBe('idle');
 		expect(models.ids).toEqual([]);
 	});
+
+	it("drops the previous key's list while another key or base loads", async () => {
+		const f = fakeFetch();
+		const models = new ModelsState(f.fetch);
+		await models.load(saved);
+		expect(models.ids).toHaveLength(2);
+		f.hold();
+		const other = models.load({ ...saved, openaiKey: 'key-2' });
+		expect(models.ids).toEqual([]);
+		expect(models.source).toBe('');
+		f.release(0, JSON.stringify({ data: [{ id: 'b' }] }));
+		await other;
+		expect(models.ids).toEqual(['b']);
+
+		const moved = models.load({ openaiKey: 'key-2', apiBase: 'https://proxy.example' });
+		expect(models.ids).toEqual([]);
+		expect(models.source).toBe('');
+		f.release(1, JSON.stringify({ data: [{ id: 'c' }] }));
+		await moved;
+		expect(models.source).toBe('https://proxy.example');
+	});
 });
