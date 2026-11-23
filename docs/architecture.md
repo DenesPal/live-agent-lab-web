@@ -603,22 +603,28 @@ Parked separately from #18.
 (ideally covered by the ChatGPT Pro/Business API credit), and run the
 reasoning calls on the user's ChatGPT plan instead.
 
-**Decision: parked until the plan-route test (script 06, #51) has run.**
-Rely on the API credit meanwhile. What we know:
+**Decision: parked.** The plan-route test (script 06, #51, run 2026-11-23)
+showed the plan serves text but not GPT-Live. Rely on the API credit
+meanwhile; the stop-hook spike at the end of this section is the next step,
+as its own issue. What we know:
 
 - **Voice stays on the API key.** In the auth spike (#51, PR #61), GPT-Live
-  refused every Codex-client token we tried with 403. OpenAI's plan-usage
+  refused every Codex-client token with 403, and the official plan-route
+  token with 401 (`rejected_by_access_enforcement`). OpenAI's plan-usage
   docs say audio input and transcription are unsupported, and don't mention
-  realtime or GPT-Live.
+  realtime or GPT-Live. (The Realtime API did answer an SDP offer for the
+  plan token, but that is undocumented and untested with media, so we don't
+  build on it; see the findings.)
 - **A sanctioned route for reasoning exists, with limits.** "Sign in with
   ChatGPT", plan usage for open-source and locally hosted apps
   ([docs](https://developers.openai.com/siwc/token-sharing-open-source)),
   needs no partner approval. On first sign-in the app sends `client_id`
   `dynamic_agent_client` and gets its own client ID back; it also sends a
-  stable `ext_agent_host_id` and asks for `chatgpt.tokens.use.direct`. Per
-  the docs (untested until script 06 runs), the token then works on the
-  public `/v1/responses` with `store: false` and `stream: true`, and
-  function and custom tools are allowed. Hosted MCP, file search and Code Interpreter are not, and web
+  stable `ext_agent_host_id` and asks for `chatgpt.tokens.use.direct`.
+  Script 06 confirmed this on a Plus account: `/v1/models` listed ten
+  models (none of them voice, realtime or audio by name), and `/v1/responses` with `store: false` and `stream: true`
+  streamed a reply to completion. Per the docs, function and custom tools
+  are allowed (not tested). Hosted MCP, file search and Code Interpreter are not, and web
   search depends on the model and account. Borrowing Codex's client instead
   (the first spike run) would mean posing as Codex, so that stays out.
 - **The architecture would have to change.** Today GPT-Live's Responses
@@ -649,6 +655,6 @@ setting (`reasoningModel`, global with a per-project override), as is the
 summary model (`summaryModel`, global), so cheaper models can cut usage
 further.
 
-**Next step if 06 passes:** a separate spike for the stop hook only. Sign in
+**Next step:** a separate spike for the stop hook only. Sign in
 through the plan route in a local setup, run its summary call on the plan,
 and measure what it saves before touching the live session.
