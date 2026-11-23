@@ -151,7 +151,7 @@ python3 01_api_key.py --help     # every script takes the same check options
 | 4   | `04_chatgpt_device_code.py`    | Device code, Codex client                                           | open the page it prints, type the code                                     |
 | 5   | `05_siwc_registered_client.py` | SIWC with your own client ID                                        | stub, records SKIP: OpenAI offers these client IDs only to select partners |
 | 6   | `06_siwc_open_source_plan.py`  | SIWC "ChatGPT plan usage" for open-source apps (own dynamic client) | sign in in the browser, keep "Use your ChatGPT plan" on                    |
-| 7   | `07_realtime_conversation.py`  | Same sign-in as 06 (or `--credential api-key`)                      | optional: record `results/input.wav` first; listen to the saved replies    |
+| 7   | `07_realtime_conversation.py`  | Same sign-in as 06 (or `--credential api-key`)                      | optional: record `input.wav` first; listen to the saved replies            |
 
 Start with 01: if it fails, the payloads or network are wrong and the rest
 tells you nothing. Then 02, the safest ChatGPT test, since the official
@@ -175,7 +175,8 @@ holds a short conversation over the Realtime WebSocket
 needed:
 
 1. **Typed turn:** a text message, answered in speech.
-2. **Spoken turn:** if `results/input.wav` exists, it is streamed as your
+2. **Spoken turn:** if `auth-spike/input.wav` (or `auth-spike/results/input.wav`)
+   exists, or `--input <file>` names one, it is streamed as your
    voice (`input_audio_buffer.append` and `commit`) and answered in speech.
 
 It does this twice: with a client secret minted from the token (what a
@@ -193,15 +194,15 @@ before starting the container. Say a short question, about five seconds:
 
 ```sh
 # macOS
-ffmpeg -f avfoundation -i ":0" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/results/input.wav
+ffmpeg -f avfoundation -i ":0" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/input.wav
 # Linux (PulseAudio or PipeWire)
-ffmpeg -f pulse -i default -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/results/input.wav
+ffmpeg -f pulse -i default -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/input.wav
 # Windows: list devices with `ffmpeg -list_devices true -f dshow -i dummy`, then
-ffmpeg -f dshow -i audio="<your microphone>" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/results/input.wav
+ffmpeg -f dshow -i audio="<your microphone>" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/input.wav
 ```
 
-Any 16-bit WAV works; other rates and stereo are converted. `results/` is
-git-ignored. For a comparison with a normal key, run
+Any 16-bit WAV works; other rates and stereo are converted. WAV files
+and `results/` are git-ignored, so the recording is never committed. For a comparison with a normal key, run
 `python3 07_realtime_conversation.py --credential api-key` with
 `OPENAI_API_KEY` set. 07 needs the `websockets` package, which the image
 has; rebuild the image if you built it before 07 existed.

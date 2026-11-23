@@ -6,8 +6,8 @@ offer for a ChatGPT-plan token, but no audio ever flowed. This script holds
 an actual conversation, without a microphone:
 
   1. Typed turn: sends a text message and asks for a spoken answer.
-  2. Spoken turn (if results/input.wav exists): streams that recording as
-     the user's audio and asks for a spoken answer.
+  2. Spoken turn (if auth-spike/input.wav or results/input.wav exists, or
+     --input names a WAV): streams that recording as the user's audio and asks for a spoken answer.
 
 Each answer's audio is saved as a WAV in results/ (listen to it), with its
 transcript in the report. The report also shows usage, rate limits and any
@@ -77,6 +77,8 @@ def load_wav(path: Path) -> tuple[Optional[bytes], str]:
     samples.frombytes(raw)
     if channels > 1:
         samples = array("h", (sum(samples[i : i + channels]) // channels for i in range(0, len(samples), channels)))
+    if len(samples) < rate // 10:
+        return None, f"{path.name} holds under 0.1 s of audio; the API needs at least 100 ms"
     note = f"{path.name}: {len(samples) / rate:.1f} s, {rate} Hz, {channels} channel(s)"
     if rate != RATE:
         n = int(len(samples) * RATE / rate)
@@ -266,79 +268,95 @@ def conversation(report: common.Report, bearer: str, label: str, opts: argparse.
         return
 
     with ws:
-        report.add(f"[{label}] Connect", "PASS", 101, handshake_hints(ws))
-        deadline = time.monotonic() + 20
-        session: dict[str, Any] = {}
-        while time.monotonic() < deadline:
-            try:
-                event = json.loads(ws.recv(timeout=max(0.1, deadline - time.monotonic())))
-            except (TimeoutError, ValueError, WebSocketException):
-                break
-            if isinstance(event, dict) and event.get("type") in ("session.created", "error"):
-                session = event
-                break
-        if session.get("type") != "session.created":
-            report.add(f"[{label}] Session created", "FAIL", None, json.dumps(session)[:800] or "no session.created")
-            return
-        s = session.get("session") if isinstance(session.get("session"), dict) else {}
-        common.register_id(s.get("id") if isinstance(s.get("id"), str) else None)
-        report.add(
-            f"[{label}] Session created",
-            "PASS",
-            None,
-            f"model: {s.get('model')}\nsession fields: {', '.join(sorted(s.keys()))}",
-        )
+        try:
+            talk(report, ws, label, opts, wav)
+        except WebSocketException as e:
+            # e.g. the server closed the socket and a later send failed
+            report.add(f"[{label}] Connection", "FAIL", None, common.redact(f"{type(e).__name__}: {e}"))
 
-        ws.send(
-            json.dumps(
-                {
-                    "type": "session.update",
-                    "session": {
-                        "type": "realtime",
-                        "instructions": INSTRUCTIONS,
-                        "output_modalities": ["audio"],
-                        "audio": {
-                            "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None},
-                            "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": opts.voice},
-                        },
+
+def talk(report: common.Report, ws: Any, label: str, opts: argparse.Namespace, wav: Optional[bytes]) -> None:
+    """Session setup, the typed turn, then the spoken turn, on an open socket."""
+    from websockets.exceptions import WebSocketException
+    report.add(f"[{label}] Connect", "PASS", 101, handshake_hints(ws))
+    deadline = time.monotonic() + 20
+    session: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        try:
+            raw = ws.recv(timeout=max(0.1, deadline - time.monotonic()))
+        except (TimeoutError, WebSocketException):
+            break
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") in ("session.created", "error"):
+            session = event
+            break
+    if session.get("type") != "session.created":
+        report.add(f"[{label}] Session created", "FAIL", None, common.redact(json.dumps(session))[:800] if session else "no session.created")
+        return
+    s = session.get("session") if isinstance(session.get("session"), dict) else {}
+    common.register_id(s.get("id") if isinstance(s.get("id"), str) else None)
+    report.add(
+        f"[{label}] Session created",
+        "PASS",
+        None,
+        f"model: {s.get('model')}\nsession fields: {', '.join(sorted(s.keys()))}",
+    )
+
+    ws.send(
+        json.dumps(
+            {
+                "type": "session.update",
+                "session": {
+                    "type": "realtime",
+                    "instructions": INSTRUCTIONS,
+                    "output_modalities": ["audio"],
+                    "audio": {
+                        "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None},
+                        "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": opts.voice},
                     },
-                }
-            )
+                },
+            }
         )
-        setup = Turn()
-        _wait_for(ws, setup, "session.updated", time.monotonic() + 20)
-        if setup.errors:
-            report.add(f"[{label}] Configure the session (audio out, no VAD)", "FAIL", None, "\n".join(setup.errors))
-            return
-        report.add(f"[{label}] Configure the session (audio out, no VAD)", "PASS")
+    )
+    setup = Turn()
+    _wait_for(ws, setup, "session.updated", time.monotonic() + 20)
+    if setup.errors:
+        report.add(f"[{label}] Configure the session (audio out, no VAD)", "FAIL", None, "\n".join(setup.errors))
+        return
+    report.add(f"[{label}] Configure the session (audio out, no VAD)", "PASS")
 
-        # Turn 1: typed message, spoken answer.
-        ws.send(
-            json.dumps(
-                {
-                    "type": "conversation.item.create",
-                    "item": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": opts.prompt}]},
-                }
-            )
+    # Turn 1: typed message, spoken answer.
+    ws.send(
+        json.dumps(
+            {
+                "type": "conversation.item.create",
+                "item": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": opts.prompt}]},
+            }
         )
-        ws.send(json.dumps({"type": "response.create"}))
-        turn = Turn()
-        collect(ws, turn, time.monotonic() + opts.timeout)
-        grade(report, f"[{label}] Typed message, spoken answer", turn, f"{label}-typed")
+    )
+    ws.send(json.dumps({"type": "response.create"}))
+    turn = Turn()
+    collect(ws, turn, time.monotonic() + opts.timeout)
+    grade(report, f"[{label}] Typed message, spoken answer", turn, f"{label}-typed")
 
-        # Turn 2: recorded voice, spoken answer.
-        if wav is None:
-            report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, f"no usable {opts.input_wav}")
-            return
-        chunk = RATE * 2 // 2  # 0.5 s of pcm16
-        for i in range(0, len(wav), chunk):
-            ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(wav[i : i + chunk]).decode()}))
-        ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
-        ws.send(json.dumps({"type": "response.create"}))
-        turn = Turn()
-        collect(ws, turn, time.monotonic() + opts.timeout)
-        grade(report, f"[{label}] Spoken message, spoken answer", turn, f"{label}-spoken")
-
+    # Turn 2: recorded voice, spoken answer.
+    if not wav:
+        report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, f"no usable {Path(opts.input_wav).name}")
+        return
+    if any(e.startswith("server closed") for e in turn.errors):
+        report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, "the server closed the connection in the typed turn")
+        return
+    chunk = RATE * 2 // 2  # 0.5 s of pcm16
+    for i in range(0, len(wav), chunk):
+        ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(wav[i : i + chunk]).decode()}))
+    ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
+    ws.send(json.dumps({"type": "response.create"}))
+    turn = Turn()
+    collect(ws, turn, time.monotonic() + opts.timeout)
+    grade(report, f"[{label}] Spoken message, spoken answer", turn, f"{label}-spoken")
 
 def mint_client_secret(report: common.Report, cred: common.Credential, opts: argparse.Namespace) -> Optional[str]:
     common.section(f"Realtime client secret: POST {common.API_BASE}/v1/realtime/client_secrets")
@@ -367,7 +385,7 @@ def main() -> None:
     p.add_argument("--model", default=common.DEFAULT_REALTIME_MODEL, help="Realtime model (default %(default)s)")
     p.add_argument("--voice", default="marin", help="output voice (default %(default)s)")
     p.add_argument("--prompt", default=DEFAULT_PROMPT, help="the typed message")
-    p.add_argument("--input-wav", default=str(common.RESULTS_DIR / "input.wav"), help="recording for the spoken turn (default results/input.wav)")
+    p.add_argument("--input", "--input-wav", dest="input_wav", default=None, help="recording for the spoken turn (default: input.wav next to this script, else results/input.wav)")
     p.add_argument("--timeout", type=float, default=60, help="seconds to wait for each answer")
     siwc.add_args(p)
     opts = p.parse_args()
@@ -380,13 +398,18 @@ def main() -> None:
         report.finish()
         return
 
-    wav_path = Path(opts.input_wav)
+    if opts.input_wav:
+        wav_path = Path(opts.input_wav)
+    else:
+        candidates = [common.HERE / "input.wav", common.RESULTS_DIR / "input.wav"]
+        wav_path = next((c for c in candidates if c.exists()), candidates[0])
+        opts.input_wav = str(wav_path)
     wav: Optional[bytes] = None
     if wav_path.exists():
         wav, note = load_wav(wav_path)
         report.add("Read the recording", "PASS" if wav else "FAIL", None, note)
     else:
-        report.info("Recording", f"{opts.input_wav} not found, so only the typed turn runs")
+        report.info("Recording", f"{wav_path.name} not found, so only the typed turn runs")
 
     if opts.credential == "api-key":
         import os
