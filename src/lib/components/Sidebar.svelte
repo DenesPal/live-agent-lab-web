@@ -28,6 +28,7 @@
 	const label = (c: Conversation) =>
 		c.title?.trim() || `Conversation ${dateFormat.format(c.startedAt)}`;
 	const liveId = $derived(live.active ? live.snapshot.conversation?.id : undefined);
+	const liveProjectId = $derived(live.active ? live.projectId : undefined);
 	const byProject = $derived.by(() => {
 		const groups: Record<string, Conversation[]> = {};
 		for (const c of conversations.list) (groups[c.projectId] ??= []).push(c);
@@ -86,6 +87,7 @@
 		{#each projects.list as project (project.id)}
 			{@const open = expanded.has(project.id)}
 			{@const history = byProject[project.id] ?? []}
+			{@const isLive = liveProjectId === project.id}
 			<section class="mb-3">
 				<div
 					class={[
@@ -116,12 +118,18 @@
 					>
 						{project.name}
 					</a>
-					<!-- First and tinted, so it stands out from Memory and Settings. -->
+					<!-- First and tinted, so it stands out from Memory and Settings; while
+					     this project's conversation runs it takes the Stop button's color. -->
 					<a
-						class="text-primary bg-primary/10 hover:bg-primary/20 flex size-7 items-center justify-center rounded-md"
+						class={[
+							'flex size-7 items-center justify-center rounded-md',
+							isLive
+								? 'bg-destructive hover:bg-destructive/90 dark:bg-destructive/60 text-white'
+								: 'text-primary bg-primary/10 hover:bg-primary/20'
+						]}
 						href={resolve('/p/[projectId]', { projectId: project.id })}
-						title="New conversation"
-						aria-label="New conversation in {project.name}"
+						title={isLive ? 'Live conversation' : 'New conversation'}
+						aria-label="{isLive ? 'Live' : 'New'} conversation in {project.name}"
 						onclick={(e) => startConversation(e, project)}
 					>
 						<AudioLinesIcon class="size-4" aria-hidden="true" />

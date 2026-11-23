@@ -102,6 +102,8 @@ ChatGPT/Claude-like layout:
   session at once (#93), when the settings are ready and nothing is running;
   otherwise it only opens the screen, which says why. A modified click (to
   open a new tab) starts nothing. The project name link only opens the screen.
+  While that project's conversation runs, the icon takes the Stop button's
+  color and reads "Live conversation" (#94).
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
