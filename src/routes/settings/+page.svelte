@@ -146,7 +146,7 @@
 	<form onsubmit={save} class="grid gap-6">
 		<Card.Root>
 			<Card.Header>
-				<Card.Title><h2>OpenAI</h2></Card.Title>
+				<Card.Title class="text-base"><h2>OpenAI</h2></Card.Title>
 			</Card.Header>
 			<Card.Content class="grid gap-5">
 				<div class="grid gap-2">
@@ -271,7 +271,7 @@
 
 		<Card.Root>
 			<Card.Header>
-				<Card.Title><h2>Conversation</h2></Card.Title>
+				<Card.Title class="text-base"><h2>Conversation</h2></Card.Title>
 			</Card.Header>
 			<Card.Content class="grid gap-5">
 				<div class="grid gap-2">
@@ -291,6 +291,7 @@
 				<div class="grid gap-2">
 					<Label for="global-instructions">Global instructions</Label>
 					<Textarea
+						class="field-sizing-fixed"
 						id="global-instructions"
 						bind:value={draft.globalInstructions}
 						rows={5}
@@ -302,7 +303,7 @@
 
 		<Card.Root>
 			<Card.Header>
-				<Card.Title><h2>GitHub</h2></Card.Title>
+				<Card.Title class="text-base"><h2>GitHub</h2></Card.Title>
 			</Card.Header>
 			<Card.Content class="grid gap-2">
 				{@render secretField(
@@ -335,7 +336,7 @@
 
 	<Card.Root class="border-destructive/40 mt-8">
 		<Card.Header>
-			<Card.Title><h2>Data</h2></Card.Title>
+			<Card.Title class="text-base"><h2>Data</h2></Card.Title>
 			<Card.Description>
 				Everything (settings, keys, conversations) lives only in this browser.
 			</Card.Description>

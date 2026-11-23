@@ -80,7 +80,7 @@
 				>
 					<button
 						type="button"
-						class="text-muted-foreground hover:text-sidebar-foreground flex size-7 shrink-0 items-center justify-center rounded-md disabled:cursor-default disabled:opacity-35"
+						class="text-muted-foreground enabled:hover:text-sidebar-foreground flex size-7 shrink-0 items-center justify-center rounded-md disabled:cursor-default disabled:opacity-35"
 						aria-expanded={open}
 						aria-controls="history-{project.id}"
 						aria-label="{open ? 'Hide' : 'Show'} conversations in {project.name}"

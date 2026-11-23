@@ -20,8 +20,8 @@
 	<aside
 		class={[
 			'bg-sidebar text-sidebar-foreground border-sidebar-border w-68 shrink-0 border-r',
-			'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-10 max-md:shadow-lg max-md:transition-transform max-md:duration-150',
-			!menuOpen && 'max-md:-translate-x-full'
+			'max-[720px]:fixed max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-10 max-[720px]:shadow-lg max-[720px]:transition-transform max-[720px]:duration-150',
+			!menuOpen && 'max-[720px]:-translate-x-full'
 		]}
 	>
 		<Sidebar onnavigate={() => (menuOpen = false)} />
@@ -30,7 +30,7 @@
 		<Button
 			variant="outline"
 			size="sm"
-			class="m-2 self-start md:hidden"
+			class="m-2 self-start min-[721px]:hidden"
 			aria-expanded={menuOpen}
 			onclick={() => (menuOpen = !menuOpen)}
 		>

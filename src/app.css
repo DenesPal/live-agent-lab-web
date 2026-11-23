@@ -127,6 +127,11 @@
 	a:not([data-slot]) {
 		@apply text-primary decoration-primary/40 hover:decoration-primary underline underline-offset-3;
 	}
+	/* Tailwind 4's preflight dropped the pointer cursor on buttons; the old styles had it. */
+	button:not(:disabled),
+	[role='button']:not(:disabled) {
+		cursor: pointer;
+	}
 	/* Components set their own focus ring; everything else gets a visible outline. */
 	:focus-visible {
 		@apply outline-ring outline-2 outline-offset-2;

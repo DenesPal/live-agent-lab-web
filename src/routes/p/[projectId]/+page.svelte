@@ -87,7 +87,11 @@
 	</header>
 
 	{#if muted}
-		<Alert.Root variant="warning" role={null} class="mb-3 border-2 px-4 py-3 text-base">
+		<Alert.Root
+			variant="warning"
+			role={null}
+			class="mb-3 border-2 px-4 py-3 text-base has-[>svg]:grid-cols-[calc(var(--spacing)*5.5)_1fr] [&>svg]:size-5.5 [&>svg]:translate-y-0"
+		>
 			<MicOffIcon aria-hidden="true" />
 			<Alert.Description class="text-base">
 				<span>
@@ -204,7 +208,7 @@
 			{/if}
 		{:else}
 			<Button
-				class="min-w-28"
+				class="min-w-28 disabled:pointer-events-auto disabled:cursor-not-allowed"
 				onclick={start}
 				disabled={!settings.ready || starting || busyElsewhere || !project}
 				title={settings.ready ? undefined : 'Set your OpenAI API key in Settings first'}

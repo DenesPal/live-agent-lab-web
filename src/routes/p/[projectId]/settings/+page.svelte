@@ -126,6 +126,7 @@
 				<div class="grid gap-2">
 					<Label for="project-repos">GitHub repositories</Label>
 					<Textarea
+						class="field-sizing-fixed"
 						id="project-repos"
 						bind:value={draft.repos}
 						rows={3}
@@ -143,6 +144,7 @@
 				<div class="grid gap-2">
 					<Label for="project-instructions">Project instructions</Label>
 					<Textarea
+						class="field-sizing-fixed"
 						id="project-instructions"
 						bind:value={draft.instructions}
 						rows={5}
@@ -155,7 +157,7 @@
 		<!-- A group named like the old fieldset legend: "Overrides (empty: use the global setting)". -->
 		<Card.Root role="group" aria-labelledby="overrides-title" aria-describedby="overrides-help">
 			<Card.Header>
-				<Card.Title id="overrides-title"><h2>Overrides</h2></Card.Title>
+				<Card.Title id="overrides-title" class="text-base"><h2>Overrides</h2></Card.Title>
 				<Card.Description id="overrides-help">Empty: use the global setting.</Card.Description>
 			</Card.Header>
 			<Card.Content class="grid gap-5">
@@ -217,7 +219,7 @@
 
 	<Card.Root class="border-destructive/40 mt-8">
 		<Card.Header>
-			<Card.Title><h2>Delete project</h2></Card.Title>
+			<Card.Title class="text-base"><h2>Delete project</h2></Card.Title>
 			<Card.Description>
 				Deletes the project and all its conversations from this browser.
 			</Card.Description>
