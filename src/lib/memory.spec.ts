@@ -213,6 +213,16 @@ describe('mergeMemory', () => {
 		expect(out).toContain('static only');
 	});
 
+	it('does not take a neighbour edited meanwhile for a version of a deleted line', () => {
+		expect(
+			mergeMemory(
+				'- launch on Friday\n- uses SvelteKit\n',
+				'- uses SvelteKit 5\n',
+				'- launch on Friday at 5pm\n- uses SvelteKit\n'
+			)
+		).toBe('- uses SvelteKit 5\n');
+	});
+
 	it('keeps a new fact next to an edit both sides made', () => {
 		expect(
 			mergeMemory('- uses Redis\n', '- uses Redis 7\n', '- uses Redis 7\n- uses Redis cluster\n')

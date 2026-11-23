@@ -218,11 +218,16 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 				kept.push({ start: i, end: i + 1, lines: [f.line] }); // rewords an untouched line
 				return;
 			}
-			const versions = mine.flatMap((o) => o.lines);
+			// The other writer's version of this line: a line in its change that rewords it.
+			// None means the line was deleted meanwhile (a neighbour's edit doesn't count).
+			const versions = mine
+				.flatMap((o) => o.lines)
+				.map(words)
+				.filter((w) => similarity(w, baseWords[i]) >= SAME_LINE);
 			// Deleted meanwhile: the rewording goes too. Edited meanwhile: the edit wins, unless
 			// the rewording carries words neither version has (a new fact), which is then added.
 			if (versions.length === 0) return;
-			const known = new Set([...baseWords[i], ...versions.flatMap((l) => [...words(l)])]);
+			const known = new Set([...baseWords[i], ...versions.flatMap((w) => [...w])]);
 			if ([...f.w].some((w) => !known.has(w))) added.push(f.line);
 		});
 		if (added.length > 0) {
