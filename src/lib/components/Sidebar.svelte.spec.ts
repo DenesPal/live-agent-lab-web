@@ -225,6 +225,26 @@ describe('Sidebar conversation histories', () => {
 		expect(start).not.toHaveBeenCalled();
 	});
 
+	it('starts nothing on a modified click that opens a new tab', async () => {
+		const start = vi.fn(() => Promise.resolve());
+		const reset = vi.fn();
+		const onnavigate = vi.fn();
+		state.live.start = start;
+		state.live.reset = reset;
+		state.live.projectId = 'a';
+		render(Sidebar, { onnavigate });
+
+		const button = newConversation('Alpha');
+		await fireEvent.click(button, { ctrlKey: true });
+		await fireEvent.click(button, { metaKey: true });
+		await fireEvent.click(button, { shiftKey: true });
+		await fireEvent.click(button, { button: 1 });
+
+		expect(start).not.toHaveBeenCalled();
+		expect(reset).not.toHaveBeenCalled();
+		expect(onnavigate).not.toHaveBeenCalled();
+	});
+
 	it('keeps the project name as it was: it opens the screen without starting', async () => {
 		const start = vi.fn(() => Promise.resolve());
 		const reset = vi.fn();

@@ -66,7 +66,9 @@
 	 * navigates) and starts the conversation at once. Without the settings a
 	 * session needs, or while one runs, it only opens the screen, which says why.
 	 */
-	function startConversation(project: Project) {
+	function startConversation(e: MouseEvent, project: Project) {
+		// Open in a new tab or window: leave this tab alone, nothing starts here.
+		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 		newConversation(project.id);
 		if (!settings.ready || live.active) return;
 		void live.start($state.snapshot(settings.current), $state.snapshot(project));
@@ -120,7 +122,7 @@
 						href={resolve('/p/[projectId]', { projectId: project.id })}
 						title="New conversation"
 						aria-label="New conversation in {project.name}"
-						onclick={() => startConversation(project)}
+						onclick={(e) => startConversation(e, project)}
 					>
 						<AudioLinesIcon class="size-4" aria-hidden="true" />
 					</a>

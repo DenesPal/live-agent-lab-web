@@ -93,7 +93,11 @@ class LiveConversationState {
 	/** Settings saved while the startup summaries ran; used if the run stops on a failure. */
 	private catchUpRestart: Settings | undefined;
 	/** The Start waiting for a stop hook; Clear all data or deleting its project cancels it. */
-	private pendingStart: { projectId: string } | undefined;
+	private pendingStart = $state.raw<{ projectId: string } | undefined>();
+	/** Start is waiting for a stop hook or a startup summary, before the session opens. */
+	get starting(): boolean {
+		return this.pendingStart !== undefined;
+	}
 	/** The startup summaries of cut-off conversations, and how to cancel them all. */
 	private catchUp: { abort: AbortController; item?: CatchUpItem } | undefined;
 
