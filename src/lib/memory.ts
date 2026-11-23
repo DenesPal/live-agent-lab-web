@@ -99,38 +99,47 @@ const finish = (out: readonly string[]): string => {
 	return text ? `${text}\n` : '';
 };
 
-/** Splits each changed range into one-line replacements, then the lines added or removed beyond them. */
-function lineByLine(hunks: readonly Hunk[]): Hunk[] {
-	const out: Hunk[] = [];
-	for (const h of hunks) {
-		const n = h.end - h.start;
-		const k = Math.min(n, h.lines.length);
-		for (let i = 0; i < k; i++)
-			out.push({ start: h.start + i, end: h.start + i + 1, lines: [h.lines[i]] });
-		for (let i = k; i < n; i++) out.push({ start: h.start + i, end: h.start + i + 1, lines: [] });
-		if (h.lines.length > k) out.push({ start: h.end, end: h.end, lines: h.lines.slice(k) });
-	}
-	return out;
-}
-
 const counts = (lines: readonly string[]) => {
 	const m = new Map<string, number>();
 	for (const l of lines) m.set(l, (m.get(l) ?? 0) + 1);
 	return m;
 };
 
+const words = (line: string) => new Set(line.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/** Word overlap (Jaccard) of two lines, 0 to 1. Blank or punctuation-only lines score 0. */
+function similarity(a: string, b: string): number {
+	const x = words(a);
+	const y = words(b);
+	if (x.size === 0 || y.size === 0) return 0;
+	let both = 0;
+	for (const w of x) if (y.has(w)) both++;
+	return both / (x.size + y.size - both);
+}
+
+/** Lines at least this similar are taken as two wordings of one line. */
+const SAME_LINE = 0.5;
+
 /**
  * Three-way merge of a memory document (#34). The stop hook rewrote `base`
  * into `proposed` while another writer (the memory view, a late
  * `save_memory`) turned `base` into `current`.
  *
- * - The other writer's changes stay: its edits, deletions and additions.
- * - The rewrite's changes apply line by line where they touch lines nobody
- *   else changed. Where both changed the same line, the change made
- *   meanwhile wins (the rewrite's version of it is dropped).
- * - Lines the rewrite added beyond the lines it replaced are kept.
- * - A line is never brought back after it was edited or deleted meanwhile,
- *   even when the rewrite moved it, and a line both added appears once.
+ * - Nothing the other writer did is undone: its edits, deletions, moves and
+ *   additions all stay.
+ * - Where the rewrite changed lines nobody else touched, its change applies.
+ * - Where both changed the same stretch of lines, the other writer's version
+ *   of that stretch stays and none of the rewrite's deletions there apply.
+ *   Each new line of the rewrite there is matched by wording: a rewording of
+ *   a line changed meanwhile is dropped (that change wins), a rewording of an
+ *   untouched line replaces it, and anything else is added after the stretch.
+ * - A line moved by the rewrite appears once, and not at all if it was
+ *   edited or deleted meanwhile. A line both added appears once.
+ *
+ * Lines are compared exactly, so a line the rewrite both moved and reworded
+ * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
+ * wording can still appear elsewhere. Nothing is lost; at worst a fact shows
+ * up twice.
  */
 export function mergeMemory(base: string, current: string, proposed: string): string {
 	const b = docLines(base);
@@ -138,22 +147,62 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const p = docLines(proposed);
 
 	const ours = diffLines(b, c);
-	const diffed = diffLines(b, p);
-	if (!ours || !diffed) {
+	const theirs = diffLines(b, p);
+	if (!ours || !theirs) {
 		// Too large to diff: keep the current document and append the rewrite's new lines.
 		const known = new Set([...b, ...c]);
 		return finish([...c, ...p.filter((l) => l.trim() && !known.has(l))]);
 	}
 
+	const touched = (i: number) => ours.some((o) => o.start <= i && i < o.end);
+	// An addition inside a range changed meanwhile goes after that range.
+	const after = (at: number) => ours.find((o) => o.start < at && at < o.end)?.end ?? at;
+
 	const kept: Hunk[] = [];
-	for (const h of lineByLine(diffed)) {
+	for (const h of theirs) {
+		const overlapping = ours.filter((o) => o.start < h.end && h.start < o.end);
 		if (h.start === h.end) {
-			// An addition never undoes anything; inside a range changed meanwhile it goes after it.
-			const inside = ours.find((o) => o.start < h.start && h.start < o.end);
-			const at = inside ? inside.end : h.start;
-			kept.push({ start: at, end: at, lines: h.lines });
-		} else if (!ours.some((o) => o.start < h.end && h.start < o.end)) {
+			const at = after(h.start);
+			// Both added the very same lines at this spot: keep them once.
+			const same = ours.some(
+				(o) => o.start === at && o.end === at && o.lines.join('\n') === h.lines.join('\n')
+			);
+			if (!same) kept.push({ start: at, end: at, lines: h.lines });
+			continue;
+		}
+		if (overlapping.length === 0) {
 			kept.push(h);
+			continue;
+		}
+		// Both changed this stretch: keep the other writer's version, take the rewrite's lines one by one.
+		const theirLines = overlapping.flatMap((o) => o.lines);
+		const free = new Set<number>();
+		for (let i = h.start; i < h.end; i++) free.add(i);
+		const added: string[] = [];
+		for (const line of h.lines) {
+			const same = theirLines.indexOf(line);
+			if (same >= 0) {
+				theirLines.splice(same, 1); // the same change on both sides
+				continue;
+			}
+			let best = -1;
+			let score = SAME_LINE;
+			for (const i of free) {
+				const s = similarity(line, b[i]);
+				if (s >= score && (best < 0 || s > score)) {
+					best = i;
+					score = s;
+				}
+			}
+			if (best < 0) added.push(line);
+			else {
+				free.delete(best);
+				if (!touched(best)) kept.push({ start: best, end: best + 1, lines: [line] });
+			}
+		}
+		if (added.length > 0) {
+			const at = after(h.end);
+			kept.push({ start: at, end: at, lines: added });
 		}
 	}
 
@@ -176,29 +225,28 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	}
 	keep(b.slice(pos), false);
 
-	// A move is a deletion plus an addition, so one half can land without the
-	// other. Each line may appear as often as the side that changed its count
-	// wants: the other writer's count if it changed it, else the rewrite's.
-	// Extra copies go, the rewrite's first.
+	// A move is a deletion plus an addition, and only one half may have
+	// applied. Each line may appear as often as both sides' changes to its
+	// count allow (copies both added count once); extra copies the rewrite
+	// put in are dropped. Blank lines are left alone.
 	const nb = counts(b);
 	const nc = counts(c);
 	const np = counts(p);
-	const have = counts(out.map((o) => o.text));
 	const extra = new Map<string, number>();
-	for (const [text, n] of have) {
+	for (const [text, n] of counts(out.map((o) => o.text))) {
+		if (!text.trim()) continue;
 		const before = nb.get(text) ?? 0;
-		const mine = nc.get(text) ?? 0;
-		const target = mine !== before ? mine : (np.get(text) ?? 0);
+		const dc = (nc.get(text) ?? 0) - before;
+		const dp = (np.get(text) ?? 0) - before;
+		const target = Math.max(0, before + dc + dp - (dc > 0 && dp > 0 ? Math.min(dc, dp) : 0));
 		if (n > target) extra.set(text, n - target);
 	}
 	const drop = new Set<number>();
-	for (const rewriteFirst of [true, false]) {
-		for (let i = out.length - 1; i >= 0; i--) {
-			const left = extra.get(out[i].text) ?? 0;
-			if (left > 0 && out[i].rewrite === rewriteFirst && !drop.has(i)) {
-				drop.add(i);
-				extra.set(out[i].text, left - 1);
-			}
+	for (let i = out.length - 1; i >= 0; i--) {
+		const left = extra.get(out[i].text) ?? 0;
+		if (left > 0 && out[i].rewrite) {
+			drop.add(i);
+			extra.set(out[i].text, left - 1);
 		}
 	}
 	return finish(out.filter((_, i) => !drop.has(i)).map((o) => o.text));

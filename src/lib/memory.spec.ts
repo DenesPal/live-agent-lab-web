@@ -125,6 +125,58 @@ describe('mergeMemory', () => {
 		).toBe('- a\n- B\n- C2\n- D\n- new fact\n- e\n');
 	});
 
+	it('does not bring back a line deleted meanwhile when the rewrite moved it', () => {
+		expect(mergeMemory(base, '- a\n- c\n- d\n', '- b\n- a\n- c\n- d\n')).toBe('- a\n- c\n- d\n');
+	});
+
+	it('applies a rewording of an untouched line next to a line edited meanwhile', () => {
+		expect(
+			mergeMemory('- a\n- b\n- c\n', '- a\n- b user\n- c\n', '- a\n- b model\n- c model\n')
+		).toBe('- a\n- b user\n- c model\n');
+		expect(
+			mergeMemory('- a\n- b\n- c\n', '- a\n- b user\n- c\n', '- a\n- b model\n- new\n- c\n')
+		).toBe('- a\n- b user\n- new\n- c\n');
+	});
+
+	it('keeps every fact when the rewrite reshapes a stretch edited meanwhile', () => {
+		// A new bullet before a line edited meanwhile: the new bullet stays, the rewording goes.
+		expect(mergeMemory('- x\n- y\n', '- X mine\n- y\n', '- w new\n- x reworded\n- y\n')).toBe(
+			'- X mine\n- w new\n- y\n'
+		);
+		// The rewrite deleted a line and reworded the next: the rewording applies, the deletion doesn't.
+		expect(mergeMemory('- x\n- y\n- z\n', '- X mine\n- y\n- z\n', '- y reworded\n- z\n')).toBe(
+			'- X mine\n- y reworded\n- z\n'
+		);
+		// Two bullets merged into one: both originals stay, the merged line is added.
+		expect(mergeMemory('- b\n- c\n- d\n', '- b mine\n- c\n- d\n', '- b and c\n- d\n')).toBe(
+			'- b mine\n- c\n- b and c\n- d\n'
+		);
+		// The whole document reworded plus a new bullet: one line edited meanwhile keeps its edit.
+		expect(
+			mergeMemory(
+				'- x one\n- y two\n- z three\n',
+				'- x one\n- y mine\n- z three\n',
+				'- w\n- x one!\n- y two!\n- z three!\n'
+			)
+		).toBe('- x one!\n- y mine\n- z three!\n- w\n');
+	});
+
+	it('keeps a line moved meanwhile when the rewrite reworded it in place', () => {
+		expect(
+			mergeMemory('- a\n- b\n- c\n- x\n', '- x\n- a\n- b\n- c\n', '- a\n- b\n- c\n- x reworded\n')
+		).toBe('- x\n- a\n- b\n- c\n');
+	});
+
+	it('keeps repeated headings and blank lines the rewrite added', () => {
+		const doc = '## A\n### Notes\n- a1\n\n## B\n### Notes\n- b1\n';
+		expect(mergeMemory(doc, '## A\n### Notes\n- a1\n', `${doc}\n## C\n### Notes\n- c1\n`)).toBe(
+			'## A\n### Notes\n- a1\n\n## C\n### Notes\n- c1\n'
+		);
+		expect(
+			mergeMemory('# P\n\n- a\n', '# P\n\n- a\n\nUser para\n', '# P\n\n- a\n\n## New\n\n- n\n')
+		).toBe('# P\n\n- a\n\n## New\n\n- n\n\nUser para\n');
+	});
+
 	it('falls back to appending new lines for documents too large to diff', () => {
 		const big = Array.from({ length: 2100 }, (_, i) => `- line ${i}`).join('\n');
 		const current = big.replace('- line 0\n', '- line zero\n').replace('- line 9\n', '');
