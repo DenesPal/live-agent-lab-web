@@ -100,6 +100,14 @@ describe('voicePrompt', () => {
 		expect(text).toContain(saveMemory.voiceHint);
 	});
 
+	it('speaks only the lead of a backend answer; the Markdown is for the screen (#116)', () => {
+		for (const ctx of [full, bare]) {
+			const text = voicePrompt(ctx);
+			expect(text).toContain('Speak the lead');
+			expect(text).toContain("don't read out the list items, table, code or URLs");
+		}
+	});
+
 	it('stays short: no memory; repo names only when a tool can reach them', () => {
 		const text = voicePrompt(full);
 		expect(text).not.toContain('Launch date');

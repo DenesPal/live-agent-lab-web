@@ -441,7 +441,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 - The backend prompt says the user also reads the answer, as Markdown in the
   work panel (#116): a spoken-friendly lead of one or two plain sentences,
   then lists, bold, code, links or a small table for what is better read than
-  heard, no URLs in the spoken lead. The voice prompt is unchanged: that the voice model speaks only the lead is not verified live. It replaced the "no markdown, no lists" rule from
+  heard, no URLs in the spoken lead. `VOICE_STYLE` tells the voice model to speak only the lead and not read out the rest; that it does so is not verified live. It replaced the "no markdown, no lists" rule from
   when the answer was only spoken. The panel renders it with `renderMarkdown`
   (`IssueBody.svelte`), which escapes raw HTML.
 - The global standing instructions go in **both** prompts: they often shape
