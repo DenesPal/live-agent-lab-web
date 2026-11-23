@@ -30,8 +30,8 @@ browser. Screens change often, so each step links the official docs (checked
 - **API, not ChatGPT.** Keys come from the OpenAI Platform,
   [platform.openai.com](https://platform.openai.com), which is billed
   separately: a ChatGPT subscription does not pay for API usage
-  ([help](https://help.openai.com/en/articles/8156019)), and signing in with
-  ChatGPT can't replace the key (GPT-Live refuses it, see
+  ([help](https://help.openai.com/en/articles/8156019)), and a ChatGPT login
+  token can't replace the key (GPT-Live refused it with 403 in
   [the auth spike](https://github.com/DenesPal/svelte-gpt-live/issues/51)).
   The one exception is below.
 - **Have ChatGPT Pro or Business? Claim your API credit first.** These plans
@@ -42,8 +42,9 @@ browser. Screens change often, so each step links the official docs (checked
   - **Amount:** Pro gets $100, $200 or $500 a month (by Pro tier). Business
     gets $20 per Standard seat and $100 per Premium seat, pooled and capped at
     $500 per workspace a month.
-  - **Not eligible:** Plus, Go, Free and Enterprise, free trials, and
-    subscriptions less than seven days old.
+  - **Who qualifies:** only Pro and Business, on a paid subscription at least
+    seven days old (free trials don't count). Plus and Enterprise get no
+    credit.
   - **Claim it:** in ChatGPT → Settings → **Billing** (Business: the
     workspace billing settings or Admin Console), find the API credits
     benefit and pick the API organization to receive it. You must own both
@@ -56,7 +57,9 @@ browser. Screens change often, so each step links the official docs (checked
     `credit_balance_exhausted`, unless you have bought credits too.
 - **Add credit.** Platform → Settings →
   [Billing](https://platform.openai.com/settings/organization/billing): add a
-  payment method and buy prepaid credits (unless a claimed credit covers you).
+  payment method and buy prepaid credits (unless a claimed credit covers you;
+  ❓ whether GPT-Live works on the Free usage tier with only claimed credit is
+  untested, so a $5 purchase may still be needed).
   Once purchases total $5, the organization moves from the Free tier to
   **Build** ($100 reaches **Launch**), which raises its limits
   ([usage tiers](https://developers.openai.com/api/docs/guides/rate-limits)).

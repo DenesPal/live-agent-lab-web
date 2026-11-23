@@ -591,6 +591,8 @@ Parked in issue #18:
 - GitHub write confirmation.
 - Optional push-to-talk; reopening conversations.
 
+Parked separately (not part of #18):
+
 ### Hybrid auth: credits for voice, ChatGPT login for reasoning (#62, parked)
 
 **Idea (owner, 2026-11-23):** pay for the voice session with an API key
@@ -604,29 +606,33 @@ under a Codex-style ChatGPT login, so they draw on the subscription instead.
   billed to the session's key (§2). Splitting the billing means dropping
   delegation and routing every reasoning call ourselves. The browser would
   have to receive the voice model's requests, call the reasoning model with
-  another credential, run the tools and feed results back. That's a large
-  rewrite of `src/lib/live` and the tool loop for a saving the credit already
-  gives.
-- **The ChatGPT token isn't ours to use.** The auth spike (#51,
-  `docs/auth-spike-findings.md`) got its tokens from Codex's own OAuth
-  client. Using them from this app means posing as Codex, which OpenAI
-  doesn't sanction, and the `chatgpt.com/backend-api/codex` routes are
+  another credential and handle its tool calls. GitHub MCP and web search are
+  hosted by OpenAI today, and whether the Codex backend supports them is
+  untested. That's a large rewrite of `src/lib/live` and the tool loop for a
+  saving the credit already gives. Only the stop hook's summary and memory
+  calls (§2, already plain Responses calls from the browser) could switch
+  credentials on their own, but they are a small part of usage and would
+  still need the token below.
+- **The ChatGPT token isn't ours to use.** The auth spike (#51, PR #61) got
+  its tokens from Codex's own OAuth client. Using them from this app means
+  posing as the Codex client, a terms-of-service risk, and the
+  `chatgpt.com/backend-api/codex` routes are
   undocumented, with no SLA. The same token is refused by the public API
   (`/v1/models` 403, `/v1/live/sessions` 403). Whether a browser could even
   call the Codex backend (CORS) was not tested.
 - **The subscription route serves Codex.** The Codex backend is built for
   Codex, and the one model the spike recorded from its list was a coding
-  model. OpenAI's credit terms also say
-  the credit doesn't raise ChatGPT or Codex limits, and doesn't cover Codex
-  used through API keys.
+  model. And the API credit and the subscription are separate pools: OpenAI
+  says the credit doesn't raise ChatGPT or Codex limits, so it can't
+  subsidise a Codex-login route either.
 - **The legitimate option, "Sign in with ChatGPT" with our own client ID,
   isn't open to us.** OpenAI offers it only to select commercial partners.
 
 **What is legitimately feasible:** the credit itself. With Pro or Business,
 one normal project key pays for voice and reasoning from the monthly credit,
 with no code change (README → OpenAI API key). The reasoning model is
-already a setting (`defaultReasoningModel`), so a cheaper model can cut usage
-further.
+already a setting (`reasoningModel`, global with a per-project override), so
+a cheaper model can cut usage further.
 
 Revisit if OpenAI opens "Sign in with ChatGPT" to independent apps, or
 documents an API that bills ChatGPT plans directly.
