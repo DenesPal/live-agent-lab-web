@@ -638,6 +638,38 @@ describe('mergeMemory', () => {
 			).toBe('# R\n- a1\n- a2\n- a3\n```\n# R\n```\n```\n# R\nmake\n```\n- b\n');
 		});
 
+		it('places an unclosed block after the fences the other writer closed', () => {
+			expect(mergeMemory('# run\n', `${block('# run')}\n`, '# run\n~~~\ny\n')).toBe(
+				`${block('# run')}\n~~~\ny\n`
+			);
+		});
+
+		it('keeps the fences of blocks both writers put where one line was', () => {
+			expect(mergeMemory('old\n', `${block('x')}\n`, `${block('y')}\n`)).toBe(
+				`${block('x')}\n${block('y')}\n`
+			);
+			// A block both wrote is the same change, once; the line after it still comes.
+			expect(mergeMemory('old\n', `${block('x')}\n`, `${block('x')}\n- n\n`)).toBe(
+				`${block('x')}\n- n\n`
+			);
+		});
+
+		it('keeps a whole block in the fallback for documents too large to diff', () => {
+			const lines = (name: string) => Array.from({ length: 2100 }, (_, i) => `- ${name} ${i}`);
+			const base = lines('line');
+			const current = ['- changed', ...base.slice(1), ...block('x').split('\n')].join('\n');
+			const proposed = [...lines('other'), ...block('y').split('\n')].join('\n');
+			const out = mergeMemory(base.join('\n'), current, proposed);
+			expect(out.endsWith(`- other 2099\n${block('y')}\n`)).toBe(true);
+			// A block either document has already is not added again.
+			const same = mergeMemory(
+				base.join('\n'),
+				current,
+				[...lines('other'), ...block('x').split('\n')].join('\n')
+			);
+			expect(same.split('\n').filter((l) => l === fence)).toHaveLength(2);
+		});
+
 		it('keeps a block both added in different places once, as a whole', () => {
 			const base = '## A\n- a\n## B\n- b\n';
 			expect(

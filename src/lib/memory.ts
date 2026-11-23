@@ -266,8 +266,21 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const theirs = diffLines(b, p, lp);
 	if (!ours || !theirs) {
 		// Too large to diff: keep the current document and append the rewrite's new lines.
+		// A code block of the rewrite is added whole, or not at all if either document has it.
 		const known = new Set([...b, ...c]);
-		return finish([...c, ...p.filter((l) => l.trim() && !known.has(l))]);
+		const knownBlocks = new Set([...fencedBlocks(b, lb), ...fencedBlocks(c, lc)].map((f) => f.key));
+		const blocks = new Map(fencedBlocks(p, lp).map((f) => [f.start, f]));
+		const added: string[] = [];
+		for (let i = 0; i < p.length; i++) {
+			const block = blocks.get(i);
+			if (!block) {
+				if (lp[i] !== FENCED && p[i].trim() && !known.has(p[i])) added.push(p[i]);
+				continue;
+			}
+			if (!knownBlocks.has(block.key)) added.push(...p.slice(block.start, block.end));
+			i = block.end - 1;
+		}
+		return finish([...c, ...added]);
 	}
 
 	const baseSet = new Set(b);
@@ -305,8 +318,25 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			added.lines.push(line);
 			added.levels.push(level);
 		};
+		// A code block the rewrite added is taken whole: it matches the other writer's copy of
+		// it, or is added with its fences, but its fence lines never match one by one.
+		const blocks = new Map(
+			fencedBlocks(h.lines, h.levels)
+				.filter((f) => FENCE.test(h.lines[f.start])) // not one that began before the hunk
+				.map((f) => [f.start, f])
+		);
+		let blockEnd = 0;
 		h.lines.forEach((line, k) => {
 			const level = h.levels[k];
+			const block = blocks.get(k);
+			if (block) {
+				blockEnd = block.end;
+				const lines = h.lines.slice(block.start, block.end);
+				const at = theirLines.findIndex((_, i) => lines.every((l, j) => theirLines[i + j] === l));
+				if (at >= 0) theirLines.splice(at, lines.length);
+				else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
+			}
+			if (k < blockEnd) return;
 			const same = theirLines.indexOf(line);
 			if (same >= 0)
 				theirLines.splice(same, 1); // the same change on both sides
@@ -437,8 +467,8 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const rewriteBlocks = new Set(
 		kept
 			.filter((h) => {
-				const roles = fenceRoles(h.lines); // a whole block, not a line added inside one
-				return h.start === h.end && roles.includes('open') && roles.includes('close');
+				const roles = fenceRoles(h.lines); // a new block (or the start of one), not a line inside one
+				return h.start === h.end && roles.includes('open');
 			})
 			.map((h) => h.start)
 	);
