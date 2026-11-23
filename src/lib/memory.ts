@@ -155,7 +155,9 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   heading, which can repeat across sections.
  * - Where both added lines at one spot, the rewrite's come first, unless the
  *   rewrite starts a new section there and the other writer's lines continue
- *   the section above.
+ *   the section above (plain lines, or a subsection deeper than the new
+ *   section's heading). The other writer's lines from a heading at the level
+ *   of the rewrite's highest new heading there, or higher, go after it.
  *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
@@ -288,6 +290,19 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		if (folded.length > 0) restored.push({ start: h.start, end: h.start, lines: folded });
 	}
 
+	// A heading's level, 7 for any other line; an insertion's is that of its first nonblank line.
+	const lineLevel = (line: string) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 7;
+	const level = (h: Hunk) => lineLevel(h.lines.find((l) => l.trim()) ?? '');
+	// Splits an insertion before line `at`; blank lines just above it go with the second part.
+	const split = (h: Hunk, at: number): Hunk[] => {
+		let cut = at;
+		while (cut > 0 && !h.lines[cut - 1].trim()) cut--;
+		return [
+			{ ...h, lines: h.lines.slice(0, cut) },
+			{ ...h, lines: h.lines.slice(cut) }
+		];
+	};
+
 	// An insertion from the rewrite that continues a section and then starts a new one is
 	// split at the heading, so the new section can go after the other writer's additions.
 	for (let k = kept.length - 1; k >= 0; k--) {
@@ -295,23 +310,41 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		if (h.start !== h.end) continue;
 		const at = h.lines.findIndex(isHeading);
 		if (at <= 0 || !h.lines.slice(0, at).some((l) => l.trim())) continue;
-		kept.splice(k, 1, { ...h, lines: h.lines.slice(0, at) }, { ...h, lines: h.lines.slice(at) });
+		kept.splice(k, 1, ...split(h, at));
 	}
 
 	// At one position: additions before a replaced range, the rewrite's before the other writer's.
-	// A new section from the rewrite goes after lines the other writer added to the section above.
-	const startsSection = (h: Hunk) => isHeading(h.lines.find((l) => l.trim()) ?? '');
-	const continuesSection = new Set(
-		ours.filter((o) => o.start === o.end && !startsSection(o)).map((o) => o.start)
-	);
-	const order = (h: Hunk, side: number) => {
-		const insertion = h.start === h.end;
-		const late = side === 0 && insertion && startsSection(h) && continuesSection.has(h.start);
-		return [h.start, insertion ? 0 : 1, late ? 2 : side];
-	};
+	// A new section from the rewrite goes after lines the other writer added to the section above:
+	// plain lines, or a subsection deeper than the new section's heading, which would otherwise
+	// end that subsection early. If the other writer's lines then start a section at the level of
+	// the new sections' highest heading or higher, that part goes after them.
+	const deepest = new Map<number, number>(); // per position, the other writer's insertion level
+	for (const o of ours) {
+		if (o.start === o.end) deepest.set(o.start, Math.max(deepest.get(o.start) ?? 0, level(o)));
+	}
+	const late = (h: Hunk) =>
+		h.start === h.end && level(h) <= 6 && (deepest.get(h.start) ?? 0) > level(h);
+	// Per position, the highest heading level in the rewrite's late new sections there.
+	const newSection = new Map<number, number>();
+	for (const h of kept) {
+		if (!late(h)) continue;
+		const top = h.lines.reduce((m, l) => Math.min(m, lineLevel(l)), 7);
+		newSection.set(h.start, Math.min(newSection.get(h.start) ?? 7, top));
+	}
+	const mine: { h: Hunk; after: boolean }[] = [];
+	for (const o of ours) {
+		const at = o.start === o.end ? newSection.get(o.start) : undefined;
+		const cut = at === undefined ? -1 : o.lines.findIndex((l) => lineLevel(l) <= at);
+		if (cut <= 0) mine.push({ h: o, after: false });
+		else {
+			const [head, tail] = split(o, cut);
+			mine.push({ h: head, after: false }, { h: tail, after: true });
+		}
+	}
+	const order = (h: Hunk, rank: number) => [h.start, h.start === h.end ? 0 : 1, rank];
 	const all = [
-		...kept.map((h) => ({ h, rewrite: true, key: order(h, 0) })),
-		...ours.map((h) => ({ h, rewrite: false, key: order(h, 1) })),
+		...kept.map((h) => ({ h, rewrite: true, key: order(h, late(h) ? 2 : 0) })),
+		...mine.map(({ h, after }) => ({ h, rewrite: false, key: order(h, after ? 3 : 1) })),
 		...restored.map((h) => ({ h, rewrite: false, key: order(h, 1) }))
 	].sort((x, y) => x.key[0] - y.key[0] || x.key[1] - y.key[1] || x.key[2] - y.key[2]);
 
