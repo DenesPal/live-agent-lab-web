@@ -9,6 +9,7 @@ import { runStopHook, StopHookError, type StopHookResult } from './stop-hook';
 const project: Project = { ...defaultProject(), id: 'p1', name: 'Beta' };
 const result: StopHookResult = {
 	summary: 'Recap.',
+	title: 'Recap',
 	projectMemoryChanged: false,
 	globalMemoryChanged: false
 };
@@ -230,6 +231,7 @@ describe('summariseRepaired', () => {
 			calls++;
 			const text = JSON.stringify({
 				summary: 'Launch on Friday.',
+				title: 'Launch day',
 				project_memory: '- uses SvelteKit\n- launches on Friday\n',
 				global_memory_changed: false,
 				global_memory: ''
@@ -260,7 +262,10 @@ describe('summariseRepaired', () => {
 				)
 		};
 		expect(await summariseRepaired(d)).toBe(1);
-		expect(await store.getConversation('cut')).toMatchObject({ summary: 'Launch on Friday.' });
+		expect(await store.getConversation('cut')).toMatchObject({
+			summary: 'Launch on Friday.',
+			title: 'Launch day'
+		});
 		expect((await store.getMemory('p1')).body).toContain('- launches on Friday');
 		expect(await summariseRepaired(d)).toBe(0);
 		expect(calls).toBe(1);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryStore } from '#lib/store/memory.ts';
 import { defaultProject, type Project, type Store } from '#lib/store/index.ts';
 import {
+	cleanTitle,
 	parseSummary,
 	plausibleRewrite,
 	replyProblem,
@@ -70,6 +71,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: 'Launch Friday.',
+			title: '',
 			project_memory: '- uses SvelteKit\n',
 			global_memory_changed: false,
 			global_memory: ''
@@ -91,6 +93,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: ' Launch Friday. ',
+			title: ' "Launch date." ',
 			project_memory: '- uses SvelteKit\n- launch on Friday\n',
 			global_memory_changed: true,
 			global_memory: '- lives in Budapest\n- prefers short answers\n'
@@ -98,10 +101,14 @@ describe('runStopHook', () => {
 		const result = await runStopHook(deps(store, a.fetch), 'c1', project);
 		expect(result).toEqual({
 			summary: 'Launch Friday.',
+			title: 'Launch date',
 			projectMemoryChanged: true,
 			globalMemoryChanged: true
 		});
-		expect((await store.getConversation('c1'))?.summary).toBe('Launch Friday.');
+		expect(await store.getConversation('c1')).toMatchObject({
+			summary: 'Launch Friday.',
+			title: 'Launch date'
+		});
 		expect((await store.getMemory('p1')).body).toBe('- uses SvelteKit\n- launch on Friday\n');
 		expect((await store.getMemory('global')).body).toContain('- prefers short answers');
 	});
@@ -110,6 +117,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: 's',
+			title: '',
 			project_memory: '- uses SvelteKit\n',
 			global_memory_changed: false,
 			global_memory: '- something else\n'
@@ -124,6 +132,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: 's',
+			title: '',
 			project_memory: '  ',
 			global_memory_changed: true,
 			global_memory: ''
@@ -137,6 +146,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: 's',
+			title: '',
 			project_memory: '- uses SvelteKit\n- launch on Friday\n',
 			global_memory_changed: false,
 			global_memory: ''
@@ -162,6 +172,7 @@ describe('runStopHook', () => {
 		});
 		const a = api({
 			summary: 's',
+			title: '',
 			project_memory: '- uses SvelteKit\n- deploys to Netlify\n- team of two\n- launch on Friday\n',
 			global_memory_changed: false,
 			global_memory: ''
@@ -188,6 +199,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: 's',
+			title: '',
 			project_memory: '- Uses SvelteKit.\n',
 			global_memory_changed: false,
 			global_memory: ''
@@ -208,6 +220,7 @@ describe('runStopHook', () => {
 		await store.saveMemory({ scope: 'p1', body: '- a\n- b\n- c\n- d\n', updatedAt: 1 });
 		const a = api({
 			summary: 's',
+			title: '',
 			project_memory: '- a\n- b\n',
 			global_memory_changed: false,
 			global_memory: ''
@@ -278,9 +291,65 @@ describe('runStopHook', () => {
 	});
 });
 
+describe('conversation titles', () => {
+	it('asks for a title in the schema', async () => {
+		const store = await seeded();
+		const a = api({
+			summary: 's',
+			title: 'Launch date',
+			project_memory: '- uses SvelteKit\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		await runStopHook(deps(store, a.fetch), 'c1', project);
+		const format = (a.requests[0].body.text as { format: { schema: { required: string[] } } })
+			.format;
+		expect(format.schema.required).toContain('title');
+	});
+
+	it('keeps the old title when none comes back', async () => {
+		const store = await seeded();
+		await store.updateConversation('c1', { title: 'We will launch on Friday' });
+		const a = api({
+			summary: 'Launch Friday.',
+			title: ' "" ',
+			project_memory: '- uses SvelteKit\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		const result = await runStopHook(deps(store, a.fetch), 'c1', project);
+		expect(result.title).toBe('');
+		expect(await store.getConversation('c1')).toMatchObject({
+			summary: 'Launch Friday.',
+			title: 'We will launch on Friday'
+		});
+	});
+
+	it('keeps the old title when the hook fails', async () => {
+		const store = await seeded();
+		await store.updateConversation('c1', { title: 'We will launch on Friday' });
+		const a = api(() => new Response('{}', { status: 500 }));
+		await expect(runStopHook(deps(store, a.fetch), 'c1', project)).rejects.toThrow();
+		expect((await store.getConversation('c1'))?.title).toBe('We will launch on Friday');
+	});
+
+	it('cleans titles into one short plain line', () => {
+		expect(cleanTitle('Beta launch date')).toBe('Beta launch date');
+		expect(cleanTitle('  "Beta   launch\ndate."  ')).toBe('Beta launch date');
+		expect(cleanTitle('**Login bug triage**')).toBe('Login bug triage');
+		expect(cleanTitle('„Indulási dátum”')).toBe('Indulási dátum');
+		expect(cleanTitle('# Roadmap')).toBe('Roadmap');
+		expect(cleanTitle(' ."" ')).toBe('');
+		const long = cleanTitle('word '.repeat(40));
+		expect(long.length).toBeLessThanOrEqual(60);
+		expect(long.endsWith('…')).toBe(true);
+	});
+});
+
 describe('runStopHook safety', () => {
 	const reply = {
 		summary: 's',
+		title: '',
 		project_memory: '- uses SvelteKit\n- new\n',
 		global_memory_changed: true,
 		global_memory: '- injected\n'
@@ -418,11 +487,15 @@ describe('helpers', () => {
 	it('parses a valid summary and rejects others', () => {
 		const ok = {
 			summary: 's',
+			title: '',
 			project_memory: 'p',
 			global_memory_changed: false,
 			global_memory: ''
 		};
 		expect(parseSummary(JSON.stringify(ok))).toEqual(ok);
+		const untitled: Record<string, unknown> = { ...ok };
+		delete untitled.title;
+		expect(() => parseSummary(JSON.stringify(untitled))).toThrow('expected shape');
 		expect(() => parseSummary('nope')).toThrow('not valid JSON');
 		// Valid JSON but not an object: the conversation's problem, not a crash.
 		for (const text of ['null', '42', '"text"']) {

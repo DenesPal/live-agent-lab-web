@@ -166,3 +166,23 @@ describe('Sidebar conversation histories', () => {
 		expect(screen.getByRole('link', { name: /live \(muted\)/ })).toBeTruthy();
 	});
 });
+
+describe('Sidebar conversation labels', () => {
+	it('shows the title, and the date when there is none', async () => {
+		state.conversations.list = [
+			conversation('c1', 'a', 'Beta launch date'),
+			{ id: 'c2', projectId: 'a', startedAt: 0, endedAt: 1, endReason: 'stopped' },
+			{ id: 'c3', projectId: 'a', title: '  ', startedAt: 0, endedAt: 1, endReason: 'stopped' }
+		];
+		render(Sidebar);
+		await fireEvent.click(toggle('Alpha'));
+
+		const links = screen
+			.getAllByRole('link')
+			.filter((l) => l.getAttribute('href')?.startsWith('/c/'));
+		const labels = links.map((l) => l.querySelector('.title')?.textContent);
+		expect(labels[0]).toBe('Beta launch date');
+		expect(labels[1]).toMatch(/^Conversation /);
+		expect(labels[2]).toMatch(/^Conversation /);
+	});
+});

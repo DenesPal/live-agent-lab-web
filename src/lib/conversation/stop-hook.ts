@@ -43,12 +43,15 @@ export interface StopHookDeps {
 
 export interface StopHookResult {
 	summary: string;
+	/** The cleaned short title, or '' when none came back (the old title stays). */
+	title: string;
 	projectMemoryChanged: boolean;
 	globalMemoryChanged: boolean;
 }
 
 export interface SummaryOutput {
 	summary: string;
+	title: string;
 	project_memory: string;
 	global_memory_changed: boolean;
 	global_memory: string;
@@ -168,6 +171,7 @@ export function parseSummary(text: string): SummaryOutput {
 	const o = json as Partial<Record<keyof SummaryOutput, unknown>>;
 	if (
 		typeof o.summary !== 'string' ||
+		typeof o.title !== 'string' ||
 		typeof o.project_memory !== 'string' ||
 		typeof o.global_memory_changed !== 'boolean' ||
 		typeof o.global_memory !== 'string'
@@ -175,6 +179,24 @@ export function parseSummary(text: string): SummaryOutput {
 		throw new StopHookError('The summary did not match the expected shape.');
 	}
 	return o as SummaryOutput;
+}
+
+/** Longest title kept, in characters; the prompt asks for 3-5 words. */
+export const TITLE_LIMIT = 60;
+
+/**
+ * The model's title as one plain line for the sidebar: whitespace collapsed,
+ * wrapping quotes and a final period dropped, capped at TITLE_LIMIT. '' when
+ * nothing usable is left.
+ */
+export function cleanTitle(text: string): string {
+	let t = text.replace(/\s+/g, ' ').trim();
+	t = t
+		.replace(/^["'“”‘’„«»`*_#\s]+|["'“”‘’„«»`*_\s]+$/g, '')
+		.replace(/\.$/, '')
+		.trim();
+	if (t.length > TITLE_LIMIT) t = `${t.slice(0, TITLE_LIMIT - 1).trimEnd()}…`;
+	return t;
 }
 
 const lines = (text: string) =>
@@ -253,7 +275,14 @@ export async function runStopHook(
 	if (await gone()) throw new StopHookError('The conversation was deleted; nothing was saved.');
 
 	const summary = out.summary.trim();
-	if (summary) await store.updateConversation(conversationId, { summary });
+	// Without a usable title the first-words title (or the date) stays.
+	const title = cleanTitle(out.title);
+	if (summary || title) {
+		await store.updateConversation(conversationId, {
+			...(summary ? { summary } : {}),
+			...(title ? { title } : {})
+		});
+	}
 
 	let projectMemoryChanged = false;
 	if (normalize(out.project_memory) !== normalize(projectDoc.body) && !(await gone())) {
@@ -285,5 +314,5 @@ export async function runStopHook(
 			});
 		}
 	}
-	return { summary, projectMemoryChanged, globalMemoryChanged };
+	return { summary, title, projectMemoryChanged, globalMemoryChanged };
 }

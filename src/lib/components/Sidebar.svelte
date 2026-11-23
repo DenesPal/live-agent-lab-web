@@ -17,7 +17,9 @@
 		minute: '2-digit'
 	});
 
-	const label = (c: Conversation) => c.title ?? `Conversation ${dateFormat.format(c.startedAt)}`;
+	// The stop hook's short title, else the first user words, else the date.
+	const label = (c: Conversation) =>
+		c.title?.trim() || `Conversation ${dateFormat.format(c.startedAt)}`;
 	const liveId = $derived(live.active ? live.snapshot.conversation?.id : undefined);
 	const byProject = $derived.by(() => {
 		const groups: Record<string, Conversation[]> = {};

@@ -7,6 +7,8 @@ export const SUMMARY_INSTRUCTIONS = `You maintain the memory of a voice planning
 
 summary: 2-4 sentences in the conversation's language: what was discussed, what was decided, what is open. Plain text, no markdown.
 
+title: a short title for the conversation list, 3-5 words in the conversation's language, naming its main topic (e.g. "Beta launch date", "Login bug triage"). Plain text: no quotes, no markdown, no final period.
+
 project_memory: the complete new project memory document (markdown bullet list). Start from the current project memory, keep everything still true, add new facts, decisions and open questions from this conversation, update or remove what the conversation made outdated. Keep it short: one line per item, no duplicates, no small talk. If nothing changed, return the current text unchanged.
 
 global_memory_changed / global_memory: global memory holds facts about the user and how they work, shared by every project. Change it only if the user explicitly asked to remember something globally or for every project; then set global_memory_changed to true and return the complete new text. Otherwise set global_memory_changed to false and global_memory to "".
@@ -19,11 +21,12 @@ export const SUMMARY_SCHEMA = {
 	type: 'object',
 	properties: {
 		summary: { type: 'string' },
+		title: { type: 'string' },
 		project_memory: { type: 'string' },
 		global_memory_changed: { type: 'boolean' },
 		global_memory: { type: 'string' }
 	},
-	required: ['summary', 'project_memory', 'global_memory_changed', 'global_memory'],
+	required: ['summary', 'title', 'project_memory', 'global_memory_changed', 'global_memory'],
 	additionalProperties: false
 };
 
