@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import MessageSquarePlusIcon from '@lucide/svelte/icons/message-square-plus';
+	import AudioLinesIcon from '@lucide/svelte/icons/audio-lines';
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -110,7 +110,7 @@
 						aria-label="New conversation in {project.name}"
 						onclick={() => newConversation(project.id)}
 					>
-						<MessageSquarePlusIcon class="size-4" aria-hidden="true" />
+						<AudioLinesIcon class="size-4" aria-hidden="true" />
 					</a>
 					<a
 						class="text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent flex size-7 items-center justify-center rounded-md"
