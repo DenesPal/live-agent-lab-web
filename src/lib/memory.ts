@@ -149,7 +149,7 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   split) of a line edited, deleted or moved meanwhile is dropped (the
  *   change made meanwhile wins, even over a new fact), and anything else is
  *   added after the stretch. A line the rewrite deleted elsewhere stays when
- *   a dropped rewording held most of its words.
+ *   a dropped rewording absorbed it.
  * - A line moved by the rewrite appears once, and not at all if it was
  *   edited or deleted meanwhile. A line both added appears once, except a
  *   heading, which can repeat across sections.
@@ -188,7 +188,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 
 	const kept: Hunk[] = [];
 	const clean: Hunk[] = []; // the rewrite's changes to stretches nobody else touched
-	const dropped: Set<string>[] = []; // rewordings dropped for a change made meanwhile
+	// Rewordings dropped for a change made meanwhile: their words, and the words they had
+	// beyond the base line they reworded (where a folded-in line would show).
+	const dropped: { line: string; w: Set<string>; extra: Set<string> }[] = [];
 	for (const h of theirs) {
 		const overlapping = ours.filter((o) => o.start < h.end && h.start < o.end);
 		if (h.start === h.end) {
@@ -240,8 +242,17 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			const i = pairedLine.get(n);
 			if (i === undefined) return void added.push(f.line);
 			// Edited, deleted or moved meanwhile: the other writer's change wins, so its
-			// rewording goes. A fact it added comes back on a later run, a contradiction wouldn't.
-			if (mineOf(i).length > 0) return void dropped.push(f.w);
+			// rewording goes, also when it rewords such a line besides its best match (a merge
+			// of two lines). A fact it added comes back on a later run, a contradiction wouldn't.
+			let changed = mineOf(i).length > 0 ? i : -1;
+			for (let j = h.start; j < h.end && changed < 0; j++) {
+				const score = rewordScore(f.w, baseWords[j], isHeading(b[j]));
+				if (score >= SAME_LINE && mineOf(j).length > 0) changed = j;
+			}
+			if (changed >= 0) {
+				const extra = new Set([...f.w].filter((w) => !baseWords[changed].has(w)));
+				return void dropped.push({ line: f.line, w: f.w, extra });
+			}
 			kept.push({ start: i, end: i + 1, lines: [f.line] }); // rewords an untouched line
 		});
 		if (added.length > 0) {
@@ -254,13 +265,21 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// keep it, so a fact already in memory isn't lost with the rewording.
 	const restored: Hunk[] = [];
 	const proposedSet = new Set(p);
+	const droppedLines = new Set(dropped.map((d) => d.line));
+	const rewritten = p.filter((l) => !baseSet.has(l) && !droppedLines.has(l)).map(words);
+	// The dropped line holds some of the base line's words beyond what it reworded, and at
+	// least half of them.
+	const foldedInto = (bw: ReadonlySet<string>, d: (typeof dropped)[number]) => {
+		const shared = [...bw].filter((w) => d.w.has(w));
+		return shared.some((w) => d.extra.has(w)) && shared.length * 2 >= bw.size;
+	};
 	for (const h of clean) {
 		const folded = b.slice(h.start, h.end).filter((line, k) => {
 			const bw = baseWords[h.start + k];
 			if (bw.size === 0 || proposedSet.has(line)) return false; // kept or moved by the rewrite
-			if (h.lines.some((l) => rewordScore(words(l), bw, isHeading(line)) >= SAME_LINE))
-				return false;
-			return dropped.some((d) => rewordScore(d, bw, isHeading(line)) >= COVERS);
+			// Reworded somewhere else by the rewrite: that rewording carries it.
+			if (rewritten.some((w) => rewordScore(w, bw, isHeading(line)) >= SAME_LINE)) return false;
+			return dropped.some((d) => foldedInto(bw, d));
 		});
 		if (folded.length > 0) restored.push({ start: h.start, end: h.start, lines: folded });
 	}

@@ -251,15 +251,17 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   a line holding at least 3/4 of a base line's words also counts):
   - a rewording of an untouched line replaces it;
   - a rewording of a line edited, deleted or moved meanwhile is dropped, and
-    so is every part of a split of it. The user's change wins even when the
-    rewording carried a new fact ("uses Redis 7" meanwhile drops the rewrite's
-    "uses Redis cluster"): such a fact can come back on a later run, while
-    keeping a rewording next to a correction can keep a contradiction
-    ("Tuesday" after the user wrote "Wednesday", "Deploy on Friday" after "Do
-    not deploy on Friday"). Word-based checks for contradictions were tried
-    and dropped as too fragile. A line the rewrite deleted elsewhere is kept
-    when a dropped rewording held most of its words, so a fact already in
-    memory isn't lost with the rewording;
+    so is every part of a split of it and a line that merges it with a
+    neighbour. The user's change wins even when the rewording carried a new
+    fact ("uses Redis 7" meanwhile drops the rewrite's "uses Redis cluster"):
+    such a fact can come back on a later run, while keeping a rewording next
+    to a correction can keep a contradiction ("Tuesday" after the user wrote
+    "Wednesday", "Deploy on Friday" after "Do not deploy on Friday").
+    Word-based checks for contradictions were tried and dropped as too
+    fragile. A line the rewrite deleted elsewhere is kept when a dropped
+    rewording absorbed it (holds at least half its words, some of them beyond
+    the line it reworded) and no other rewrite line rewords it, so a fact
+    already in memory isn't lost with the rewording;
   - anything else is added after the stretch.
 
   A moved line appears once (not at all if it was edited or deleted

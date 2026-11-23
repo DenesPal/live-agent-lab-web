@@ -213,6 +213,38 @@ describe('mergeMemory', () => {
 				'## Stack\n- deploys to Netlify, static only\n- uses SvelteKit\n'
 			)
 		).toBe('## Stack\n- deploys to Netlify via CLI\n- uses SvelteKit\n- static only\n');
+		expect(
+			mergeMemory(
+				'- Uses Redis\n- a\n- Uses Postgres 14\n',
+				'- Uses Redis 7\n- a\n- Uses Postgres 14\n',
+				'- Uses Redis and Postgres 16\n- a\n'
+			)
+		).toBe('- Uses Redis 7\n- a\n- Uses Postgres 14\n');
+		expect(
+			mergeMemory(
+				'- Stack: Svelte\n- a\n- Postgres\n',
+				'- Stack: Svelte 5\n- a\n- Postgres\n',
+				'- Stack: Svelte, Postgres\n- a\n'
+			)
+		).toBe('- Stack: Svelte 5\n- a\n- Postgres\n');
+		// A line the rewrite deleted that the dropped rewording didn't absorb stays deleted.
+		expect(
+			mergeMemory(
+				'- Deploy on Friday\n- a\n- Friday deploy\n- Deploy checklist in wiki\n',
+				'- Deploy on Friday after QA\n- a\n- Friday deploy\n- Deploy checklist in wiki\n',
+				'- Deploy on Friday at 5pm\n- a\n'
+			)
+		).toBe('- Deploy on Friday after QA\n- a\n');
+	});
+
+	it('drops a merge of two lines when one of them was edited meanwhile', () => {
+		expect(
+			mergeMemory(
+				'- Deploy needs ops approval\n- Deploy on Fridays\n- a\n',
+				'- Deploy needs ops approval\n- Deploy on Mondays\n- a\n',
+				'- Deploy on Fridays, needs ops approval\n- a\n'
+			)
+		).toBe('- Deploy needs ops approval\n- Deploy on Mondays\n- a\n');
 	});
 
 	it('does not take a neighbour edited meanwhile for a version of a deleted line', () => {
