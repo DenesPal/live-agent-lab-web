@@ -79,6 +79,15 @@ describe('fetchModelIds', () => {
 		expect((error as Error).message).not.toContain(fakeKey);
 	});
 
+	it('hides the exact key even when it does not look like an OpenAI key', async () => {
+		const key = 'custom-provider-key-123456';
+		const { fetch } = reply(401, JSON.stringify({ error: { message: `bad key ${key}` } }));
+		const error = await fetchModelIds({ fetch, apiBase: 'https://x.test', apiKey: key }).catch(
+			(e: unknown) => e
+		);
+		expect((error as Error).message).toBe('HTTP 401: bad key …3456');
+	});
+
 	it('reports network failures and non-JSON replies', async () => {
 		const fail = () => Promise.reject(new TypeError('Failed to fetch'));
 		await expect(

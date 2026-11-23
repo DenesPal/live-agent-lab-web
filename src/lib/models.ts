@@ -1,7 +1,7 @@
 // The OpenAI models available to a key (GET /v1/models), for the model dropdowns.
 // Pure and UI-independent; the fetch is injected so tests can mock it.
 import { apiErrorMessage } from '#lib/live/index.ts';
-import { redactText } from '#lib/redact.ts';
+import { redactSecret, redactText } from '#lib/redact.ts';
 
 /** Which setting a dropdown is for: the GPT-Live voice model, or a text model (reasoning, summary). */
 export type ModelKind = 'voice' | 'text';
@@ -37,6 +37,9 @@ export function parseModelList(json: unknown): string[] {
 
 /** Lists the models the key can use. Errors are ModelsError with secrets redacted. */
 export async function fetchModelIds(deps: FetchModelsDeps): Promise<string[]> {
+	// Also hide this exact key, even when it doesn't look like an OpenAI key (another provider).
+	const hide = (text: string) =>
+		redactText(deps.apiKey ? text.split(deps.apiKey).join(redactSecret(deps.apiKey)) : text);
 	const timeout = AbortSignal.timeout(deps.timeoutMs ?? MODELS_TIMEOUT_MS);
 	const signal = deps.signal ? AbortSignal.any([deps.signal, timeout]) : timeout;
 	let response: Response;
@@ -52,10 +55,10 @@ export async function fetchModelIds(deps: FetchModelsDeps): Promise<string[]> {
 	} catch (e) {
 		if (timeout.aborted) throw new ModelsError(`${deps.apiBase} did not answer in time.`);
 		throw new ModelsError(
-			`Could not reach ${deps.apiBase}: ${redactText(e instanceof Error ? e.message : String(e))}`
+			`Could not reach ${deps.apiBase}: ${hide(e instanceof Error ? e.message : String(e))}`
 		);
 	}
-	if (!response.ok) throw new ModelsError(apiErrorMessage(response.status, body).message);
+	if (!response.ok) throw new ModelsError(hide(apiErrorMessage(response.status, body).message));
 	let json: unknown;
 	try {
 		json = JSON.parse(body);
