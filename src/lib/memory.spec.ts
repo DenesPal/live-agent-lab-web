@@ -706,6 +706,19 @@ describe('mergeMemory', () => {
 			).toBe('```\nx\n```\n- mine\n## A\n- a\n');
 		});
 
+		it('matches a block only within one change of the other writer', () => {
+			// The unchanged KEEP line sits between two of their changes, so there is no copy.
+			expect(mergeMemory('old1\nKEEP\nold2\n', '```\nx\nKEEP\n```\n', '```\nx\n```\n')).toBe(
+				'```\nx\nKEEP\n```\n```\nx\n```\n'
+			);
+		});
+
+		it('keeps fences balanced when an unchanged line splits the rewrite block', () => {
+			expect(
+				mergeMemory('old\nanchor\n', '```\nx\nA\n```\nanchor\n', '```\nx\nanchor\n```\n')
+			).toBe('```\nx\nA\n```\n```\nanchor\n```\n');
+		});
+
 		it('keeps a block both added in different places once, as a whole', () => {
 			const base = '## A\n- a\n## B\n- b\n';
 			expect(

@@ -335,19 +335,22 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			continue;
 		}
 		// Both changed this stretch: keep the other writer's version, take the rewrite's lines one by one.
-		const theirLines = overlapping.flatMap((o) => o.lines);
-		const theirLevels = overlapping.flatMap((o) => o.levels);
+		// The other writer's lines here, each with its fence role and the change it came from.
+		const theirs = overlapping.flatMap((o, hunk) =>
+			o.lines.map((line, k) => ({ line, level: o.levels[k], hunk }))
+		);
 		const fresh: { line: string; level: number; w: Set<string> }[] = [];
 		const added: Hunk = { start: 0, end: 0, lines: [], levels: [] };
 		const add = (line: string, level: number) => {
 			added.lines.push(line);
 			added.levels.push(level);
 		};
-		// A code block the rewrite added is taken whole: it matches the other writer's copy of
-		// it, or is added with its fences, but its fence lines never match one by one.
+		// A code block the rewrite added, from its opening fence to its closing one, is taken
+		// whole: it matches a copy within one of the other writer's changes (same text, same
+		// fence roles), or is added with its fences. A fence line never matches on its own.
 		const blocks = new Map(
 			fencedBlocks(h.lines, h.levels)
-				.filter((f) => h.levels[f.start] === FENCE_OPEN) // not one that began before the hunk
+				.filter((f) => h.levels[f.start] === FENCE_OPEN && h.levels[f.end - 1] === FENCE_CLOSE)
 				.map((f) => [f.start, f])
 		);
 		let blockEnd = 0;
@@ -357,26 +360,35 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			if (block) {
 				blockEnd = block.end;
 				const lines = h.lines.slice(block.start, block.end);
-				// Same text and same fence roles there: lines inside a longer block are not a copy.
-				const at = theirLines.findIndex((_, i) =>
-					lines.every(
-						(l, j) => theirLines[i + j] === l && theirLevels[i + j] === h.levels[block.start + j]
-					)
+				const at = theirs.findIndex((t, i) =>
+					lines.every((l, j) => {
+						const other = theirs[i + j];
+						return (
+							other?.hunk === t.hunk &&
+							other.line === l &&
+							other.level === h.levels[block.start + j]
+						);
+					})
 				);
-				if (at >= 0) {
-					theirLines.splice(at, lines.length);
-					theirLevels.splice(at, lines.length);
-				} else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
+				if (at >= 0) theirs.splice(at, lines.length);
+				else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
 			}
 			if (k < blockEnd) return;
-			const same = theirLines.indexOf(line);
-			if (same >= 0) {
-				// The same change on both sides.
-				theirLines.splice(same, 1);
-				theirLevels.splice(same, 1);
-			}
+			const same =
+				level === FENCE_OPEN || level === FENCE_CLOSE
+					? -1
+					: theirs.findIndex((t) => t.line === line);
+			if (same >= 0)
+				theirs.splice(same, 1); // the same change on both sides
 			// A line already in either document is a move: added, and the count pass keeps one copy.
-			else if (baseSet.has(line) || currentSet.has(line)) add(line, level);
+			// A fence line is added as it is, since a block is only counted whole.
+			else if (
+				level === FENCE_OPEN ||
+				level === FENCE_CLOSE ||
+				baseSet.has(line) ||
+				currentSet.has(line)
+			)
+				add(line, level);
 			else fresh.push({ line, level, w: words(line) });
 		});
 		// Pair each new line with the base line it most likely rewords, best pairs first.
