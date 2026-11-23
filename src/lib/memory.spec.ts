@@ -233,6 +233,16 @@ describe('mergeMemory', () => {
 		).toBe('- launch on Monday next week\n');
 	});
 
+	it('takes a long edit made meanwhile as the new version of its line', () => {
+		expect(
+			mergeMemory(
+				'- uses Redis\n',
+				'- uses Redis 7 with sentinel clustering\n',
+				'- uses Redis cluster\n'
+			)
+		).toBe('- uses Redis 7 with sentinel clustering\n- uses Redis cluster\n');
+	});
+
 	it('does not let a reformatted line undo an edit made meanwhile', () => {
 		expect(
 			mergeMemory(
