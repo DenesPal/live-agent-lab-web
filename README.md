@@ -30,14 +30,36 @@ browser. Screens change often, so each step links the official docs (checked
 - **API, not ChatGPT.** Keys come from the OpenAI Platform,
   [platform.openai.com](https://platform.openai.com), which is billed
   separately: a ChatGPT subscription does not pay for API usage
-  ([help](https://help.openai.com/en/articles/8156019)). The one exception:
-  ChatGPT Pro and Business owners can claim a monthly API credit (it covers
-  GPT-Live, expires each billing cycle, and needs no payment method) under
-  ChatGPT Settings → Billing
-  ([API credits for subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)).
+  ([help](https://help.openai.com/en/articles/8156019)). Voice needs the key:
+  GPT-Live refused the ChatGPT login tokens tried in
+  [the auth spike](https://github.com/DenesPal/svelte-gpt-live/issues/51) with 403.
+  The one exception is below.
+- **Have ChatGPT Pro or Business? Claim your API credit first.** These plans
+  include a monthly API credit that a normal API key spends before anything
+  you pay for, voice included, so within that amount the app costs nothing
+  extra (but see the Free-tier note under **Add credit**)
+  ([API credits for ChatGPT subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)):
+  - **Amount:** Pro gets $100, $200 or $500 a month (by Pro tier). Business
+    gets $20 per Standard seat and $100 per Premium seat, pooled and capped at
+    $500 per workspace a month. A Business workspace that pays annually gets
+    the whole year's credit at once, capped at $6,000 for that year.
+  - **Who qualifies:** only Pro and Business, on a paid subscription at least
+    seven days old (free trials don't count). Enterprise is excluded too.
+  - **Claim it:** in ChatGPT → Settings → **Billing** (Business: the
+    workspace billing settings or Admin Console), find the API credits
+    benefit and pick the API organization to receive it. You must own both
+    the subscription and that organization, under the same email address.
+  - **Use it:** any project API key in that organization (the steps below)
+    draws on the credit. It covers GPT-Live, the Realtime API and the
+    Responses API.
+  - **Limits:** unused credit expires at the end of each billing cycle
+    (monthly, or the year for annual Business plans), with no rollover. When it runs out, requests fail with HTTP 429
+    `credit_balance_exhausted`, unless you have bought credits too.
 - **Add credit.** Platform → Settings →
   [Billing](https://platform.openai.com/settings/organization/billing): add a
-  payment method and buy prepaid credits (unless a claimed credit covers you).
+  payment method and buy prepaid credits (unless a claimed credit covers you;
+  ❓ whether GPT-Live works on the Free usage tier with only claimed credit is
+  untested, so a $5 purchase may still be needed).
   Once purchases total $5, the organization moves from the Free tier to
   **Build** ($100 reaches **Launch**), which raises its limits
   ([usage tiers](https://developers.openai.com/api/docs/guides/rate-limits)).

@@ -247,8 +247,11 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   (key, model or setting, limits, outages; `StopHookError.retryable`): it
   keeps the marks and stops the queue until the next page load or the next
   save in Settings (a key saved while the run is still going is used once it
-  stops). The mark alone decides, not an existing summary, so a summary saved
-  before a failed memory update doesn't hide the update still owed. A
+  stops). So does a storage failure while clearing a mark; the view's
+  status line then ends with that error instead of staying at
+  "Summarising…" (#67). The mark alone decides, not an existing summary, so
+  a summary saved before a failed memory update doesn't hide the update
+  still owed. A
   cancelled run (Clear all data, a reload mid-run) keeps
   them too. Deleting a project stops
   only that project's conversation; the queue carries on. Each run holds a Web
@@ -258,11 +261,17 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   left alone. The read-only view of a conversation waits for repair, shows the
   run's progress and reloads when it ends. No "Summarise" button for now.
 - One `POST /v1/responses` with `text.format` = strict JSON schema
-  `{ summary, project_memory, global_memory_changed, global_memory }`. Input:
+  `{ summary, title, project_memory, global_memory_changed, global_memory }`. Input:
   the transcript (with tool calls), both memory documents, fenced in tags.
 - The summary goes on the conversation (`updateConversation`), shown at the
   top of the read-only view and as the sidebar tooltip; the next session's
   voice prompt gets it as the recap.
+- The title (#41) is 3–5 words in the conversation's language. It replaces
+  the first-words title on the conversation in the same write as the summary
+  (`cleanTitle`: one line, wrapping quotes, markdown marks and a final period
+  dropped, at most 60 characters). When the hook fails or no usable title
+  comes back, the first-words title stays; the sidebar shows the date when
+  there is neither.
 - Memory is **replaced automatically** with the returned full text, through
   `Store.updateMemory`, as a line-based **three-way merge** (#34,
   `mergeMemory` in `src/lib/memory.ts`): base is the document the hook read,
@@ -621,3 +630,67 @@ Parked in issue #18:
 - Memory updates as an approvable diff.
 - GitHub write confirmation.
 - Optional push-to-talk; reopening conversations.
+
+### Hybrid auth: credits for voice, ChatGPT plan for reasoning (#62, parked)
+
+Parked separately from #18.
+
+**Idea (owner, 2026-11-23):** pay for the voice session with an API key
+(ideally covered by the ChatGPT Pro/Business API credit), and run the
+reasoning calls on the user's ChatGPT plan instead.
+
+**Decision: parked.** The plan-route test (script 06, #51, run 2026-11-23)
+showed the plan serves text but not GPT-Live. Rely on the API credit
+meanwhile; the stop-hook spike at the end of this section is the next step,
+as its own issue. What we know:
+
+- **Voice stays on the API key.** In the auth spike (#51, PR #61), GPT-Live
+  refused every Codex-client token with 403, and the official plan-route
+  token with 401 (`rejected_by_access_enforcement`). OpenAI's plan-usage
+  docs say audio input and transcription are unsupported, and don't mention
+  realtime or GPT-Live. (The Realtime API did answer an SDP offer for the
+  plan token, but that is undocumented and untested with media, so we don't
+  build on it; see the findings.)
+- **A sanctioned route for reasoning exists, with limits.** "Sign in with
+  ChatGPT", plan usage for open-source and locally hosted apps
+  ([docs](https://developers.openai.com/siwc/token-sharing-open-source)),
+  needs no partner approval. On first sign-in the app sends `client_id`
+  `dynamic_agent_client` and gets its own client ID back; it also sends a
+  stable `ext_agent_host_id` and asks for `chatgpt.tokens.use.direct`.
+  Script 06 confirmed this on a Plus account: `/v1/models` listed ten
+  models (none of them voice, realtime or audio by name), and `/v1/responses` with `store: false` and `stream: true`
+  streamed a reply to completion. Per the docs, function and custom tools
+  are allowed (not tested). Hosted MCP, file search and Code Interpreter are not, and web
+  search depends on the model and account. Borrowing Codex's client instead
+  (the first spike run) would mean posing as Codex, so that stays out.
+- **The architecture would have to change.** Today GPT-Live's Responses
+  delegation runs the reasoning model inside the session, on OpenAI's side,
+  billed to the session's key (§2). Moving reasoning to the plan means
+  taking delegation out of the session and running the loop ourselves: the
+  voice model hands requests to the browser through a function tool instead
+  of delegation (untested how well that works), the browser calls `/v1/responses`
+  with the plan token, and runs the tools. GitHub would have to become our
+  own function tools calling the GitHub API, since hosted MCP isn't
+  allowed. The stop hook's summary and memory calls (§2) are already
+  Responses calls from the browser, so they are the easiest candidate, but
+  they'd need `stream: true` and `store: false`, and their strict JSON
+  schema output is unconfirmed on the plan route.
+- **The SPA is a poor fit for the sign-in.** The redirect must be
+  `http://127.0.0.1:<port>/auth/callback`, so only a copy served on
+  127.0.0.1 could receive it, and hosted websites need OpenAI's interest
+  form instead. The docs also say tokens don't belong in browser storage,
+  which is where this app keeps everything. Whether `auth.openai.com`
+  allows the token exchange from a browser (CORS) is untested. A local
+  helper process would be the realistic home for it, which is new server
+  code and needs its own issue.
+
+**What is feasible now:** the credit. With Pro or Business, one normal
+project key pays for voice and reasoning from the monthly credit, with no
+code change (README → OpenAI API key). The reasoning model is already a
+setting (`reasoningModel`, global with a per-project override), as is the
+summary model (`summaryModel`, global), so cheaper models can cut usage
+further.
+
+**Next step:** a separate spike for the stop hook only. Sign in
+through the plan route in a local setup, run its summary call on the plan,
+and measure what it saves before touching the live session.

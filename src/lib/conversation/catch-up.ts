@@ -70,10 +70,24 @@ export async function summariseRepaired(deps: CatchUpDeps): Promise<number> {
 				progress = { status: 'error', message: e instanceof Error ? e.message : String(e), retry };
 			}
 			if (signal?.aborted) return;
+			if (progress.status !== 'error' || !progress.retry) {
+				try {
+					await store.updateConversation(c.id, { summaryPending: undefined });
+				} catch (e) {
+					// Storage failed: the mark stays and this conversation runs again later. Its
+					// status line must still end, not stay at "Summarising…" (#67).
+					const why = e instanceof Error ? e.message : String(e);
+					const message =
+						progress.status === 'error'
+							? progress.message
+							: `The summary was saved, but marking it finished failed: ${why}`;
+					progress = { status: 'error', message, retry: true };
+				}
+			}
 			if (progress.status === 'error' && progress.retry) {
 				stopped = true;
 				deps.onStopped?.();
-			} else await store.updateConversation(c.id, { summaryPending: undefined });
+			}
 			deps.onProgress?.(c.id, progress);
 		});
 	}

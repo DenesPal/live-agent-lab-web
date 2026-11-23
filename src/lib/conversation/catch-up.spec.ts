@@ -9,6 +9,7 @@ import { runStopHook, StopHookError, type StopHookResult } from './stop-hook';
 const project: Project = { ...defaultProject(), id: 'p1', name: 'Beta' };
 const result: StopHookResult = {
 	summary: 'Recap.',
+	title: 'Recap',
 	projectMemoryChanged: false,
 	globalMemoryChanged: false
 };
@@ -150,6 +151,42 @@ describe('summariseRepaired', () => {
 		}
 	});
 
+	it('ends the status with an error when the mark cannot be cleared', async () => {
+		const store = await seeded();
+		const update = store.updateConversation.bind(store);
+		store.updateConversation = (id, patch) =>
+			'summaryPending' in patch
+				? Promise.reject(new Error('QuotaExceededError'))
+				: update(id, patch);
+		const events: string[] = [];
+		let stops = 0;
+		const { deps: d, order } = deps(store, {
+			onStopped: () => stops++,
+			onProgress: (id, p) =>
+				events.push(
+					`${id}: ${p.status === 'error' ? `${p.message} (retry: ${p.retry})` : p.status}`
+				)
+		});
+		await summariseRepaired(d);
+		expect(order).toEqual(['old']);
+		expect(events).toEqual([
+			'old: running',
+			'old: The summary was saved, but marking it finished failed: QuotaExceededError (retry: true)'
+		]);
+		expect(stops).toBe(1);
+		expect((await store.getConversation('old'))?.summaryPending).toBe(true);
+	});
+
+	it('reports nothing when storage fails before a conversation runs', async () => {
+		const store = await seeded();
+		store.getProject = () => Promise.reject(new Error('IndexedDB went away'));
+		const events: string[] = [];
+		const { deps: d, order } = deps(store, { onProgress: (id) => events.push(id) });
+		await expect(summariseRepaired(d)).rejects.toThrow('IndexedDB went away');
+		expect(order).toEqual([]);
+		expect(events).toEqual([]);
+	});
+
 	it('keeps the mark when cancelled, and stops the queue', async () => {
 		const store = await seeded();
 		const abort = new AbortController();
@@ -230,6 +267,7 @@ describe('summariseRepaired', () => {
 			calls++;
 			const text = JSON.stringify({
 				summary: 'Launch on Friday.',
+				title: 'Launch day',
 				project_memory: '- uses SvelteKit\n- launches on Friday\n',
 				global_memory_changed: false,
 				global_memory: ''
@@ -260,7 +298,10 @@ describe('summariseRepaired', () => {
 				)
 		};
 		expect(await summariseRepaired(d)).toBe(1);
-		expect(await store.getConversation('cut')).toMatchObject({ summary: 'Launch on Friday.' });
+		expect(await store.getConversation('cut')).toMatchObject({
+			summary: 'Launch on Friday.',
+			title: 'Launch day'
+		});
 		expect((await store.getMemory('p1')).body).toContain('- launches on Friday');
 		expect(await summariseRepaired(d)).toBe(0);
 		expect(calls).toBe(1);
