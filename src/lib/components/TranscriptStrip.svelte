@@ -61,7 +61,7 @@
 				</span>
 				<!-- column-reverse anchors the text to the bottom, so a long message is clipped at the top. -->
 				<p
-					class="text flex max-h-10 min-w-0 flex-col-reverse overflow-hidden leading-5 [overflow-wrap:anywhere] min-[721px]:max-h-15"
+					class="text flex max-h-20 min-w-0 flex-col-reverse overflow-hidden leading-5 [overflow-wrap:anywhere] min-[721px]:max-h-15"
 				>
 					<span>{lastAssistant.text}</span>
 				</p>
