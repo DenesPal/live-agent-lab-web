@@ -7,6 +7,7 @@ import {
 	DEFAULT_SETTINGS,
 	defaultProject,
 	type Conversation,
+	type IssueCard,
 	type IssueDraft,
 	type Store,
 	type ToolCall,
@@ -263,6 +264,40 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(await store.listDrafts('a')).toEqual([]);
 	});
 
+	it('saves issue cards per conversation and deletes them with it', async () => {
+		const store = create();
+		await store.saveConversation({ ...conversation('a', 1), projectId: 'p1' });
+		await store.saveConversation(conversation('b', 2));
+		const card = (conversationId: string, id: string, atMs: number): IssueCard => ({
+			conversationId,
+			id,
+			repo: 'o/r',
+			number: 7,
+			url: 'https://github.com/o/r/issues/7',
+			title: `Issue ${id}`,
+			body: '',
+			labels: [],
+			state: 'open',
+			origin: 'read',
+			assignees: [],
+			atMs
+		});
+		await store.saveIssueCard(card('a', 'I10', 5));
+		await store.saveIssueCard(card('a', 'I2', 5));
+		await store.saveIssueCard(card('a', 'I1', 1));
+		await store.saveIssueCard(card('b', 'I1', 1));
+		await store.saveIssueCard({ ...card('a', 'I1', 1), state: 'closed' });
+		expect((await store.listIssueCards('a')).map((c) => [c.id, c.state])).toEqual([
+			['I1', 'closed'],
+			['I2', 'open'],
+			['I10', 'open']
+		]);
+		await store.deleteConversation('b');
+		expect(await store.listIssueCards('b')).toEqual([]);
+		await store.deleteProject('p1');
+		expect(await store.listIssueCards('a')).toEqual([]);
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
@@ -374,5 +409,41 @@ describe('IndexedDB schema upgrade v3 → v4', () => {
 		const store = createIndexedDbStore(name);
 		expect((await store.getMemory('global')).body).toBe('- kept');
 		expect(await store.listToolCalls('c')).toEqual([]);
+	});
+});
+
+describe('IndexedDB schema upgrade v5 → v6', () => {
+	it('adds issue cards and keeps drafts', async () => {
+		const { openDB } = await import('idb');
+		const name = 'upgrade-test-v5';
+		// Schema v5 as shipped in #17.
+		const v5 = await openDB(name, 5, {
+			upgrade(db) {
+				db.createObjectStore('kv');
+				const c = db.createObjectStore('conversations', { keyPath: 'id' });
+				c.createIndex('startedAt', 'startedAt');
+				c.createIndex('projectId', 'projectId');
+				db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
+				db.createObjectStore('projects', { keyPath: 'id' });
+				db.createObjectStore('memory', { keyPath: 'scope' });
+				db.createObjectStore('toolCalls', { keyPath: ['conversationId', 'callId'] });
+				db.createObjectStore('drafts', { keyPath: ['conversationId', 'id'] });
+			}
+		});
+		await v5.put('drafts', {
+			conversationId: 'c',
+			id: 'D1',
+			repo: 'o/r',
+			title: 'Kept',
+			body: '',
+			labels: [],
+			status: 'draft',
+			atMs: 0
+		});
+		v5.close();
+
+		const store = createIndexedDbStore(name);
+		expect((await store.listDrafts('c')).map((d) => d.title)).toEqual(['Kept']);
+		expect(await store.listIssueCards('c')).toEqual([]);
 	});
 });

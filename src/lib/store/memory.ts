@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/require-await -- synchronous implementation of an async interface */
 import {
 	byDrafted,
+	byShown,
 	byNewest,
 	byStart,
 	toPlain,
@@ -9,6 +10,7 @@ import {
 	defaultProject,
 	emptyMemory,
 	type Conversation,
+	type IssueCard,
 	type IssueDraft,
 	type Memory,
 	type Project,
@@ -27,13 +29,15 @@ export function createMemoryStore(): Store {
 	const memories = new Map<string, Memory>();
 	const toolCalls = new Map<string, ToolCall>();
 	const drafts = new Map<string, IssueDraft>();
+	const issueCards = new Map<string, IssueCard>();
 	const collections: Map<string, unknown>[] = [
 		projects,
 		conversations,
 		fragments,
 		memories,
 		toolCalls,
-		drafts
+		drafts,
+		issueCards
 	];
 	const callKey = (conversationId: string, callId: string) => `${conversationId}\u0000${callId}`;
 	const dropConversation = (id: string) => {
@@ -41,6 +45,7 @@ export function createMemoryStore(): Store {
 		for (const [key, f] of fragments) if (f.conversationId === id) fragments.delete(key);
 		for (const [key, t] of toolCalls) if (t.conversationId === id) toolCalls.delete(key);
 		for (const [key, d] of drafts) if (d.conversationId === id) drafts.delete(key);
+		for (const [key, c] of issueCards) if (c.conversationId === id) issueCards.delete(key);
 	};
 	const fragmentKey = (conversationId: string, seq: number) => `${conversationId}\u0000${seq}`;
 
@@ -100,6 +105,15 @@ export function createMemoryStore(): Store {
 				.filter((d) => d.conversationId === conversationId)
 				.sort(byDrafted)
 				.map((d) => toPlain(d));
+		},
+		async saveIssueCard(card) {
+			issueCards.set(callKey(card.conversationId, card.id), toPlain(card));
+		},
+		async listIssueCards(conversationId) {
+			return [...issueCards.values()]
+				.filter((c) => c.conversationId === conversationId)
+				.sort(byShown)
+				.map((c) => toPlain(c));
 		},
 		async saveToolCall(call) {
 			toolCalls.set(callKey(call.conversationId, call.callId), toPlain(call));

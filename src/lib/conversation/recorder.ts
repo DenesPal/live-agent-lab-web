@@ -9,6 +9,7 @@ import type {
 	Project,
 	Settings,
 	Store,
+	IssueCard,
 	IssueDraft,
 	TokenUsage,
 	ToolCall,
@@ -20,6 +21,7 @@ import { effectiveSettings } from '#lib/projects.ts';
 import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
+import { IssueBook } from './issue-cards';
 import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter, type FragmentWriter } from './writer';
@@ -37,6 +39,8 @@ export interface RecorderSnapshot {
 	toolCalls: readonly ToolCall[];
 	/** Issue draft cards, in the order drafted. */
 	drafts: readonly IssueDraft[];
+	/** Cards of GitHub issues shown or created, in the order shown. */
+	issueCards: readonly IssueCard[];
 	/** The microphone is muted (the session stays open). */
 	muted: boolean;
 }
@@ -44,6 +48,7 @@ export interface RecorderSnapshot {
 /** What a tool factory gets about the conversation it serves. */
 export interface ToolContext {
 	drafts: DraftBook;
+	issues: IssueBook;
 }
 
 export interface RecorderDeps {
@@ -70,6 +75,7 @@ export const IDLE: RecorderSnapshot = Object.freeze({
 	fragments: [],
 	toolCalls: [],
 	drafts: [],
+	issueCards: [],
 	muted: false
 });
 
@@ -92,6 +98,7 @@ export class ConversationRecorder {
 	private releaseLock: (() => void) | undefined;
 	private toolCalls: ToolCallTracker | undefined;
 	private drafts: DraftBook | undefined;
+	private issues: IssueBook | undefined;
 	/** Kept here too, so a mute pressed before the session existed still applies. */
 	private muted = false;
 
@@ -112,6 +119,7 @@ export class ConversationRecorder {
 			fragments: [...(this.transcript?.fragments ?? [])],
 			toolCalls: this.toolCalls?.list() ?? [],
 			drafts: this.drafts?.list() ?? [],
+			issueCards: this.issues?.list() ?? [],
 			muted: this.muted
 		};
 	}
@@ -160,7 +168,15 @@ export class ConversationRecorder {
 				warn: (m) => this.deps.warn?.(m)
 			});
 			this.drafts = drafts;
-			const registry = this.deps.tools?.(project, settings, { drafts }) ?? EMPTY_REGISTRY;
+			const issues = new IssueBook({
+				conversationId: conversation.id,
+				sinceStart: () => this.deps.now() - startedAt,
+				save: (c) => this.deps.store.saveIssueCard(c),
+				onChange: () => this.changed(),
+				warn: (m) => this.deps.warn?.(m)
+			});
+			this.issues = issues;
+			const registry = this.deps.tools?.(project, settings, { drafts, issues }) ?? EMPTY_REGISTRY;
 			this.toolCalls = new ToolCallTracker({
 				conversationId: conversation.id,
 				registry,
@@ -279,8 +295,9 @@ export class ConversationRecorder {
 				// Words after the activity line start a new utterance, so the line sits between them.
 				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
 				this.toolCalls?.handle(event.envelope);
-				// An issue created through GitHub turns its draft card into a link.
-				this.drafts?.observe(event.envelope);
+				// An issue created through GitHub turns its draft card into a link; one created
+				// without a draft, and one the model reads, go to the issue cards.
+				if (!this.drafts?.observe(event.envelope)) this.issues?.observe(event.envelope);
 				this.countBackendUsage(event.envelope.eventType, event.envelope.event);
 				break;
 		}
@@ -351,6 +368,7 @@ export class ConversationRecorder {
 		this.toolCalls?.endRunning('The call did not finish before the session ended.', ['function']);
 		await this.writer.flush();
 		await this.drafts?.flush();
+		await this.issues?.flush();
 		const fragments = this.transcript?.fragments ?? [];
 
 		if (fragments.length === 0) {

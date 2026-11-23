@@ -130,6 +130,34 @@ export interface IssueDraft {
 	atMs: number;
 }
 
+/**
+ * A GitHub issue shown as a card in a conversation (#81): one the user asked to see, or one
+ * the model created. It carries what GitHub said about the real issue, unlike a draft.
+ */
+export interface IssueCard {
+	conversationId: string;
+	/** Short id within the conversation, e.g. "I1". */
+	id: string;
+	/** `owner/name`. */
+	repo: string;
+	number: number;
+	/** Always `https://github.com/<repo>/issues/<number>`. */
+	url: string;
+	title: string;
+	/** Markdown. */
+	body: string;
+	labels: string[];
+	/** A created issue starts open. */
+	state: 'open' | 'closed';
+	/** `read`: an existing issue the model read; `created`: made in this conversation. */
+	origin: 'read' | 'created';
+	/** GitHub login of whoever opened it, when known. */
+	author?: string;
+	assignees: string[];
+	/** Milliseconds since the conversation started. */
+	atMs: number;
+}
+
 export interface Conversation {
 	id: string;
 	/** Owning project. M1 conversations were migrated to DEFAULT_PROJECT_ID. */
@@ -251,6 +279,11 @@ export interface Store {
 	saveDraft(draft: IssueDraft): Promise<void>;
 	/** In the order they were drafted. */
 	listDrafts(conversationId: string): Promise<IssueDraft[]>;
+
+	/** Insert or replace by (conversationId, id). */
+	saveIssueCard(card: IssueCard): Promise<void>;
+	/** In the order they were shown. */
+	listIssueCards(conversationId: string): Promise<IssueCard[]>;
 }
 
 /**
@@ -268,6 +301,11 @@ export function byNewest(a: Conversation, b: Conversation): number {
 
 /** Drafts in the order they were made (ties by id, numerically: D2 before D10). */
 export function byDrafted(a: IssueDraft, b: IssueDraft): number {
+	return a.atMs - b.atMs || a.id.localeCompare(b.id, undefined, { numeric: true });
+}
+
+/** Issue cards in the order they were shown (ties by id, numerically: I2 before I10). */
+export function byShown(a: IssueCard, b: IssueCard): number {
 	return a.atMs - b.atMs || a.id.localeCompare(b.id, undefined, { numeric: true });
 }
 
