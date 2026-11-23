@@ -571,6 +571,282 @@ describe('mergeMemory', () => {
 		expect(merge('    ```\n## B\n- b1\n')).toBe('## A\n- a1\n- a3\n    ```\n- a2\n## B\n- b1\n');
 	});
 
+	describe('code blocks both writers added (#85)', () => {
+		const fence = '```';
+		const block = (...lines: string[]) => [fence, ...lines, fence].join('\n');
+
+		it('keeps the fences of a heading the other writer wrapped and a block the rewrite added', () => {
+			// The wrapping fence closes before the rewrite's block starts, so no fence is lost.
+			expect(
+				mergeMemory('# run\n', `${block('# run')}\n`, `# run\n${block('# run', 'make')}\n`)
+			).toBe(`${block('# run')}\n${block('# run', 'make')}\n`);
+		});
+
+		it('keeps both blocks whole when each writer added one at the same spot', () => {
+			const base = '## A\n- a\n';
+			expect(mergeMemory(base, `${base}${block('x')}\n`, `${base}${block('y')}\n`)).toBe(
+				`${base}${block('y')}\n${block('x')}\n`
+			);
+			// Also with other lines around, and with tildes.
+			expect(
+				mergeMemory(
+					'## A\n- a\n- b\n',
+					'## A\n- a\n- b\n~~~\nx\n~~~\n',
+					'## A\n- a\n- b\n~~~\ny\n~~~\n- c\n'
+				)
+			).toBe('## A\n- a\n- b\n~~~\ny\n~~~\n- c\n~~~\nx\n~~~\n');
+		});
+
+		it('keeps a block that shares its fence lines and a line with another block', () => {
+			const base = '## A\n- a\n';
+			expect(
+				mergeMemory(base, `${base}${block('make')}\n`, `${base}${block('make', 'test')}\n`)
+			).toBe(`${base}${block('make', 'test')}\n${block('make')}\n`);
+			// Blocks the base already has twice stay twice.
+			expect(
+				mergeMemory(base, `${base}${block('x')}\n${block('x')}\n`, `${base}${block('x')}\n`)
+			).toBe(`${base}${block('x')}\n${block('x')}\n`);
+		});
+
+		it('keeps a line the other writer fenced and the rewrite moved', () => {
+			expect(
+				mergeMemory(
+					'## A\n- x\n- a\n## B\n- b\n',
+					'## A\n```\n- x\n```\n- a\n## B\n- b\n',
+					'## A\n- a\n## B\n- b\n- x\n'
+				)
+			).toBe('## A\n```\n```\n- a\n## B\n- b\n- x\n');
+		});
+
+		it('keeps a line the rewrite added inside a block the other writer split', () => {
+			expect(
+				mergeMemory(
+					'## A\n```\na\nb\n```\n',
+					'## A\n```\na\n```\n\n```\nb\n```\n',
+					'## A\n```\na\nc\nb\n```\n'
+				)
+			).toBe('## A\n```\na\nc\n```\n\n```\nb\n```\n');
+		});
+
+		it('places a block after fences the other writer closed, after earlier changes', () => {
+			expect(
+				mergeMemory(
+					'# R\n- a\n- b\n',
+					'# R\n- a1\n- a2\n- a3\n```\n# R\n```\n- b\n',
+					'# R\n- a\n```\n# R\nmake\n```\n- b\n'
+				)
+			).toBe('# R\n- a1\n- a2\n- a3\n```\n# R\n```\n```\n# R\nmake\n```\n- b\n');
+		});
+
+		it('places an unclosed block after the fences the other writer closed', () => {
+			expect(mergeMemory('# run\n', `${block('# run')}\n`, '# run\n~~~\ny\n')).toBe(
+				`${block('# run')}\n~~~\ny\n`
+			);
+		});
+
+		it('keeps the fences of blocks both writers put where one line was', () => {
+			expect(mergeMemory('old\n', `${block('x')}\n`, `${block('y')}\n`)).toBe(
+				`${block('x')}\n${block('y')}\n`
+			);
+			// A block both wrote is the same change, once; the line after it still comes.
+			expect(mergeMemory('old\n', `${block('x')}\n`, `${block('x')}\n- n\n`)).toBe(
+				`${block('x')}\n- n\n`
+			);
+		});
+
+		it('keeps a whole block in the fallback for documents too large to diff', () => {
+			const lines = (name: string) => Array.from({ length: 2100 }, (_, i) => `- ${name} ${i}`);
+			const base = lines('line');
+			const current = ['- changed', ...base.slice(1), ...block('x').split('\n')].join('\n');
+			const proposed = [...lines('other'), ...block('y').split('\n')].join('\n');
+			const out = mergeMemory(base.join('\n'), current, proposed);
+			expect(out.endsWith(`- other 2099\n${block('y')}\n`)).toBe(true);
+			// A block either document has already is not added again.
+			const same = mergeMemory(
+				base.join('\n'),
+				current,
+				[...lines('other'), ...block('x').split('\n')].join('\n')
+			);
+			expect(same.split('\n').filter((l) => l === fence)).toHaveLength(2);
+		});
+
+		it('keeps a closing fence both writers added for one block once', () => {
+			expect(mergeMemory('```\na\n', '```\na\n```\n', '```\na\nb\n```\n')).toBe('```\na\nb\n```\n');
+			expect(mergeMemory('```\na\n', '```\na\n```\n- n\n', '```\na\nb\n```\n')).toBe(
+				'```\na\nb\n```\n- n\n'
+			);
+		});
+
+		it('treats a fence-like line inside a block as an ordinary line', () => {
+			// The rewrite's longer wording of an edited line is dropped, and the `~~~` line stays.
+			expect(
+				mergeMemory(
+					'````\n- launch on Friday\n````\n',
+					'````\n- launch on Monday\n````\n',
+					'````\n~~~\n- launch on Friday at 5pm\n````\n'
+				)
+			).toBe('````\n- launch on Monday\n~~~\n````\n');
+		});
+
+		it('does not take lines inside a longer block for a copy of a block', () => {
+			// The rewrite's standalone block is not the nested one inside the other writer's block.
+			expect(mergeMemory('old\n', '````\n```\nx\n```\n````\n', '```\nx\n```\n')).toBe(
+				'````\n```\nx\n```\n````\n```\nx\n```\n'
+			);
+		});
+
+		it('counts a block as the merged document has it, also when a line was edited around it', () => {
+			// `x` was a plain line in the base, so the kept block has it at its old level.
+			expect(
+				mergeMemory(
+					'x\n- old\n## A\n- a\n',
+					'```\nx\n```\n- mine\n## A\n- a\n',
+					'## A\n- a\n```\nx\n```\n'
+				)
+			).toBe('```\nx\n```\n- mine\n## A\n- a\n');
+		});
+
+		it('matches a block only within one change of the other writer', () => {
+			// The unchanged KEEP line sits between two of their changes, so there is no copy.
+			expect(mergeMemory('old1\nKEEP\nold2\n', '```\nx\nKEEP\n```\n', '```\nx\n```\n')).toBe(
+				'```\nx\nKEEP\n```\n```\nx\n```\n'
+			);
+		});
+
+		it('keeps fences balanced when an unchanged line splits the rewrite block', () => {
+			expect(
+				mergeMemory('old\nanchor\n', '```\nx\nA\n```\nanchor\n', '```\nx\nanchor\n```\n')
+			).toBe('```\nx\nA\n```\n```\nanchor\n```\n');
+		});
+
+		it('drops a block that rewords a line the other writer changed, as it would a line', () => {
+			expect(
+				mergeMemory(
+					'~~~\n- launch on Friday\n~~~\n',
+					'~~~\n- launch on Monday\n~~~\n',
+					'```\n- launch on Friday at 5pm\n```\n'
+				)
+			).toBe('~~~\n- launch on Monday\n~~~\n');
+			// A block about something else stays whole.
+			expect(
+				mergeMemory(
+					'~~~\n- launch on Friday\n~~~\n',
+					'~~~\n- launch on Monday\n~~~\n',
+					'```\nnpm run build\n```\n'
+				)
+			).toBe('~~~\n- launch on Monday\n~~~\n```\nnpm run build\n```\n');
+		});
+
+		it('keeps a block both added in different places once, as a whole', () => {
+			const base = '## A\n- a\n## B\n- b\n';
+			expect(
+				mergeMemory(
+					base,
+					'## A\n- a\n```\nx\n```\n## B\n- b\n',
+					'## A\n- a\n## B\n- b\n```\nx\n```\n'
+				)
+			).toBe('## A\n- a\n```\nx\n```\n## B\n- b\n');
+			// The rewrite's other block stays with its fences when its twin is dropped.
+			expect(
+				mergeMemory(
+					base,
+					'## A\n- a\n```\nx\n```\n## B\n- b\n',
+					'## A\n- a\n## B\n- b\n```\ny\n```\n```\nx\n```\n'
+				)
+			).toBe('## A\n- a\n```\nx\n```\n## B\n- b\n```\ny\n```\n');
+		});
+
+		it('keeps a baseline fact the rewrite moved into a block it loses', () => {
+			const base = '~~~\n- launch on Friday\n~~~\n\n## Notes\n- nightly backups\n';
+			const current = '~~~\n- launch on Monday\n~~~\n\n## Notes\n- nightly backups\n';
+			const proposed = '```\n- launch on Friday at 5pm\n- nightly backups\n```\n\n## Notes\n';
+			const out = mergeMemory(base, current, proposed);
+			expect(out).toContain('- launch on Monday');
+			expect(out).toContain('- nightly backups');
+			expect(out).not.toContain('5pm');
+			expect(out.match(/^(```|~~~)/gm)?.length).toBe(2);
+		});
+
+		it('does not leave a block open when the other writer removed its closing fence', () => {
+			// The rewrite moved the opening fence up and changed the content; the other
+			// writer had removed the fences around the old content.
+			expect(
+				mergeMemory(
+					'## Build\nmake\n```sh\nnpm test\n```\n## Notes\n- n\n',
+					'## Build\nmake\nnpm test\n## Notes\n- n\n',
+					'## Build\n```sh\nmake\nnpm run lint\n```\n## Notes\n- n\n'
+				)
+			).toBe('## Build\nmake\nnpm test\nnpm run lint\n## Notes\n- n\n');
+			expect(mergeMemory('- a\n~~~\n~~~\n', '- a\n', '~~~\n- a\n- b\n~~~\n')).toBe('- a\n- b\n');
+			expect(mergeMemory('```\n## b\n```\n', '', '```\nmake\n```\n## b\n')).toBe('make\n');
+		});
+
+		it('drops only the opening fence it removes, not what the block held', () => {
+			const out = mergeMemory(
+				'## Build\nmake\n~~~\nnpm test\n```ts\nx\n~~~\n## Notes\n- n\n',
+				'## Build\nmake\nnpm test\n```ts\nx\n## Notes\n- n\n',
+				'## Build\n~~~\nmake\nnpm run lint\n```ts\nx\n~~~\n## Notes\n- n\n'
+			);
+			expect(out).not.toContain('~~~');
+			for (const line of ['make', 'npm test', 'npm run lint', '```ts', 'x', '- n']) {
+				expect(out.split('\n')).toContain(line);
+			}
+		});
+
+		it("keeps the rewrite's own unclosed block, and only that one", () => {
+			// An earlier block with the same opening fence loses its close; it is not the final one.
+			expect(
+				mergeMemory(
+					'## Build\nmake\n```sh\nnpm test\n```\n## Notes\n- n\n',
+					'## Build\nmake\nnpm test\n## Notes\n- n\n',
+					'## Build\n```sh\nmake\nnpm run lint\n```\n## Notes\n- n\n```sh\nx\n'
+				)
+			).toBe('## Build\nmake\nnpm test\nnpm run lint\n## Notes\n- n\n```sh\nx\n');
+			// The other writer's line inside the rewrite's final unclosed block does not undo it.
+			expect(mergeMemory('- a\nanchor\n', '- a\nx\nanchor\n', '- a\n```ts\nanchor\ny\n')).toBe(
+				'- a\n```ts\nx\nanchor\ny\n'
+			);
+		});
+
+		it('does not take a fence-like line inside the final block for its opener', () => {
+			// The second ```ts is content of the unclosed block, not a block of its own.
+			expect(
+				mergeMemory('- a\nanchor\n', '- a\nx\nanchor\n', '- a\n```ts\nanchor\n```ts\ny\n')
+			).toBe('- a\n```ts\nx\nanchor\n```ts\ny\n');
+		});
+
+		it("keeps the other writer's block when the rewrite fences slightly different lines", () => {
+			const merge = mergeMemory;
+			// One block on each side, with different bounds.
+			expect(merge('a\nb\n', '```\na\nb\n```\n', '```\na\n```\nb\n')).toBe('```\na\nb\n```\n');
+			expect(merge('a\nb\n', '```\na\nb\n```\n', 'a\n```\nb\n```\n')).toBe('```\na\nb\n```\n');
+			expect(merge('a\nb\nc\n', '```\na\nb\n```\nc\n', 'a\n```\nb\nc\n```\n')).toBe(
+				'```\na\nb\n```\nc\n'
+			);
+			expect(
+				merge(
+					'x\n# run\nmake\ny\n',
+					'x\n```sh\n# run\nmake\n```\ny\n',
+					'x\n```sh\n# run\n```\nmake\ny\n'
+				)
+			).toBe('x\n```sh\n# run\nmake\n```\ny\n');
+		});
+
+		it('keeps a block the other writer left open', () => {
+			expect(mergeMemory('- a\n', '- a\n```\nx\n', '- a\n- b\n')).toBe('- a\n- b\n```\nx\n');
+		});
+
+		it('does not restore a fact the other writer deleted from a rejected block', () => {
+			const base = '~~~\n- launch on Friday\n~~~\n\n## Notes\n- nightly backups\n';
+			const current = '~~~\n- launch on Monday\n~~~\n\n## Notes\n';
+			const proposed = '```\n- launch on Friday at 5pm\n- nightly backups\n```\n\n## Notes\n';
+			const out = mergeMemory(base, current, proposed);
+			expect(out).toContain('- launch on Monday');
+			expect(out).not.toContain('nightly backups');
+			expect(out).not.toContain('5pm');
+		});
+	});
+
 	it('falls back to appending new lines for documents too large to diff', () => {
 		const big = Array.from({ length: 2100 }, (_, i) => `- line ${i}`).join('\n');
 		const current = big.replace('- line 0\n', '- line zero\n').replace('- line 9\n', '');
