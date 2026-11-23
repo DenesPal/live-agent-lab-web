@@ -262,6 +262,17 @@ describe('Transcript', () => {
 			}
 		});
 
+		it('can open a past conversation at its end for reading back', () => {
+			const set = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+			vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+			try {
+				render(Transcript, { fragments: [said('Hello')], startAtEnd: true });
+				expect(set).toHaveBeenCalledWith(500);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
+
 		it('offers the jump on a long past conversation opened at the top', async () => {
 			const view = render(Transcript, { fragments: [said('Hello')] });
 			const scroller = view.container.querySelector<HTMLElement>('[aria-live]')!;

@@ -234,7 +234,8 @@ describe('WorkPanel', () => {
 			expect(set).toHaveBeenCalledWith(500);
 			set.mockClear();
 			render(WorkPanel, { toolCalls: more(5) });
-			expect(set).not.toHaveBeenCalled();
+			expect(set).toHaveBeenCalledTimes(1);
+			expect(set).toHaveBeenCalledWith(0);
 		});
 
 		it('follows a new item while the reader is at the latest one', async () => {
@@ -282,6 +283,52 @@ describe('WorkPanel', () => {
 			await rerender({ toolCalls: [...more(5), reply('c5', 'A long answer', 5)], live: true });
 			// The answer starts at 300px: its top is the place to read from.
 			expect(scroller.scrollTop).toBe(300 - 8);
+		});
+
+		it('leaves a reader of a tall card alone when the next item arrives', async () => {
+			const { scroller, rerender } = panel(5);
+			fakeLayout(scroller, { 'tc5.reply': 250 });
+			scroller.scrollTop = 200;
+			const tall = [...more(5), reply('c5', 'A long answer', 5)];
+			await rerender({ toolCalls: tall, live: true });
+			expect(scroller.scrollTop).toBe(292);
+			await rerender({ toolCalls: [...tall, call({ callId: 'n', startMs: 6 })], live: true });
+			expect(scroller.scrollTop).toBe(292);
+			expect(newItem()?.textContent?.trim()).toBe('1 new');
+		});
+
+		it('starts afresh when a different conversation replaces the items', async () => {
+			const { scroller, rerender } = panel(5);
+			fakeLayout(scroller);
+			scroller.scrollTop = 0;
+			await rerender({ toolCalls: more(6), live: true });
+			expect(newItem()).not.toBeNull();
+			// Another conversation, opened at the top, with no leftover offer.
+			const other = Array.from({ length: 4 }, (_, i) => call({ callId: `o${i}`, startMs: i }));
+			await rerender({ toolCalls: other, live: false });
+			expect(newItem()).toBeNull();
+			expect(scroller.scrollTop).toBe(0);
+			// And one that starts empty then fills: no offer either.
+			await rerender({ toolCalls: [], live: true });
+			await rerender({ toolCalls: [call({ callId: 'z' })], live: true });
+			expect(newItem()).toBeNull();
+		});
+
+		it('tells screen readers what arrived', async () => {
+			const { container, rerender } = panel(1);
+			const status = () => container.querySelector('[role="status"]')?.textContent;
+			await rerender({
+				toolCalls: [...more(1), call({ callId: 'n', label: 'Saved to memory', startMs: 1 })],
+				live: true
+			});
+			expect(status()).toBe('Saved to memory');
+			await rerender({
+				toolCalls: [...more(1), call({ callId: 'n', label: 'Saved to memory', startMs: 1 })],
+				drafts: [draft({ atMs: 2 })],
+				issueCards: [issue({ atMs: 3 })],
+				live: true
+			});
+			expect(status()).toBe('2 new items');
 		});
 
 		it('does not move when a call changes without a new item', async () => {

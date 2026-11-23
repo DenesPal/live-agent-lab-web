@@ -30,5 +30,11 @@
 </script>
 
 <WorkPanel {toolCalls} {drafts} {issueCards} {live} />
-<TranscriptStrip {fragments} {live} {muted} onopen={() => (transcriptOpen = true)} />
+<TranscriptStrip
+	{fragments}
+	{live}
+	{muted}
+	quiet={transcriptOpen}
+	onopen={() => (transcriptOpen = true)}
+/>
 <TranscriptDrawer bind:open={transcriptOpen} {fragments} {live} {muted} />

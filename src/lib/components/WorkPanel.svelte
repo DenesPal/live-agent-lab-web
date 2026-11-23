@@ -56,6 +56,8 @@
 	/** Items that arrived while the reader was away from the latest one. */
 	let unseen = $state(0);
 	let firstUnseen: string | undefined;
+	/** Said to screen readers when something arrives. */
+	let announcement = $state('');
 	/** The keys shown at the last change; undefined before the first one. */
 	let seen: string[] | undefined;
 	/** Pixels kept above an item that is scrolled to its top. */
@@ -87,20 +89,44 @@
 				: start - TOP_GAP_PX;
 	}
 
+	/** How far below the view the end of the previous items may be and still count as at the end. */
+	const FOLLOW_SLACK_PX = 32;
+
+	/** Screen-reader text for what just arrived: the panel is not a live region (replies are long). */
+	function describe(key: string): string {
+		const entry = entries.find((e) => e.key === key);
+		if (!entry) return 'New item';
+		if (entry.kind === 'reply') return 'Reasoning model answered';
+		if (entry.kind === 'draft') return `Issue draft: ${entry.draft.title}`;
+		if (entry.kind === 'issue') return `GitHub issue ${entry.card.repo}#${entry.card.number}`;
+		return entry.call.label;
+	}
+
 	function changed(keys: string[]) {
 		const previous = seen;
 		seen = keys;
 		if (!container) return;
-		if (!previous) {
+		const known = new Set(previous);
+		// Nothing carried over: a different conversation (the page is reused), or a reset.
+		const replaced =
+			previous !== undefined && previous.length > 0 && !keys.some((k) => known.has(k));
+		if (!previous || replaced) {
+			clearUnseen();
+			announcement = '';
 			// Opened on a conversation in progress: show where it is. A past one opens at the top.
-			if (live && keys.length > 0) container.scrollTop = container.scrollHeight;
+			container.scrollTop = live && keys.length > 0 ? container.scrollHeight : 0;
 			return;
 		}
-		const known = new Set(previous);
 		const fresh = keys.filter((k) => !known.has(k));
 		if (fresh.length === 0) return;
-		const last = previous.at(-1);
-		if (last === undefined || visible(last)) {
+		announcement = fresh.length === 1 ? describe(fresh[0]) : `${fresh.length} new items`;
+		// Follow only a reader who is at the end of what was there before the new items: one still
+		// reading a tall card above them stays where they are.
+		const first = itemEl(fresh[0]);
+		const below = first
+			? first.getBoundingClientRect().top - container.getBoundingClientRect().bottom
+			: Infinity;
+		if (previous.length === 0 || below <= FOLLOW_SLACK_PX) {
 			reveal(fresh[0]);
 		} else {
 			unseen += fresh.length;
@@ -139,7 +165,7 @@
 	};
 </script>
 
-<div class="relative flex min-h-40 flex-1 flex-col">
+<div class="relative flex min-h-24 flex-1 flex-col">
 	<!-- A scrolling region must be reachable with Tab so keyboard users can scroll it. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
@@ -219,6 +245,7 @@
 			</p>
 		{/each}
 	</div>
+	<p class="sr-only" role="status">{announcement}</p>
 	{#if unseen > 0}
 		<Button
 			variant="outline"

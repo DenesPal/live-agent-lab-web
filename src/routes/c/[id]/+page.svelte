@@ -64,10 +64,12 @@
 		<p class="text-destructive mb-2">{c.error}</p>
 	{/if}
 
-	<ConversationView
-		fragments={data.fragments}
-		toolCalls={data.toolCalls}
-		drafts={data.drafts}
-		issueCards={data.issueCards}
-	/>
+	{#key c.id}
+		<ConversationView
+			fragments={data.fragments}
+			toolCalls={data.toolCalls}
+			drafts={data.drafts}
+			issueCards={data.issueCards}
+		/>
+	{/key}
 </section>

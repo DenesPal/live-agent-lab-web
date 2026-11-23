@@ -11,12 +11,15 @@
 	let {
 		fragments,
 		live = false,
-		muted = false
+		muted = false,
+		startAtEnd = false
 	}: {
 		fragments: readonly TranscriptFragment[];
 		live?: boolean;
 		/** The mic is muted: the empty state shouldn't invite talking. */
 		muted?: boolean;
+		/** Open at the latest words, even when the conversation isn't live (read back from the end). */
+		startAtEnd?: boolean;
 	} = $props();
 
 	let container: HTMLElement | undefined = $state();
@@ -91,6 +94,8 @@
 		else if (atBottom) toBottom();
 	}
 
+	let opened = false;
+
 	// Follow the conversation while it's live, unless the reader has scrolled up to read back.
 	$effect(() => {
 		if (!container) return;
@@ -98,7 +103,16 @@
 		void fragments.reduce((n, f) => n + f.text.length, 0);
 		void live;
 		// Only content (or live) changes re-run this; scrolling back down must not.
-		untrack(settle);
+		untrack(() => {
+			if (!opened) {
+				opened = true;
+				if (startAtEnd) {
+					toBottom();
+					return;
+				}
+			}
+			settle();
+		});
 	});
 
 	// A taller or shorter view (window resize, panels above opening) moves the bottom edge.

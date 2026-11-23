@@ -41,7 +41,7 @@
 				</Dialog.Close>
 			</header>
 			<div class="flex min-h-0 flex-1 flex-col px-4">
-				<Transcript {fragments} {live} {muted} />
+				<Transcript {fragments} {live} {muted} startAtEnd />
 			</div>
 		</Dialog.Content>
 	</Dialog.Portal>

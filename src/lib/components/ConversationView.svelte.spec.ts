@@ -65,6 +65,16 @@ describe('ConversationView', () => {
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	});
 
+	it('lets the open transcript announce the speech instead of the strip', async () => {
+		render(ConversationView, { fragments: history, live: true });
+		const announcing = () =>
+			document.querySelectorAll('[aria-live="polite"]:not([role="status"])').length;
+		expect(announcing()).toBe(1);
+		await fireEvent.click(screen.getByRole('button', { name: 'Open full transcript' }));
+		expect(announcing()).toBe(1);
+		expect(document.querySelector('[role="dialog"] [aria-live="polite"]')).not.toBeNull();
+	});
+
 	it('leaves the work as it was while speech streams in', async () => {
 		const toolCalls = [
 			{

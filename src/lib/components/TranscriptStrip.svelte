@@ -11,11 +11,14 @@
 		fragments,
 		live = false,
 		muted = false,
+		quiet = false,
 		onopen
 	}: {
 		fragments: readonly TranscriptFragment[];
 		live?: boolean;
 		muted?: boolean;
+		/** The full transcript is open and announces the speech: don't say it twice. */
+		quiet?: boolean;
 		onopen: () => void;
 	} = $props();
 
@@ -32,7 +35,7 @@
 	role="group"
 	aria-label="Latest speech"
 >
-	<div aria-live={live ? 'polite' : 'off'} aria-atomic="false" class="grid gap-1">
+	<div aria-live={live && !quiet ? 'polite' : 'off'} aria-atomic="false" class="grid gap-1">
 		{#if lastAssistant}
 			<div class="assistant flex gap-2">
 				<span
