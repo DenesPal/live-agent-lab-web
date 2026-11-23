@@ -143,6 +143,7 @@ describe('backendPrompt', () => {
 			expect(text).toContain('as Markdown, in a work panel');
 			// A spoken lead first, then lists and links in Markdown.
 			expect(text).toContain('one or two short, plain sentences');
+			expect(text).toContain('the Markdown after it is for the screen');
 			expect(text).toContain('bullet or numbered lists');
 			expect(text).toContain('[text](https://…)');
 			// The old rule that forbade formatting is gone.

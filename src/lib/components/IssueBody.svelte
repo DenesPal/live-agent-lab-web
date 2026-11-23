@@ -74,6 +74,9 @@
 	}
 	.body :global(table) {
 		border-collapse: collapse;
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
 	}
 	.body :global(:is(th, td)) {
 		padding: 0.2rem 0.5rem;

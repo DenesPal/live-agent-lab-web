@@ -195,7 +195,7 @@ describe('WorkPanel', () => {
 		expect(answer?.querySelectorAll('td')).toHaveLength(2);
 	});
 
-	it('shows plain text, a single line break and a lone line as written (#116)', () => {
+	it('keeps a single line break inside a paragraph (#116)', () => {
 		const { container } = render(WorkPanel, {
 			toolCalls: [reply('m', 'First line\nSecond line')]
 		});
