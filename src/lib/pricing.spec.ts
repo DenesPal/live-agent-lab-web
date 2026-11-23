@@ -158,6 +158,13 @@ describe('estimateCost', () => {
 		expect(e.voice?.mayBeIncomplete).toBe(true);
 	});
 
+	it('prices an older conversation without usage by its length, as the default model', () => {
+		const e = estimateCost({ startedAt: 0, endedAt: 60_000 })!;
+		expect(e.voice).toMatchObject({ source: 'length', modelAssumed: true, model: 'gpt-live-1.1' });
+		expect(e.usd).toBeCloseTo(0.05, 10);
+		expect(e.reasoningRecorded).toBe(false);
+	});
+
 	it('is undefined without any usage', () => {
 		expect(estimateCost({})).toBeUndefined();
 		expect(estimateCost({ usage: { total_tokens: 3 } })).toBeUndefined();

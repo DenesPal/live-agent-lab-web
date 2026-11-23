@@ -24,7 +24,7 @@ describe('ConversationMeta', () => {
 		expect(line(container)).toMatch(/ · 10 min · Stopped · read-only · Estimated cost: ≈ \$0\.50$/);
 	});
 
-	it('shows no cost when an older conversation has no usage', () => {
+	it('prices an older conversation without usage by its length, with the default model', () => {
 		const { container } = render(ConversationMeta, {
 			conversation: conversation({
 				usage: undefined,
@@ -32,7 +32,21 @@ describe('ConversationMeta', () => {
 				backendUsage: undefined
 			})
 		});
-		expect(line(container)).toMatch(/ · 10 min · Stopped · read-only$/);
+		// 10 min × $0.05.
+		expect(line(container)).toMatch(/ · read-only · Estimated cost: ≈ \$0\.50$/);
+	});
+
+	it('shows no cost without usage or an end time', () => {
+		const { container } = render(ConversationMeta, {
+			conversation: conversation({
+				endedAt: undefined,
+				endReason: undefined,
+				usage: undefined,
+				voiceModel: undefined,
+				backendUsage: undefined
+			})
+		});
+		expect(line(container)).toMatch(/ · not ended · read-only$/);
 		expect(container.querySelector('button')).toBeNull();
 	});
 

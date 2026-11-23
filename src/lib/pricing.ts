@@ -138,7 +138,17 @@ export function estimateCost(
 	// Set from #88 on, so a conversation without it is older and has no voice model or reasoning usage.
 	const recordedModel = c.voiceModel?.trim();
 	const reasoningRecorded = c.backendUsage !== undefined;
-	if (!seconds && !recordedModel && !reasoningRecorded && c.summaryUsage === undefined) {
+	const length =
+		c.endedAt !== undefined && c.startedAt !== undefined
+			? Math.max(0, (c.endedAt - c.startedAt) / 1000)
+			: undefined;
+	if (
+		!seconds &&
+		length === undefined &&
+		!recordedModel &&
+		!reasoningRecorded &&
+		c.summaryUsage === undefined
+	) {
 		return undefined;
 	}
 
@@ -156,16 +166,12 @@ export function estimateCost(
 			mayBeIncomplete,
 			usd: price && (seconds.active * price.active + seconds.standby * price.standby) / 60
 		};
-	} else if (recordedModel) {
-		// The session ended before any usage report (dropped early, or session.closed timed out):
-		// the time was still billed, so fall back to the conversation's length, never $0.
-		const length =
-			c.endedAt !== undefined && c.startedAt !== undefined
-				? Math.max(0, (c.endedAt - c.startedAt) / 1000)
-				: undefined;
+	} else if (recordedModel || length !== undefined) {
+		// No usage report (dropped early, session.closed timed out, or an older conversation
+		// without one): the time was still billed, so fall back to the conversation's length, never $0.
 		voice = {
 			model,
-			modelAssumed: false,
+			modelAssumed: !recordedModel,
 			activeSeconds: length ?? 0,
 			standbySeconds: 0,
 			source: length === undefined ? 'missing' : 'length',
