@@ -65,7 +65,8 @@ function outputJson(output: unknown): unknown {
 			return value;
 		}
 	}
-	return undefined;
+	// The last parse can have produced the object; only an unfinished string or list is a failure.
+	return typeof value === 'string' || Array.isArray(value) ? undefined : value;
 }
 
 /**

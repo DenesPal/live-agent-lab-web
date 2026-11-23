@@ -58,7 +58,7 @@
 	<IssueBody markdown={card.body} />
 	{#if card.labels.length}
 		<ul class="mt-2 flex flex-wrap gap-1.5">
-			{#each card.labels as label (label)}<li>
+			{#each card.labels as label, i (i)}<li>
 					<Badge variant="outline" class="font-normal">{label}</Badge>
 				</li>{/each}
 		</ul>

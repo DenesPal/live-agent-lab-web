@@ -94,6 +94,11 @@ describe('issueFromOutput', () => {
 		expect(issueFromOutput(JSON.parse(issueJson()))).toEqual(expected);
 	});
 
+	it('reads content blocks that arrive as JSON text', () => {
+		const wrapped = JSON.stringify([{ type: 'text', text: issueJson() }]);
+		expect(issueFromOutput(wrapped)?.title).toBe('Login page');
+	});
+
 	it('rejects replies that are not an issue', () => {
 		expect(issueFromOutput('Not Found')).toBeUndefined();
 		expect(issueFromOutput(issueJson({ title: '' }))).toBeUndefined();

@@ -42,6 +42,11 @@ describe('GithubIssueCard', () => {
 		expect(container.textContent).not.toContain('Draft');
 	});
 
+	it('renders labels that look the same', () => {
+		const { container } = render(GithubIssueCard, { card: card({ labels: ['…AAAA', '…AAAA'] }) });
+		expect(container.querySelectorAll('ul.flex li')).toHaveLength(2);
+	});
+
 	it('marks closed and newly created issues', () => {
 		const closed = render(GithubIssueCard, { card: card({ state: 'closed' }) });
 		expect(closed.container.querySelector('.state')?.textContent?.trim()).toBe('Closed');
