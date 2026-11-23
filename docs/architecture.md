@@ -278,6 +278,8 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
 - One `POST /v1/responses` with `text.format` = strict JSON schema
   `{ summary, title, project_memory, global_memory_changed, global_memory }`. Input:
   the transcript (with tool calls), both memory documents, fenced in tags.
+  It sends `store: false` (#79): nothing reads the response back (no
+  `previous_response_id`), so OpenAI has no reason to keep it.
 - The summary goes on the conversation (`updateConversation`), shown at the
   top of the read-only view and as the sidebar tooltip; the next session's
   voice prompt gets it as the recap.

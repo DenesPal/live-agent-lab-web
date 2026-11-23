@@ -356,7 +356,8 @@
 					<li>While talking: your voice, and the results of the colleague's tools.</li>
 					<li>
 						Afterwards (or on the next app open, if a reload cut the conversation off): the
-						transcript and memory, to write the summary and update memory.
+						transcript and memory, to write the summary and update memory. That request tells OpenAI
+						not to store the response; its usual abuse-monitoring retention still applies.
 					</li>
 				</ul>
 				<p>

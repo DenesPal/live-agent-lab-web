@@ -245,6 +245,8 @@ export async function runStopHook(
 			headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deps.apiKey}` },
 			body: JSON.stringify({
 				model: deps.model,
+				// One-off call: nothing reads it back (no previous_response_id), so OpenAI needn't keep it.
+				store: false,
 				instructions: SUMMARY_INSTRUCTIONS,
 				input: summaryInput({
 					projectName: project.name,
