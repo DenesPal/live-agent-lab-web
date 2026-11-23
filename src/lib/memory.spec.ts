@@ -213,6 +213,12 @@ describe('mergeMemory', () => {
 		expect(out).toContain('static only');
 	});
 
+	it('keeps a new fact next to an edit both sides made', () => {
+		expect(
+			mergeMemory('- uses Redis\n', '- uses Redis 7\n', '- uses Redis 7\n- uses Redis cluster\n')
+		).toBe('- uses Redis 7\n- uses Redis cluster\n');
+	});
+
 	it('keeps a line moved meanwhile when the rewrite reworded it in place', () => {
 		expect(
 			mergeMemory('- a\n- b\n- c\n- x\n', '- x\n- a\n- b\n- c\n', '- a\n- b\n- c\n- x reworded\n')
