@@ -14,6 +14,8 @@ The PoC is **backend-less**, for personal use or one friend:
 
 - Static SvelteKit app, no server.
 - Each user pastes **their own** OpenAI API key (and GitHub token) in Settings.
+  A ChatGPT subscription login can't stand in for the key: GPT-Live refuses
+  it ([auth-spike-findings.md](auth-spike-findings.md), #51).
 - All state lives in the browser.
 
 Out of scope for the PoC: multi-user, hosted backend, mobile, cross-device sync,
@@ -646,9 +648,9 @@ as its own issue. What we know:
   refused every Codex-client token with 403, and the official plan-route
   token with 401 (`rejected_by_access_enforcement`). OpenAI's plan-usage
   docs say audio input and transcription are unsupported, and don't mention
-  realtime or GPT-Live. (The Realtime API did answer an SDP offer for the
-  plan token, but that is undocumented and untested with media, so we don't
-  build on it; see the findings.)
+  realtime or GPT-Live. The Realtime API opens a session for the plan
+  token but fails every response with `server_error` (script 07; an API key
+  works with the same script), so it's no way around this either.
 - **A sanctioned route for reasoning exists, with limits.** "Sign in with
   ChatGPT", plan usage for open-source and locally hosted apps
   ([docs](https://developers.openai.com/siwc/token-sharing-open-source)),

@@ -1,0 +1,11 @@
+# 01-06 need nothing beyond the Python standard library (3.9+).
+#
+# Required for 07_realtime_conversation.py:
+websockets==15.0.1
+#
+# Optional:
+#   aiortc   - if installed, the live-session checks send a real WebRTC SDP offer
+#              instead of the generated stdlib one.
+#   certifi  - if installed, used as the CA bundle (helps python.org builds on macOS).
+#
+# pip install aiortc certifi
