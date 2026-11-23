@@ -12,6 +12,10 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # One automatic review per PR (#111). Pushes after the first review are
+    # not reviewed again; the coding agent comments `@coderabbitai review`
+    # when its follow-up changes are significant (see AGENTS.md).
+    auto_incremental_review: false
 
   # Generated output, lockfile noise, the local-only spike, and docs/
   # (skipped for now to save reviews; docs/architecture.md is still read as

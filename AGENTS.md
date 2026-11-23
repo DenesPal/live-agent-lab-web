@@ -45,13 +45,17 @@ the loop that works:
    the issue text and this file, not your own reasoning, so it isn't
    anchored on it. Fix everything it finds; if you disagree with a finding,
    say why in the PR. Then push once and open the PR.
-5. **Apply CodeRabbit's review in one push.** CodeRabbit reviews every push
-   automatically. It is rate-limited (about 10 reviews an hour across all
-   PRs on the current plan) and paid, so wait for its review, then fix all
-   its findings in a single push. Don't push small follow-ups one by one.
-   Comment `@coderabbitai review` only when a re-review is really needed.
-   `.coderabbit.yaml` excludes `docs/`, so a PR that only changes files
-   there gets no CodeRabbit review and doesn't wait for one.
+5. **Apply CodeRabbit's review in one push.** CodeRabbit reviews a PR
+   automatically once, when it is opened or marked ready for review
+   (`auto_incremental_review` is off, so later pushes are not reviewed). It
+   is rate-limited (about 10 reviews an hour across all PRs on the current
+   plan) and paid, so wait for that review, then fix all its findings in a
+   single push; don't push small follow-ups one by one. If that push, or
+   any later one, changes logic (not nits, tests or docs), comment
+   `@coderabbitai review` once on it to get a re-review. The `path_filters`
+   in `.coderabbit.yaml` exclude `docs/` and some generated or vendored
+   files, so a PR whose changed files are all excluded gets no CodeRabbit
+   review and doesn't wait for one.
 6. **Never merge.** Report the PR with the review outcome, CodeRabbit and CI
    status, and what wasn't verified live (anything that needs a real key, a
    microphone or api.openai.com). Only the owner, or a coordinating agent
@@ -67,12 +71,17 @@ When you hand issues to other agents instead of coding yourself:
   or `src/lib/live/session.ts`) run one after another.
 - Give each agent one issue, the files it may touch, and what is already
   decided, so it doesn't have to ask.
-- Merge only when the PR's own changes have had a fresh-context review,
-  CodeRabbit has reviewed them (unless the PR only touches `docs/`), CI is
-  green on the latest commit and the branch is up to date with `main`. A
-  merge of `main` without conflict edits needs neither review again, and
-  CodeRabbit fix commits need no new fresh-context review unless they
-  change behaviour. Otherwise send the PR back with what's missing.
+- Merge only when the PR's own changes have had a fresh-context review that
+  covers the latest commit, CodeRabbit has done its first (automatic)
+  review with its findings addressed (unless every changed file is
+  excluded by `path_filters` in `.coderabbit.yaml`, such as a PR that only
+  touches `docs/`), CI is green on the latest commit and the branch is up
+  to date with `main`. "Covers the latest commit" means every commit since that review
+  is either a merge of `main` without conflict edits or a CodeRabbit fix
+  that doesn't change behaviour. CodeRabbit does not have to review the
+  latest commit; it only does when the coding agent commented
+  `@coderabbitai review` after significant logic changes, and then that
+  review must be in too. Otherwise send the PR back with what's missing.
 - After each wave, update `docs/handoff.md` (local and git-ignored; create
   it if missing, never commit it) and collect open questions for the owner
   into one message.
