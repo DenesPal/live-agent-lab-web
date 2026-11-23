@@ -98,6 +98,9 @@ When you hand issues to other agents instead of coding yourself:
   `src/lib/redact.ts`); obvious fakes in `*.spec.ts` are fine.
 - Unknown API events: log once in dev, never throw.
 - Keep `spike/` untouched and uncommitted.
+- No AI-tool attribution in commits, PRs or GitHub comments: no
+  `Co-Authored-By`/`Claude-Session` trailers, "Generated with …" footers or
+  session links (`.claude/settings.json` turns it off for Claude Code).
 - When a decision changes, update `docs/architecture.md` in the same PR.
 
 ## Commands
