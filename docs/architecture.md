@@ -593,46 +593,52 @@ Parked in issue #18:
 
 Parked separately (not part of #18):
 
-### Hybrid auth: credits for voice, ChatGPT login for reasoning (#62, parked)
+### Hybrid auth: credits for voice, ChatGPT plan for reasoning (#62, parked)
 
 **Idea (owner, 2026-11-23):** pay for the voice session with an API key
-backed by the ChatGPT Pro/Business API credit, and run the reasoning calls
-under a Codex-style ChatGPT login, so they draw on the subscription instead.
+(ideally covered by the ChatGPT Pro/Business API credit), and run the
+reasoning calls on the user's ChatGPT plan instead.
 
-**Decision: parked.** Rely on the API credit instead. Reasons:
+**Decision: parked until the plan-route test (script 06, #51) has run.**
+Rely on the API credit meanwhile. What we know:
 
+- **Voice stays on the API key.** In the auth spike (#51, PR #61), GPT-Live
+  refused every ChatGPT login token with 403. OpenAI's plan-usage docs cover
+  text only and don't mention realtime or GPT-Live.
+- **A sanctioned route for reasoning exists, with limits.** "Sign in with
+  ChatGPT", plan usage for open-source and locally hosted apps
+  ([docs](https://developers.openai.com/siwc/token-sharing-open-source)),
+  needs no partner approval. The app registers its own client on first
+  sign-in (`dynamic_agent_client`, a stable `ext_agent_host_id`) and asks
+  for `chatgpt.tokens.use.direct`. The token then works on the public
+  `/v1/responses` with `store: false` and `stream: true`, and function tools
+  are allowed. Hosted MCP, file search and Code Interpreter are not, and web
+  search depends on the model and account. Borrowing Codex's client instead
+  (the first spike run) would mean posing as Codex, so that stays out.
 - **The architecture would have to change.** Today GPT-Live's Responses
   delegation runs the reasoning model inside the session, on OpenAI's side,
-  billed to the session's key (§2). Splitting the billing means dropping
-  delegation and routing every reasoning call ourselves. The browser would
-  have to receive the voice model's requests, call the reasoning model with
-  another credential and handle its tool calls. GitHub MCP and web search are
-  hosted by OpenAI today, and whether the Codex backend supports them is
-  untested. That's a large rewrite of `src/lib/live` and the tool loop for a
-  saving the credit already gives. Only the stop hook's summary and memory
-  calls (§2, already plain Responses calls from the browser) could switch
-  credentials on their own, but they are a small part of usage and would
-  still need the token below.
-- **The ChatGPT token isn't ours to use.** The auth spike (#51, PR #61) got
-  its tokens from Codex's own OAuth client. Using them from this app means
-  posing as the Codex client, a terms-of-service risk, and the
-  `chatgpt.com/backend-api/codex` routes are
-  undocumented, with no SLA. The same token is refused by the public API
-  (`/v1/models` 403, `/v1/live/sessions` 403). Whether a browser could even
-  call the Codex backend (CORS) was not tested.
-- **The subscription route serves Codex.** The Codex backend is built for
-  Codex, and the one model the spike recorded from its list was a coding
-  model. And the API credit and the subscription are separate pools: OpenAI
-  says the credit doesn't raise ChatGPT or Codex limits, so it can't
-  subsidise a Codex-login route either.
-- **The legitimate option, "Sign in with ChatGPT" with our own client ID,
-  isn't open to us.** OpenAI offers it only to select commercial partners.
+  billed to the session's key (§2). Moving reasoning to the plan means
+  taking delegation out of the session and running the loop ourselves: the
+  voice model hands requests to the browser (it's untested whether GPT-Live
+  supports that beyond a function tool), the browser calls `/v1/responses`
+  with the plan token, and runs the tools. GitHub would have to become our
+  own function tools calling the GitHub API, since hosted MCP isn't
+  allowed. The stop hook's summary and memory calls (§2) are already plain
+  Responses calls from the browser, so they are the easy first candidate.
+- **The SPA is a poor fit for the sign-in.** The redirect must be
+  `http://127.0.0.1:<port>/auth/callback`, so only a copy served on
+  127.0.0.1 could receive it, and hosted websites need OpenAI's interest
+  form instead. The docs also say tokens don't belong in browser storage,
+  which is where this app keeps everything. Whether `auth.openai.com`
+  allows the token exchange from a browser (CORS) is untested. A local
+  helper process, or the Docker setup, would be the realistic home for it.
 
-**What is legitimately feasible:** the credit itself. With Pro or Business,
-one normal project key pays for voice and reasoning from the monthly credit,
-with no code change (README → OpenAI API key). The reasoning model is
-already a setting (`reasoningModel`, global with a per-project override), so
-a cheaper model can cut usage further.
+**What is feasible now:** the credit. With Pro or Business, one normal
+project key pays for voice and reasoning from the monthly credit, with no
+code change (README → OpenAI API key). The reasoning model is already a
+setting (`reasoningModel`, global with a per-project override), so a cheaper
+model can cut usage further.
 
-Revisit if OpenAI opens "Sign in with ChatGPT" to independent apps, or
-documents an API that bills ChatGPT plans directly.
+**Next step if 06 passes:** a separate spike for the stop hook only. Sign in
+through the plan route in a local setup, run its summary call on the plan,
+and measure what it saves before touching the live session.
