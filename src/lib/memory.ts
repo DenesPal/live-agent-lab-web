@@ -107,17 +107,15 @@ const counts = (lines: readonly string[]) => {
 
 const words = (line: string) => new Set(line.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
-/** Word overlap (Jaccard) of two lines, 0 to 1. Blank or punctuation-only lines score 0. */
-function similarity(a: string, b: string): number {
-	const x = words(a);
-	const y = words(b);
+/** Word overlap (Jaccard) of two word sets, 0 to 1. Blank or punctuation-only lines score 0. */
+function similarity(x: ReadonlySet<string>, y: ReadonlySet<string>): number {
 	if (x.size === 0 || y.size === 0) return 0;
 	let both = 0;
 	for (const w of x) if (y.has(w)) both++;
 	return both / (x.size + y.size - both);
 }
 
-/** Lines at least this similar are taken as two wordings of one line. */
+/** Lines at least this similar (word overlap) are taken as two wordings of one line. */
 const SAME_LINE = 0.5;
 
 /**
@@ -130,21 +128,29 @@ const SAME_LINE = 0.5;
  * - Where the rewrite changed lines nobody else touched, its change applies.
  * - Where both changed the same stretch of lines, the other writer's version
  *   of that stretch stays and none of the rewrite's deletions there apply.
- *   Each new line of the rewrite there is matched by wording: a rewording of
- *   a line changed meanwhile is dropped (that change wins), a rewording of an
- *   untouched line replaces it, and anything else is added after the stretch.
+ *   A rewrite line already in either document counts as a move. Each other
+ *   new line is paired by word overlap with the base line it most likely
+ *   rewords: a rewording of an untouched line replaces it, a rewording of a
+ *   line deleted meanwhile is dropped, a rewording of a line edited meanwhile
+ *   is dropped unless it has words neither version has (then it is added),
+ *   and anything else is added after the stretch.
  * - A line moved by the rewrite appears once, and not at all if it was
  *   edited or deleted meanwhile. A line both added appears once.
  *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
- * wording can still appear elsewhere. Nothing is lost; at worst a fact shows
- * up twice.
+ * wording can still appear elsewhere. Duplicates are preferred over losing a
+ * fact.
  */
 export function mergeMemory(base: string, current: string, proposed: string): string {
 	const b = docLines(base);
 	const c = docLines(current);
 	const p = docLines(proposed);
+
+	const same = (x: readonly string[], y: readonly string[]) =>
+		x.length === y.length && x.every((l, i) => l === y[i]);
+	if (same(b, c)) return finish(p);
+	if (same(b, p) || same(c, p)) return finish(c);
 
 	const ours = diffLines(b, c);
 	const theirs = diffLines(b, p);
@@ -154,7 +160,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		return finish([...c, ...p.filter((l) => l.trim() && !known.has(l))]);
 	}
 
-	const touched = (i: number) => ours.some((o) => o.start <= i && i < o.end);
+	const baseSet = new Set(b);
+	const currentSet = new Set(c);
+	const baseWords = b.map(words);
 	// An addition inside a range changed meanwhile goes after that range.
 	const after = (at: number) => ours.find((o) => o.start < at && at < o.end)?.end ?? at;
 
@@ -176,30 +184,47 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		}
 		// Both changed this stretch: keep the other writer's version, take the rewrite's lines one by one.
 		const theirLines = overlapping.flatMap((o) => o.lines);
-		const free = new Set<number>();
-		for (let i = h.start; i < h.end; i++) free.add(i);
+		const fresh: { line: string; w: Set<string> }[] = [];
 		const added: string[] = [];
 		for (const line of h.lines) {
 			const same = theirLines.indexOf(line);
-			if (same >= 0) {
+			if (same >= 0)
 				theirLines.splice(same, 1); // the same change on both sides
-				continue;
-			}
-			let best = -1;
-			let score = SAME_LINE;
-			for (const i of free) {
-				const s = similarity(line, b[i]);
-				if (s >= score && (best < 0 || s > score)) {
-					best = i;
-					score = s;
-				}
-			}
-			if (best < 0) added.push(line);
-			else {
-				free.delete(best);
-				if (!touched(best)) kept.push({ start: best, end: best + 1, lines: [line] });
-			}
+			// A line already in either document is a move: added, and the count pass keeps one copy.
+			else if (baseSet.has(line) || currentSet.has(line)) added.push(line);
+			else fresh.push({ line, w: words(line) });
 		}
+		// Pair each new line with the base line it most likely rewords, best pairs first.
+		const pairs: { n: number; i: number; score: number }[] = [];
+		fresh.forEach((f, n) => {
+			for (let i = h.start; i < h.end; i++) {
+				const score = similarity(f.w, baseWords[i]);
+				if (score >= SAME_LINE) pairs.push({ n, i, score });
+			}
+		});
+		pairs.sort((x, y) => y.score - x.score || x.n - y.n || x.i - y.i);
+		const pairedLine = new Map<number, number>();
+		const usedBase = new Set<number>();
+		for (const { n, i } of pairs) {
+			if (pairedLine.has(n) || usedBase.has(i)) continue;
+			pairedLine.set(n, i);
+			usedBase.add(i);
+		}
+		fresh.forEach((f, n) => {
+			const i = pairedLine.get(n);
+			if (i === undefined) return void added.push(f.line);
+			const mine = ours.filter((o) => o.start <= i && i < o.end);
+			if (mine.length === 0) {
+				kept.push({ start: i, end: i + 1, lines: [f.line] }); // rewords an untouched line
+				return;
+			}
+			const versions = mine.flatMap((o) => o.lines);
+			// Deleted meanwhile: the rewording goes too. Edited meanwhile: the edit wins, unless
+			// the rewording carries words neither version has (a new fact), which is then added.
+			if (versions.length === 0) return;
+			const known = new Set([...baseWords[i], ...versions.flatMap((l) => [...words(l)])]);
+			if ([...f.w].some((w) => !known.has(w))) added.push(f.line);
+		});
 		if (added.length > 0) {
 			const at = after(h.end);
 			kept.push({ start: at, end: at, lines: added });

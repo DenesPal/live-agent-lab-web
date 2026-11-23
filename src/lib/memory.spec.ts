@@ -66,13 +66,24 @@ describe('mergeMemory', () => {
 	});
 
 	it('prefers the edit made meanwhile when both changed the same line', () => {
-		expect(mergeMemory(base, '- a\n- b mine\n- c\n- d\n', '- a\n- b model\n- c\n- d\n')).toBe(
-			'- a\n- b mine\n- c\n- d\n'
+		const doc = '- team of two\n- launch on Friday\n- uses SvelteKit\n';
+		const edited = '- team of two\n- launch on Monday\n- uses SvelteKit\n';
+		// The rewrite only reworded the line: the edit wins.
+		expect(mergeMemory(doc, edited, '- team of two\n- launch: Friday\n- uses SvelteKit\n')).toBe(
+			edited
 		);
+		// The rewording carries a new fact: it is added after the edit, so nothing is lost.
+		expect(
+			mergeMemory(doc, edited, '- team of two\n- launch on Friday at 5pm\n- uses SvelteKit\n')
+		).toBe('- team of two\n- launch on Monday\n- launch on Friday at 5pm\n- uses SvelteKit\n');
 		// Deleted meanwhile, reworded by the rewrite: stays deleted.
-		expect(mergeMemory(base, '- a\n- c\n- d\n', '- a\n- b model\n- c\n- d\n')).toBe(
-			'- a\n- c\n- d\n'
-		);
+		expect(
+			mergeMemory(
+				doc,
+				'- team of two\n- uses SvelteKit\n',
+				'- team of two\n- launch on Friday at 5pm\n- uses SvelteKit\n'
+			)
+		).toBe('- team of two\n- uses SvelteKit\n');
 	});
 
 	it('keeps a new line from the rewrite next to a line edited meanwhile', () => {
@@ -130,19 +141,25 @@ describe('mergeMemory', () => {
 	});
 
 	it('applies a rewording of an untouched line next to a line edited meanwhile', () => {
-		expect(
-			mergeMemory('- a\n- b\n- c\n', '- a\n- b user\n- c\n', '- a\n- b model\n- c model\n')
-		).toBe('- a\n- b user\n- c model\n');
-		expect(
-			mergeMemory('- a\n- b\n- c\n', '- a\n- b user\n- c\n', '- a\n- b model\n- new\n- c\n')
-		).toBe('- a\n- b user\n- new\n- c\n');
+		const doc = '- a\n- launch on Friday\n- uses SvelteKit\n';
+		const edited = '- a\n- launch on Monday\n- uses SvelteKit\n';
+		expect(mergeMemory(doc, edited, '- a\n- launch: Friday\n- uses SvelteKit 5\n')).toBe(
+			'- a\n- launch on Monday\n- uses SvelteKit 5\n'
+		);
+		expect(mergeMemory(doc, edited, '- a\n- launch: Friday\n- new\n- uses SvelteKit\n')).toBe(
+			'- a\n- launch on Monday\n- new\n- uses SvelteKit\n'
+		);
 	});
 
 	it('keeps every fact when the rewrite reshapes a stretch edited meanwhile', () => {
 		// A new bullet before a line edited meanwhile: the new bullet stays, the rewording goes.
-		expect(mergeMemory('- x\n- y\n', '- X mine\n- y\n', '- w new\n- x reworded\n- y\n')).toBe(
-			'- X mine\n- w new\n- y\n'
-		);
+		expect(
+			mergeMemory(
+				'- launch on Friday\n- y\n',
+				'- launch on Monday\n- y\n',
+				'- w new\n- launch: Friday\n- y\n'
+			)
+		).toBe('- launch on Monday\n- w new\n- y\n');
 		// The rewrite deleted a line and reworded the next: the rewording applies, the deletion doesn't.
 		expect(mergeMemory('- x\n- y\n- z\n', '- X mine\n- y\n- z\n', '- y reworded\n- z\n')).toBe(
 			'- X mine\n- y reworded\n- z\n'
@@ -159,6 +176,41 @@ describe('mergeMemory', () => {
 				'- w\n- x one!\n- y two!\n- z three!\n'
 			)
 		).toBe('- x one!\n- y mine\n- z three!\n- w\n');
+	});
+
+	it('keeps an untouched line the rewrite moved when a similar line was changed meanwhile', () => {
+		const doc = '- Anna owns the frontend\n- launch on Friday\n- Ben owns the frontend\n';
+		expect(
+			mergeMemory(
+				doc,
+				'- launch on Friday\n- Ben owns the frontend\n',
+				'- Ben owns the frontend\n- Anna owns the frontend now\n- launch on Friday\n'
+			)
+		).toBe('- Ben owns the frontend\n- launch on Friday\n');
+		expect(
+			mergeMemory(
+				'- meeting on Monday\n- budget 5k\n- demo on Monday\n',
+				'- meeting on Tuesday\n- budget 5k\n- demo on Monday\n',
+				'- demo on Monday\n- meeting on Monday 10am\n- budget 5k\n'
+			).split('\n')
+		).toContain('- demo on Monday');
+	});
+
+	it('keeps a fact the rewrite merged into a line edited meanwhile', () => {
+		expect(
+			mergeMemory(
+				'- a\n- Anna owns release\n- c\n',
+				'- a\n- Anna owns release (backup Ben)\n- c\n',
+				'- a\n- Anna owns release and QA\n- c\n'
+			)
+		).toBe('- a\n- Anna owns release (backup Ben)\n- Anna owns release and QA\n- c\n');
+		const out = mergeMemory(
+			'## Stack\n- deploys to Netlify\n- uses SvelteKit\n## Notes\n- static only\n',
+			'## Stack\n- deploys to Netlify via CLI\n- uses SvelteKit\n## Notes\n- static only\n',
+			'## Stack\n- deploys to Netlify, static only\n- uses SvelteKit\n'
+		);
+		expect(out).toContain('- deploys to Netlify via CLI');
+		expect(out).toContain('static only');
 	});
 
 	it('keeps a line moved meanwhile when the rewrite reworded it in place', () => {

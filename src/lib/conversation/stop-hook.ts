@@ -231,8 +231,8 @@ export async function runStopHook(
 		if (plausibleRewrite(projectDoc.body, out.project_memory)) {
 			await deps.updateMemory(project.id, (current) => {
 				const merged = mergeMemory(projectDoc.body, current, out.project_memory);
-				// Checked again against the live document: edits meanwhile can't add up to emptying it.
-				if (!plausibleRewrite(current, merged)) return current;
+				// Edits meanwhile plus the rewrite's deletions must not add up to emptying it.
+				if (!merged.trim() && current.trim()) return current;
 				projectMemoryChanged = merged.trimEnd() !== current.trimEnd();
 				return merged;
 			});
@@ -249,8 +249,8 @@ export async function runStopHook(
 		if (plausibleRewrite(globalDoc.body, out.global_memory)) {
 			await deps.updateMemory(GLOBAL_MEMORY, (current) => {
 				const merged = mergeMemory(globalDoc.body, current, out.global_memory);
-				// Checked again against the live document: edits meanwhile can't add up to emptying it.
-				if (!plausibleRewrite(current, merged)) return current;
+				// Edits meanwhile plus the rewrite's deletions must not add up to emptying it.
+				if (!merged.trim() && current.trim()) return current;
 				globalMemoryChanged = merged.trimEnd() !== current.trimEnd();
 				return merged;
 			});
