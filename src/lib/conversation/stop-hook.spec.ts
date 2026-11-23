@@ -325,6 +325,23 @@ describe('conversation titles', () => {
 		});
 	});
 
+	it('writes only the title when the summary comes back empty', async () => {
+		const store = await seeded();
+		await store.updateConversation('c1', { summary: 'Earlier summary.' });
+		const a = api({
+			summary: ' ',
+			title: 'Launch date',
+			project_memory: '- uses SvelteKit\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		await runStopHook(deps(store, a.fetch), 'c1', project);
+		expect(await store.getConversation('c1')).toMatchObject({
+			summary: 'Earlier summary.',
+			title: 'Launch date'
+		});
+	});
+
 	it('keeps the old title when the hook fails', async () => {
 		const store = await seeded();
 		await store.updateConversation('c1', { title: 'We will launch on Friday' });
@@ -339,7 +356,14 @@ describe('conversation titles', () => {
 		expect(cleanTitle('**Login bug triage**')).toBe('Login bug triage');
 		expect(cleanTitle('„Indulási dátum”')).toBe('Indulási dátum');
 		expect(cleanTitle('# Roadmap')).toBe('Roadmap');
+		expect(cleanTitle('"Launch date".')).toBe('Launch date');
+		expect(cleanTitle('Roadmap...')).toBe('Roadmap');
+		expect(cleanTitle('#41 title work')).toBe('#41 title work');
+		expect(cleanTitle('__init__ refactor')).toBe('__init__ refactor');
+		expect(cleanTitle('\u200b')).toBe('');
+		expect(cleanTitle('Beta\u200b launch')).toBe('Beta launch');
 		expect(cleanTitle(' ."" ')).toBe('');
+		expect(Array.from(cleanTitle('🚀'.repeat(80)))).toHaveLength(60);
 		const long = cleanTitle('word '.repeat(40));
 		expect(long.length).toBeLessThanOrEqual(60);
 		expect(long.endsWith('…')).toBe(true);
@@ -493,9 +517,10 @@ describe('helpers', () => {
 			global_memory: ''
 		};
 		expect(parseSummary(JSON.stringify(ok))).toEqual(ok);
+		// A missing title (an endpoint that ignores `strict`) costs only the title.
 		const untitled: Record<string, unknown> = { ...ok };
 		delete untitled.title;
-		expect(() => parseSummary(JSON.stringify(untitled))).toThrow('expected shape');
+		expect(parseSummary(JSON.stringify(untitled))).toEqual({ ...ok, title: '' });
 		expect(() => parseSummary('nope')).toThrow('not valid JSON');
 		// Valid JSON but not an object: the conversation's problem, not a crash.
 		for (const text of ['null', '42', '"text"']) {

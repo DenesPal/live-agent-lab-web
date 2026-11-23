@@ -139,7 +139,10 @@ export interface Conversation {
 	endedAt?: number;
 	/** Why the session ended: 'stopped', 'dropped', 'error', … */
 	endReason?: string;
-	/** Short label for the sidebar, from the first user words. */
+	/**
+	 * Short label for the sidebar: the stop hook's 3-5 word title (#41), or the
+	 * first user words until the hook has written one.
+	 */
 	title?: string;
 	/** Error message when the session failed. */
 	error?: string;

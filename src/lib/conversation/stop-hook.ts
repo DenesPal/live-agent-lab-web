@@ -171,31 +171,48 @@ export function parseSummary(text: string): SummaryOutput {
 	const o = json as Partial<Record<keyof SummaryOutput, unknown>>;
 	if (
 		typeof o.summary !== 'string' ||
-		typeof o.title !== 'string' ||
 		typeof o.project_memory !== 'string' ||
 		typeof o.global_memory_changed !== 'boolean' ||
 		typeof o.global_memory !== 'string'
 	) {
 		throw new StopHookError('The summary did not match the expected shape.');
 	}
-	return o as SummaryOutput;
+	// The title is cosmetic: an endpoint that ignores `strict` mustn't cost the summary and memory.
+	return { ...(o as SummaryOutput), title: typeof o.title === 'string' ? o.title : '' };
 }
 
 /** Longest title kept, in characters; the prompt asks for 3-5 words. */
 export const TITLE_LIMIT = 60;
 
+/** Quotes and markdown emphasis that can wrap a title. */
+const WRAPPERS = /^["'“”‘’„«»`*\s]+|["'“”‘’„«»`*\s]+$/g;
+
 /**
- * The model's title as one plain line for the sidebar: whitespace collapsed,
- * wrapping quotes and a final period dropped, capped at TITLE_LIMIT. '' when
- * nothing usable is left.
+ * The model's title as one plain line for the sidebar: control and invisible
+ * characters removed, whitespace collapsed, a markdown heading marker,
+ * wrapping quotes and final periods dropped, capped at TITLE_LIMIT
+ * characters. '' when nothing usable is left.
  */
 export function cleanTitle(text: string): string {
-	let t = text.replace(/\s+/g, ' ').trim();
-	t = t
-		.replace(/^["'“”‘’„«»`*_#\s]+|["'“”‘’„«»`*_\s]+$/g, '')
-		.replace(/\.$/, '')
-		.trim();
-	if (t.length > TITLE_LIMIT) t = `${t.slice(0, TITLE_LIMIT - 1).trimEnd()}…`;
+	let t = text
+		.replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.replace(/^#+\s+/, '');
+	// Repeat: `"Launch date".` needs the period, then the quote, removed.
+	for (let before = ''; before !== t;) {
+		before = t;
+		t = t
+			.replace(WRAPPERS, '')
+			.replace(/[.…]+$/, '')
+			.trim();
+	}
+	const chars = Array.from(t);
+	if (chars.length > TITLE_LIMIT)
+		t = `${chars
+			.slice(0, TITLE_LIMIT - 1)
+			.join('')
+			.trimEnd()}…`;
 	return t;
 }
 
