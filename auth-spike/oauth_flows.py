@@ -67,11 +67,21 @@ def browser_pkce_login(
     got = threading.Event()
     lock = threading.Lock()
 
-    def accept(q: dict[str, str]) -> str:
+    def accept(q: dict[str, str], pasted: bool = False) -> str:
         """Take a callback only if it belongs to this attempt and is complete.
-        Returns "ok", "error" (matching OAuth error) or a reason it was ignored."""
+        Returns "ok", "error" (matching OAuth error) or a reason it was ignored.
+        A pasted error page often has no state; it ends the attempt as a
+        failure (never a code exchange), so its error still gets recorded."""
+        if pasted and "error" in q and "state" not in q:
+            with lock:
+                if not got.is_set():
+                    result.update({k: v for k, v in q.items() if k in ("error", "error_description")})
+                    got.set()
+            return "error"
+        if "state" not in q:
+            return "ignored: it has no state parameter"
         if q.get("state") != state:
-            return "ignored: state does not match this login attempt (an older tab?)"
+            return "ignored: its state belongs to a different login attempt (an older tab?)"
         if "error" in q:
             kind = "error"
         elif q.get("code"):
@@ -142,9 +152,9 @@ def browser_pkce_login(
             if not line:
                 continue
             q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(line).query).items()}
-            outcome = accept(q)
+            outcome = accept(q, pasted=True)
             if outcome not in ("ok", "error"):
-                print(f"Pasted URL {outcome}. Paste the URL from this attempt's redirect.")
+                print(f"Pasted URL {outcome}. Paste the redirect or error page URL from this attempt.")
 
     threading.Thread(target=read_paste, daemon=True).start()
     got.wait(timeout_s)
@@ -217,7 +227,7 @@ def device_code_login(
     """
     r = http("POST", f"{issuer}/api/accounts/deviceauth/usercode", json_body={"client_id": client_id})
     data = r.json() if r.ok else None
-    if not data:
+    if not isinstance(data, dict) or not data:
         report.add(
             "Request a device user code",
             "FAIL",
@@ -226,14 +236,17 @@ def device_code_login(
             "(workspace accounts: an admin enables it).\n" + r.excerpt(),
         )
         return None
-    device_auth_id = data.get("device_auth_id")
-    user_code = data.get("user_code") or data.get("usercode")
+    def text(v: Any) -> Optional[str]:
+        return v if isinstance(v, str) and v else None
+
+    device_auth_id = text(data.get("device_auth_id"))
+    user_code = text(data.get("user_code")) or text(data.get("usercode"))
     try:
         interval = max(1.0, float(data.get("interval", 5)))
     except (TypeError, ValueError):
         interval = 5.0
     common.register_id(device_auth_id)
-    verify = data.get("verification_uri_complete") or data.get("verification_uri") or verification_url
+    verify = text(data.get("verification_uri_complete")) or text(data.get("verification_uri")) or verification_url
     report.add(
         "Request a device user code",
         "PASS" if device_auth_id and user_code else "FAIL",
@@ -255,11 +268,11 @@ def device_code_login(
     last_status: Optional[int] = None
     while True:
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining < 1:
             break
         time.sleep(min(interval, remaining))
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining < 1:  # too little left for a meaningful request
             break
         r = http(
             "POST",
@@ -275,20 +288,21 @@ def device_code_login(
         if r.ok:
             poll = r.json()
             if not isinstance(poll, dict):
-                report.add("Poll for device authorization", "FAIL", r.status, "2xx but not a JSON object:\n" + r.excerpt())
+                # This endpoint hands out a code and verifier, so its body is never printed.
+                report.add("Poll for device authorization", "FAIL", r.status, "2xx but not a JSON object")
                 return None
             break
         if r.status == 429:
             interval += 5
             continue
-        report.add("Poll for device authorization", "FAIL", r.status, r.excerpt())
+        report.add("Poll for device authorization", "FAIL", r.status, common.token_error_summary(r))
         return None
-    if not poll:
+    if poll is None:
         report.add("Poll for device authorization", "FAIL", None, "Timed out (codes expire after 15 min).")
         return None
 
-    code = poll.get("authorization_code")
-    verifier = poll.get("code_verifier")
+    code = text(poll.get("authorization_code"))
+    verifier = text(poll.get("code_verifier"))
     common.register_secret(code)
     common.register_secret(verifier)
     report.add(

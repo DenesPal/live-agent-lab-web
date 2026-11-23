@@ -17,6 +17,7 @@ import argparse
 import base64
 import datetime as dt
 import hashlib
+from http.client import HTTPException  # not `import http`: http() below shadows it
 import json
 import os
 import re
@@ -153,6 +154,7 @@ class Report:
     checks: list[Check] = field(default_factory=list)
 
     def add(self, name: str, status: str, http_status: Optional[int] = None, detail: str = "") -> None:
+        name = redact(name)
         detail = redact(detail.strip())
         check = Check(name, status, http_status, detail)
         self.checks.append(check)
@@ -251,6 +253,22 @@ def check_url(url: str) -> Optional[str]:
     return f"refused {parsed.scheme or '(no scheme)'}://{parsed.hostname or '?'}: only https, or http to localhost"
 
 
+def safe_url(url: str) -> str:
+    """scheme://host/path only: no user info, query or fragment in output."""
+    p = urllib.parse.urlsplit(url)
+    host = p.hostname or "?"
+    port = f":{p.port}" if _port_ok(p) and p.port else ""
+    return f"{p.scheme}://{host}{port}{p.path}"
+
+
+def _port_ok(p: urllib.parse.SplitResult) -> bool:
+    try:
+        p.port
+    except ValueError:
+        return False
+    return True
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never follow redirects: urllib would resend Authorization to the new origin."""
 
@@ -288,20 +306,25 @@ def http(
     req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
     try:
         with _opener().open(req, timeout=timeout) as resp:  # noqa: S310 - scheme checked above
-            raw = resp.read(max_body)
-            return HttpResult(resp.status, dict(resp.headers.items()), raw.decode("utf-8", "replace"))
+            hdr = dict(resp.headers.items())
+            try:
+                raw = resp.read(max_body)
+            except (OSError, ValueError, HTTPException) as read_err:
+                # e.g. an SSE stream cut off mid-way: keep the status, note the cut.
+                return HttpResult(resp.status, hdr, "", error=f"HTTP {resp.status}; body cut off ({type(read_err).__name__})")
+            return HttpResult(resp.status, hdr, raw.decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
         # 3xx lands here too, since redirects are not followed.
         hdr = dict(e.headers.items()) if e.headers else {}
         try:
             raw = e.read(max_body) if e.fp else b""
-        except (OSError, ValueError) as read_err:
+        except (OSError, ValueError, HTTPException) as read_err:
             return HttpResult(e.code, hdr, "", error=f"HTTP {e.code}; body unreadable ({type(read_err).__name__})")
         finally:
             e.close()
         return HttpResult(e.code, hdr, raw.decode("utf-8", "replace"))
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        return HttpResult(None, {}, "", error=f"{type(e).__name__}: {e}")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, HTTPException) as e:
+        return HttpResult(None, {}, "", error=redact(f"{type(e).__name__}: {e}"))
 
 
 # ---------------------------------------------------------------------------
@@ -443,6 +466,24 @@ def token_error_summary(r: HttpResult) -> str:
     return "\n".join(fields)
 
 
+def write_private_json(path: Path, data: Any) -> None:
+    """Write JSON atomically: a temp file next to `path` (mkstemp makes it 0600), then os.replace."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def save_tokens(path_str: Optional[str], tokens: dict[str, Any], account_id: Optional[str]) -> None:
     """Optionally save tokens (Codex auth.json shape) outside the repo, mode 0600."""
     if not path_str:
@@ -467,20 +508,7 @@ def save_tokens(path_str: Optional[str], tokens: dict[str, Any], account_id: Opt
     }
     # Write a 0600 temp file next to it, then swap it in, so a failed write
     # never leaves an existing login half-written.
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    write_private_json(path, data)
     print(f"Tokens saved to {path} (mode 0600). Re-check later with 02_codex_cli_login.py --auth-file {path}")
 
 
@@ -617,13 +645,18 @@ def check_token_claims(cred: Credential, report: Report) -> None:
         if not claims:
             continue
         any_jwt = True
-        auth = claims.get(AUTH_CLAIM) or {}
-        profile = claims.get(PROFILE_CLAIM) or {}
+        auth = claims.get(AUTH_CLAIM)
+        auth = auth if isinstance(auth, dict) else {}
+        profile = claims.get(PROFILE_CLAIM)
+        profile = profile if isinstance(profile, dict) else {}
         exp = claims.get("exp")
         exp_txt = "(none)"
         if isinstance(exp, (int, float)):
-            left = int(exp - time.time())
-            exp_txt = f"{dt.datetime.fromtimestamp(exp, dt.timezone.utc).isoformat()} ({left // 60} min left)"
+            try:
+                left = int(exp - time.time())
+                exp_txt = f"{dt.datetime.fromtimestamp(exp, dt.timezone.utc).isoformat()} ({left // 60} min left)"
+            except (OverflowError, OSError, ValueError):
+                exp_txt = f"{exp!r} (not a usable timestamp)"
         scopes = claims.get("scp") or claims.get("scope") or "(none)"
         if isinstance(scopes, list):
             scopes = " ".join(scopes)
@@ -746,11 +779,9 @@ def _responses_call(report: Report, name: str, url: str, headers: dict[str, str]
         report.add(name, "FAIL", r.status, r.excerpt())
         return
     events = _sse_events(r.body)
-    text = "".join(str(e.get("delta", "")) for e in events if e.get("type") == "response.output_text.delta")
-    terminal = next(
-        (e.get("type") for e in reversed(events) if e.get("type") in _TERMINAL_EVENTS),
-        None,
-    )
+    types = [e.get("type") if isinstance(e.get("type"), str) else "" for e in events]
+    text = "".join(str(e.get("delta", "")) for e, t in zip(events, types) if t == "response.output_text.delta")
+    terminal = next((t for t in reversed(types) if t in _TERMINAL_EVENTS), None)
     if terminal == "response.completed":
         report.add(name, "PASS", r.status, f"model said: {text[:80]!r}")
     elif terminal:
@@ -838,7 +869,7 @@ def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespa
     for u in opts.extra_live_url:
         refused = check_url(u)
         if refused:
-            report.add(f"Extra live URL {u}", "SKIP", None, refused)
+            report.add(f"Extra live URL {safe_url(u)}", "SKIP", None, refused)
         else:
             urls.append((u, "from --extra-live-url"))
     if opts.probe_backend and cred.kind == "chatgpt_oauth":
@@ -849,7 +880,7 @@ def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespa
     for url, origin in urls:
         for model in models:
             name = f"Create GPT-Live session [{origin}] {model}"
-            section(f"{name}: POST {url}")
+            section(f"{name}: POST {safe_url(url)}")
             if opts.no_session:
                 report.add(name, "SKIP", None, "--no-session")
                 continue
