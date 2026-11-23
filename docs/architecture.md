@@ -16,7 +16,9 @@ The PoC is **backend-less**, for personal use or one friend:
 - Each user pastes **their own** OpenAI API key (and GitHub token) in Settings.
   A ChatGPT subscription login can't stand in for the key: GPT-Live refuses
   it ([auth-spike-findings.md](auth-spike-findings.md), #51).
-- All state lives in the browser.
+- All state is stored in the browser; the app has no server of its own. Using
+  it still sends data to OpenAI, including the GitHub token when the GitHub
+  tools are on (§2).
 
 Out of scope for the PoC: multi-user, hosted backend, mobile, cross-device sync,
 reopening conversations, cost optimisation.
@@ -42,6 +44,19 @@ Browser (SvelteKit SPA)
   the page executes them and returns results.
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list
   as the function tools. The GitHub token is sent in the session config.
+- **What leaves the browser** (requests go to the API base URL, default OpenAI; the
+  Settings Data card and the README say the same, #75): the API key on every
+  request (`/v1/models`, `/v1/live/sessions`, `/v1/responses`); at Start, the
+  session config with both prompts (standing and project instructions, repo
+  names, global and project memory, the last recap) and, when the project
+  lists repos and a token is set, the GitHub token in the MCP tool's
+  `headers.Authorization`; the microphone audio over WebRTC (to the endpoint
+  in the SDP answer, usually OpenAI's even behind a custom API base); after a
+  conversation, its transcript, tool calls and both memory docs for the stop
+  hook (at once, or on the next app open after a reload cut it off). OpenAI
+  may keep what it receives under its own data policies. OpenAI makes the
+  GitHub MCP calls (`api.githubcopilot.com`) and web searches; the browser
+  talks to nothing else.
 - The API base URL is a setting (default `https://api.openai.com`); it must be
   https (plain http only for localhost), because the key is sent there.
 - Production upgrade path: a SvelteKit server endpoint that does only the
@@ -139,11 +154,17 @@ again per key and base, never before `apiBaseProblem()` passes, since the key
 is sent there. "Load models for this key" lists models for a typed, unsaved
 key at the saved API base, and is disabled while the base field has unsaved
 edits, so a key only goes to the saved address the field shows. The stored value stays a plain model id, so overrides behave as before
-(empty = global). Voice vs text models are guessed from the id (`live` /
-`realtime` tokens; embeddings, speech, image and moderation models are not
-text), but nothing is hidden: the rest sit under "Other models", "Other (type
-an id)…" accepts any id, a saved id the key doesn't list stays selectable, and
-when the list can't be fetched the fields fall back to text inputs.
+(empty = global). Each dropdown lists only the models that fit it (#72, #74):
+the voice model only voice models, the reasoning and summary models only text
+models. The kind is guessed from the id (`live` / `realtime` tokens are voice;
+embeddings, speech, image, moderation, completions-only, search and
+computer-use and deep-research models are not text). The list is newest
+first, by the `created` field of `/v1/models`, then by the id compared
+numerically (descending, so `gpt-6.10` before `gpt-6.2`), for ties or a list
+without `created`. A dropdown with no models of its kind says so. The heuristics are guesses, so nothing is
+locked out: "Other (type an id)…" accepts any id, a saved id stays selectable
+even when the key doesn't list it or the guess files it under the other kind,
+and when the list can't be fetched the fields fall back to text inputs.
 
 Projects (#11): schema v2 adds `projects` and a `projectId` index on
 conversations. A default project, **General** (id `default`), is created on
@@ -612,9 +633,9 @@ prompt names the tools (§7). Confirmed with a follow-up run on 2026-11-22.
 
 - ❗ API key in IndexedDB: anyone with the browser profile or an XSS gets it.
   Use a **separate OpenAI project with a spend cap**; never share your key.
-- ❗ GitHub token in the browser and in session config, and no write gate: a
-  misheard request can create or edit issues. Scope the token to a throwaway
-  test repo (§8).
+- ❗ GitHub token in the browser and sent to OpenAI in the session config at
+  each Start, and no write gate: a misheard request can create or edit issues.
+  Scope the token to a throwaway test repo (§8).
 - ❗ Memory is per device until a sync backend exists.
 - ❗ Web pages are untrusted input to a model with private memory, repo
   access and write tools (prompt injection). Only prompt rules guard against

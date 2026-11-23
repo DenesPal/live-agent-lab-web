@@ -24,15 +24,32 @@ export class ModelsError extends Error {
 
 const byId = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
-/** The model ids in a `/v1/models` reply, sorted and without duplicates; throws on another shape. */
+interface Listed {
+	id: string;
+	/** Unix seconds from the list, or -1 when it has none (another provider may leave it out). */
+	created: number;
+}
+
+// Newest first: by `created`, then by the id compared numerically, both descending
+// ("gpt-6.10" before "gpt-6.2", "gpt-live-1.1" before "gpt-live-1", a dated snapshot by its date).
+const newestFirst = (a: Listed, b: Listed) => b.created - a.created || byId(b.id, a.id);
+
+/** The model ids in a `/v1/models` reply, newest first and without duplicates; throws on another shape. */
 export function parseModelList(json: unknown): string[] {
 	const data = (json as { data?: unknown } | null)?.data;
 	if (!Array.isArray(data)) throw new ModelsError('The models list has an unexpected shape.');
-	const ids = data
-		.map((m) => (m as { id?: unknown } | null)?.id)
-		.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
-		.map((id) => id.trim());
-	return [...new Set(ids)].sort(byId);
+	const created = new Map<string, number>();
+	for (const entry of data) {
+		const m = entry as { id?: unknown; created?: unknown } | null;
+		if (typeof m?.id !== 'string' || m.id.trim() === '') continue;
+		const id = m.id.trim();
+		const at = typeof m.created === 'number' && Number.isFinite(m.created) ? m.created : -1;
+		created.set(id, Math.max(at, created.get(id) ?? -1));
+	}
+	return [...created]
+		.map(([id, at]) => ({ id, created: at }))
+		.sort(newestFirst)
+		.map((m) => m.id);
 }
 
 /** Lists the models the key can use. Errors are ModelsError with secrets redacted. */
@@ -92,7 +109,12 @@ const NOT_TEXT = new Set([
 	'sora',
 	'moderation',
 	'babbage',
-	'davinci'
+	'davinci',
+	// Chat Completions or legacy Completions only, or needing a special tool.
+	'instruct',
+	'search',
+	'research',
+	'computer'
 ]);
 
 /** Likely usable as a Responses text model (reasoning, summary). A guess from the id. */
@@ -102,15 +124,16 @@ export function isTextModel(id: string): boolean {
 }
 
 export interface ModelOptions {
-	/** The models that fit this setting, by the id heuristics above. */
-	suggested: string[];
-	/** Everything else the key can use; the heuristics are guesses, so nothing is hidden. */
-	other: string[];
-	/** The current value when the key's list doesn't include it (kept selectable, never dropped). */
-	unlisted?: string;
+	/** The models that fit this setting, by the id heuristics above, in list order (newest first). */
+	models: string[];
+	/**
+	 * The current value when `models` doesn't include it, kept selectable (never dropped).
+	 * `listed` says whether the key lists it at all (then only the heuristics left it out).
+	 */
+	current?: { id: string; listed: boolean };
 }
 
-/** Splits a model list for one dropdown, keeping the current value selectable. */
+/** The models one dropdown offers: only those that fit, plus the current value. */
 export function modelOptions(
 	ids: readonly string[],
 	kind: ModelKind,
@@ -118,9 +141,10 @@ export function modelOptions(
 ): ModelOptions {
 	const fits = kind === 'voice' ? isVoiceModel : isTextModel;
 	const value = current.trim();
+	const models = ids.filter(fits);
 	return {
-		suggested: ids.filter(fits),
-		other: ids.filter((id) => !fits(id)),
-		unlisted: value && !ids.includes(value) ? value : undefined
+		models,
+		current:
+			value && !models.includes(value) ? { id: value, listed: ids.includes(value) } : undefined
 	};
 }
