@@ -81,7 +81,15 @@ export interface VoiceCost {
 	modelAssumed: boolean;
 	activeSeconds: number;
 	standbySeconds: number;
-	/** Undefined when the model has no price. */
+	/**
+	 * Where the seconds come from: the API's usage (`reported`), the
+	 * conversation's length because the session reported none (`length`,
+	 * counted as active), or nowhere (`missing`, not priced).
+	 */
+	source: 'reported' | 'length' | 'missing';
+	/** The session ended early (dropped, error), after its last usage report. */
+	mayBeIncomplete: boolean;
+	/** Undefined when the model has no price or the time is missing. */
 	usd?: number;
 }
 
@@ -102,8 +110,8 @@ export interface CostEstimate {
 	tokens: TokenCost[];
 	webSearchCalls: number;
 	webSearchUsd: number;
-	/** False for conversations from before token usage was recorded (#88). */
-	tokensRecorded: boolean;
+	/** False for conversations from before reasoning usage was recorded (#88). */
+	reasoningRecorded: boolean;
 	/** Token totals across every model. */
 	inputTokens: number;
 	cachedInputTokens: number;
@@ -113,22 +121,56 @@ export interface CostEstimate {
 
 /** The estimated cost of a conversation, or undefined when it has no usage at all. */
 export function estimateCost(
-	c: Pick<Conversation, 'usage' | 'voiceModel' | 'backendUsage' | 'summaryUsage'>
+	c: Partial<
+		Pick<
+			Conversation,
+			| 'startedAt'
+			| 'endedAt'
+			| 'endReason'
+			| 'usage'
+			| 'voiceModel'
+			| 'backendUsage'
+			| 'summaryUsage'
+		>
+	>
 ): CostEstimate | undefined {
 	const seconds = liveSeconds(c.usage);
-	const tokensRecorded = c.backendUsage !== undefined || c.summaryUsage !== undefined;
-	if (!seconds && !tokensRecorded) return undefined;
+	// Set from #88 on, so a conversation without it is older and has no voice model or reasoning usage.
+	const recordedModel = c.voiceModel?.trim();
+	const reasoningRecorded = c.backendUsage !== undefined;
+	if (!seconds && !recordedModel && !reasoningRecorded && c.summaryUsage === undefined) {
+		return undefined;
+	}
 
 	let voice: VoiceCost | undefined;
+	const model = recordedModel || DEFAULT_SETTINGS.voiceModel;
+	const price = livePrice(model);
+	const mayBeIncomplete = c.endReason === 'dropped' || c.endReason === 'error';
 	if (seconds) {
-		const model = c.voiceModel?.trim() || DEFAULT_SETTINGS.voiceModel;
-		const price = livePrice(model);
 		voice = {
 			model,
-			modelAssumed: !c.voiceModel?.trim(),
+			modelAssumed: !recordedModel,
 			activeSeconds: seconds.active,
 			standbySeconds: seconds.standby,
+			source: 'reported',
+			mayBeIncomplete,
 			usd: price && (seconds.active * price.active + seconds.standby * price.standby) / 60
+		};
+	} else if (recordedModel) {
+		// The session ended before any usage report (dropped early, or session.closed timed out):
+		// the time was still billed, so fall back to the conversation's length, never $0.
+		const length =
+			c.endedAt !== undefined && c.startedAt !== undefined
+				? Math.max(0, (c.endedAt - c.startedAt) / 1000)
+				: undefined;
+		voice = {
+			model,
+			modelAssumed: false,
+			activeSeconds: length ?? 0,
+			standbySeconds: 0,
+			source: length === undefined ? 'missing' : 'length',
+			mayBeIncomplete: false,
+			usd: length === undefined || !price ? undefined : (length * price.active) / 60
 		};
 	}
 	const tokens: TokenCost[] = [
@@ -148,7 +190,7 @@ export function estimateCost(
 		tokens,
 		webSearchCalls,
 		webSearchUsd,
-		tokensRecorded,
+		reasoningRecorded,
 		inputTokens: sum((t) => t.inputTokens),
 		cachedInputTokens: sum((t) => t.cachedInputTokens),
 		outputTokens: sum((t) => t.outputTokens),

@@ -121,9 +121,14 @@ ChatGPT/Claude-like layout:
   arrives (`usage` from GPT-Live in seconds; `backendUsage` from each
   delegated `response.completed`, per model; `summaryUsage` from the stop
   hook's reply, also when it turns out unusable), so the cost survives a
-  reload. The model names in the table are prices, not choices: models stay
-  settings. Conversations from before #88 are priced by voice time with the
-  default voice model, and say that tokens weren't recorded. Protocol details:
+  reload. The voice model is the setting, replaced by the `session.model`
+  that `session.started` reports when it differs. A session that reported no
+  usage (dropped before the first report, or `session.closed` timed out) is
+  priced by the conversation's length rather than $0, and a dropped or
+  failed one notes that its last minute may be missing. The model names in
+  the table are prices, not choices: models stay settings. Conversations from
+  before #88 are priced by voice time with the default voice model, and say
+  that reasoning tokens weren't recorded. Protocol details:
   gpt-live-protocol.md §9.
 
 Built in #8: routes for the new or live conversation, `/c/[id]` (read-only

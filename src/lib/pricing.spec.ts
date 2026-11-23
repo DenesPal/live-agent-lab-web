@@ -83,7 +83,8 @@ describe('estimateCost', () => {
 		expect(e!.webSearchUsd).toBeCloseTo(0.02, 10);
 		expect(e!.usd).toBeCloseTo(0.47 + 0.0048 + 0.0015 + 0.02, 10);
 		expect(e!.partial).toBe(false);
-		expect(e!.tokensRecorded).toBe(true);
+		expect(e!.reasoningRecorded).toBe(true);
+		expect(e!.voice).toMatchObject({ source: 'reported', mayBeIncomplete: false });
 		expect(e).toMatchObject({
 			inputTokens: 110_000,
 			cachedInputTokens: 80_000,
@@ -116,10 +117,45 @@ describe('estimateCost', () => {
 
 	it('prices older conversations by voice time with the default model', () => {
 		const e = estimateCost({ usage: { active_seconds: 120, paused_seconds: 0, seconds: 120 } })!;
-		expect(e.tokensRecorded).toBe(false);
+		expect(e.reasoningRecorded).toBe(false);
 		expect(e.voice).toMatchObject({ model: 'gpt-live-1.1', modelAssumed: true });
 		expect(e.usd).toBeCloseTo(0.1, 10);
 		expect(e.tokens).toEqual([]);
+	});
+
+	it('keeps "not recorded" for an older conversation whose summary ran after the update', () => {
+		const e = estimateCost({ usage: { seconds: 60 }, summaryUsage: [tokens('gpt-6-luna')] })!;
+		expect(e.reasoningRecorded).toBe(false);
+	});
+
+	it('never prices voice time at $0 when the session reported no usage', () => {
+		// Dropped before the first usage report: priced by the conversation's length.
+		const dropped = estimateCost({
+			voiceModel: 'gpt-live-1.1',
+			startedAt: 0,
+			endedAt: 120_000,
+			endReason: 'dropped',
+			backendUsage: []
+		})!;
+		expect(dropped.voice).toMatchObject({ source: 'length', activeSeconds: 120 });
+		expect(dropped.usd).toBeCloseTo(0.1, 10);
+		expect(dropped.partial).toBe(false);
+		// No end time either: not priced, and the total says so.
+		const open = estimateCost({ voiceModel: 'gpt-live-1.1', startedAt: 0, backendUsage: [] })!;
+		expect(open.voice).toMatchObject({ source: 'missing' });
+		expect(open.voice?.usd).toBeUndefined();
+		expect(open.partial).toBe(true);
+		expect(costLabel(open)).toBe('cost not priced');
+	});
+
+	it('flags voice time that may be cut short by a drop or an error', () => {
+		const e = estimateCost({
+			voiceModel: 'gpt-live-1.1',
+			endReason: 'error',
+			usage: { seconds: 60 },
+			backendUsage: []
+		})!;
+		expect(e.voice?.mayBeIncomplete).toBe(true);
 	});
 
 	it('is undefined without any usage', () => {
@@ -128,7 +164,7 @@ describe('estimateCost', () => {
 	});
 
 	it('still estimates when only tokens were recorded', () => {
-		const e = estimateCost({ backendUsage: [], summaryUsage: [tokens('gpt-6-luna')] })!;
+		const e = estimateCost({ summaryUsage: [tokens('gpt-6-luna')] })!;
 		expect(e.voice).toBeUndefined();
 		expect(e.usd).toBeCloseTo(0.1, 10);
 	});

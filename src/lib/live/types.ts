@@ -23,7 +23,8 @@ export interface BackendEnvelope {
 export type EndReason = 'stopped' | 'dropped' | 'error';
 
 export type LiveEvent =
-	| { type: 'started'; sessionId?: string }
+	/** `model`: the voice model the server says it runs, when it says. */
+	| { type: 'started'; sessionId?: string; model?: string }
 	| { type: 'transcriptDelta'; speaker: Speaker; text: string }
 	| { type: 'usage'; usage: JsonValue }
 	| { type: 'closed'; usage?: JsonValue }

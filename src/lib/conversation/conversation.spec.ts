@@ -601,6 +601,22 @@ describe('ConversationRecorder', () => {
 		]);
 	});
 
+	it('saves the usage of session.closed at once, and the model the server runs (#88)', async () => {
+		const t = setup();
+		await t.recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started', session: { id: 's', model: 'gpt-live-1.2' } });
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		void t.recorder.stop();
+		t.dc().receive({ type: 'session.closed', usage: { seconds: 42 } });
+		await new Promise((r) => setTimeout(r, 0));
+		// Before the end save, which waits for tools first.
+		expect(await t.store.getConversation('conv_1')).toMatchObject({
+			usage: { seconds: 42 },
+			voiceModel: 'gpt-live-1.2'
+		});
+	});
+
 	it('does not bring back a conversation deleted while usage arrives (#88)', async () => {
 		const t = await live();
 		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });

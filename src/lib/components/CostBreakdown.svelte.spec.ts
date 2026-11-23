@@ -57,8 +57,10 @@ describe('CostBreakdown', () => {
 	it('says what an older conversation is missing and which models have no price', () => {
 		const old = estimateCost({ usage: { seconds: 60 } })!;
 		const { container } = render(CostBreakdown, { estimate: old });
-		expect(container.textContent).toContain('priced as the default');
-		expect(container.textContent).toContain("weren't recorded");
+		expect(rows(container)).toEqual([
+			'Voice gpt-live-1.1 1 min active · 0 s standby · model not recorded, priced as the default $0.050',
+			"Reasoning tokens and web searches and the summary weren't recorded for conversations from before cost tracking, so they aren't included."
+		]);
 
 		const unpriced = estimateCost({
 			voiceModel: 'gpt-live-9',
@@ -68,8 +70,8 @@ describe('CostBreakdown', () => {
 		const second = render(CostBreakdown, { estimate: unpriced });
 		expect(second.container.textContent).toContain('not priced');
 		expect(second.container.textContent).toContain('+ unpriced');
-		expect(second.container.textContent).toContain(
-			"Models without a listed price aren't included."
+		expect(second.container.querySelector('section > p:last-child')?.textContent).toMatch(
+			/your OpenAI bill has the real figure\. Parts without a price aren't included\.$/
 		);
 		expect(second.container.textContent).not.toContain("weren't recorded");
 	});

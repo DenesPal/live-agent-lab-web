@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import CostBreakdown from '#lib/components/CostBreakdown.svelte';
+	import ConversationMeta from '#lib/components/ConversationMeta.svelte';
 	import Transcript from '#lib/components/Transcript.svelte';
-	import { costLabel, estimateCost } from '#lib/pricing.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { PageProps } from './$types';
@@ -16,30 +15,6 @@
 	$effect(() => {
 		if (hook?.status === 'done' || hook?.status === 'error') void invalidate('app:conversation');
 	});
-
-	const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-	const duration = $derived(
-		c.endedAt ? `${Math.max(1, Math.round((c.endedAt - c.startedAt) / 60000))} min` : 'not ended'
-	);
-	const endText: Record<string, string> = {
-		stopped: 'Stopped',
-		dropped: 'Connection lost',
-		error: 'Ended with an error'
-	};
-	const meta = $derived(
-		[
-			format.format(c.startedAt),
-			duration,
-			c.endReason && (endText[c.endReason] ?? c.endReason),
-			'read-only'
-		]
-			.filter(Boolean)
-			.join(' · ')
-	);
-	const cost = $derived(estimateCost(c));
-	// Per conversation, so opening another one starts with the breakdown closed.
-	let costOpenFor = $state<string | undefined>();
-	const costOpen = $derived(costOpenFor === c.id);
 </script>
 
 <svelte:head>
@@ -54,22 +29,7 @@
 			</p>
 		{/if}
 		<h1 class="mt-1 text-2xl font-semibold tracking-tight">{c.title?.trim() || 'Conversation'}</h1>
-		<p class="text-muted-foreground mt-1 mb-3 text-sm">
-			<!-- Joined in script: Svelte drops the whitespace at the start of a block. -->
-			{meta}{cost ? ' · ' : ''}{#if cost}<button
-					type="button"
-					class="hover:text-foreground cursor-pointer underline decoration-dotted underline-offset-4"
-					aria-expanded={costOpen}
-					aria-controls="cost-breakdown"
-					title="Estimated cost; show the breakdown"
-					onclick={() => (costOpenFor = costOpen ? undefined : c.id)}
-				>
-					<span class="sr-only">Estimated cost: </span>{costLabel(cost)}
-				</button>{/if}
-		</p>
-		{#if cost && costOpen}
-			<CostBreakdown estimate={cost} id="cost-breakdown" />
-		{/if}
+		<ConversationMeta conversation={c} />
 	</header>
 
 	{#if hook && hook.status !== 'idle'}

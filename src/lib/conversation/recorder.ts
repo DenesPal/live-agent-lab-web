@@ -240,6 +240,15 @@ export class ConversationRecorder {
 					this.status = 'live';
 					this.changed();
 				}
+				// Price the model that actually runs (#88), should the server differ from the setting.
+				if (event.model && this.conversation && event.model !== this.conversation.voiceModel) {
+					const id = this.conversation.id;
+					const voiceModel = event.model;
+					this.conversation = { ...this.conversation, voiceModel };
+					void this.safely(async () => {
+						await this.deps.store.updateConversation(id, { voiceModel });
+					});
+				}
 				break;
 			case 'transcriptDelta': {
 				if (!this.transcript) return;
@@ -253,7 +262,11 @@ export class ConversationRecorder {
 				this.saveUsage();
 				break;
 			case 'closed':
-				if (event.usage !== undefined) this.usage = event.usage;
+				if (event.usage !== undefined) {
+					this.usage = event.usage;
+					// Now, not only at the end save, which first waits for tools.
+					this.saveUsage();
+				}
 				break;
 			case 'error':
 				this.error = event.message;
