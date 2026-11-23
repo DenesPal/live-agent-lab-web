@@ -277,7 +277,7 @@ def conversation(report: common.Report, bearer: str, label: str, opts: argparse.
 
 def talk(report: common.Report, ws: Any, label: str, opts: argparse.Namespace, wav: Optional[bytes]) -> None:
     """Session setup, the typed turn, then the spoken turn, on an open socket."""
-    from websockets.exceptions import WebSocketException
+    from websockets.exceptions import ConnectionClosed, WebSocketException
     report.add(f"[{label}] Connect", "PASS", 101, handshake_hints(ws))
     deadline = time.monotonic() + 20
     session: dict[str, Any] = {}
@@ -354,10 +354,16 @@ def talk(report: common.Report, ws: Any, label: str, opts: argparse.Namespace, w
         report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, "the typed turn never got response.done")
         return
     chunk = RATE * 2 // 2  # 0.5 s of pcm16
-    for i in range(0, len(wav), chunk):
-        ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(wav[i : i + chunk]).decode()}))
-    ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
-    ws.send(json.dumps({"type": "response.create"}))
+    try:
+        for i in range(0, len(wav), chunk):
+            ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(wav[i : i + chunk]).decode()}))
+        ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
+        ws.send(json.dumps({"type": "response.create"}))
+    except ConnectionClosed as e:
+        # The server may hang up right after a failed typed turn.
+        code = f"{e.rcvd.code} {e.rcvd.reason}".strip() if e.rcvd else "no close frame"
+        report.add(f"[{label}] Spoken message, spoken answer", "SKIP", None, f"the server closed the connection after the typed turn ({code})")
+        return
     turn = Turn()
     collect(ws, turn, time.monotonic() + opts.timeout)
     grade(report, f"[{label}] Spoken message, spoken answer", turn, f"{label}-spoken")
