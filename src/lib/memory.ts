@@ -195,7 +195,8 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   at that level or higher go after the rewrite's new sections.
  *
  * Headings are lines starting with `#` to `######` and a space, outside fenced
- * code blocks.
+ * code blocks. Each line keeps the heading level it had in the document it came
+ * from, even where a fence the other writer added or removed changes that.
  *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's

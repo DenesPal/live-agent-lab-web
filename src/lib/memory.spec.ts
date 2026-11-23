@@ -507,6 +507,17 @@ describe('mergeMemory', () => {
 		).toBe('## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n');
 	});
 
+	it('treats a # line in a code block as a plain line when pairing rewordings (#65)', () => {
+		// The rewrite's longer wording of a line edited meanwhile is dropped, as for any plain line.
+		expect(
+			mergeMemory(
+				'## A\n- x\n```\n# install all deps\n```\n',
+				'## A\n- x\n```\n# install all deps first\n```\n',
+				'## A\n- x\n```\n# install all deps with npm ci then run tests\n```\n'
+			)
+		).toBe('## A\n- x\n```\n# install all deps first\n```\n');
+	});
+
 	it('finds code blocks the way markdown does (#65)', () => {
 		const merge = (insert: string) =>
 			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n', `## A\n- a1\n- a3\n${insert}`);
