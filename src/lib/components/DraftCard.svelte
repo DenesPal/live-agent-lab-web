@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { IssueDraft } from '#lib/store/index.ts';
+	import { renderMarkdown } from '#lib/markdown.ts';
 
 	let { draft }: { draft: IssueDraft } = $props();
 
 	const created = $derived(draft.status === 'created');
+	const bodyHtml = $derived(draft.body ? renderMarkdown(draft.body) : '');
 </script>
 
 <article class={['card', draft.status]} aria-label="Issue draft {draft.id}: {draft.title}">
@@ -23,9 +25,11 @@
 		{/if}
 	</header>
 	<h3>{draft.title}</h3>
-	{#if draft.body}
-		<!-- Markdown shown as written (no HTML rendering of model output). -->
-		<p class="body">{draft.body}</p>
+	{#if bodyHtml}
+		<div class="body">
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown never emits raw HTML from its input and keeps only http(s) links (#lib/markdown.ts) -->
+			{@html bodyHtml}
+		</div>
 	{/if}
 	{#if draft.labels.length}
 		<ul class="labels">
@@ -65,10 +69,65 @@
 		margin: 0.3rem 0;
 	}
 	.body {
-		white-space: pre-wrap;
 		font-size: 0.9rem;
-		margin: 0;
 		overflow-wrap: anywhere;
+	}
+	/* The body is rendered markdown, so its elements need :global. */
+	.body :global(:first-child) {
+		margin-top: 0;
+	}
+	.body :global(:last-child) {
+		margin-bottom: 0;
+	}
+	.body :global(:is(p, ul, ol, pre, blockquote, table)) {
+		margin: 0 0 0.5rem;
+	}
+	.body :global(:is(h1, h2, h3, h4, h5, h6)) {
+		font-size: 0.95rem;
+		margin: 0.6rem 0 0.3rem;
+	}
+	.body :global(:is(ul, ol)) {
+		padding-left: 1.4rem;
+	}
+	.body :global(li:has(> input[type='checkbox'])) {
+		list-style: none;
+		margin-left: -1.2rem;
+	}
+	.body :global(input[type='checkbox']) {
+		/* Undo the app-wide form input styles. */
+		width: auto;
+		padding: 0;
+		margin: 0 0.35rem 0 0;
+		vertical-align: -0.1rem;
+	}
+	.body :global(code) {
+		font-size: 0.85em;
+		padding: 0.05rem 0.25rem;
+		border-radius: 4px;
+		background: var(--bg);
+	}
+	.body :global(pre) {
+		padding: 0.5rem 0.7rem;
+		border-radius: var(--radius);
+		border: 1px solid var(--border);
+		background: var(--bg);
+		overflow-x: auto;
+	}
+	.body :global(pre code) {
+		padding: 0;
+		background: none;
+	}
+	.body :global(blockquote) {
+		padding-left: 0.7rem;
+		border-left: 3px solid var(--border);
+		color: var(--fg-muted);
+	}
+	.body :global(table) {
+		border-collapse: collapse;
+	}
+	.body :global(:is(th, td)) {
+		padding: 0.2rem 0.5rem;
+		border: 1px solid var(--border);
 	}
 	.labels {
 		display: flex;
