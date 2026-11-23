@@ -277,7 +277,7 @@ def http(
 @dataclass
 class Credential:
     label: str
-    kind: str  # "api_key" | "chatgpt_oauth"
+    kind: str  # "api_key" | "chatgpt_oauth" (Codex client) | "chatgpt_plan" (SIWC plan usage)
     token: str
     id_token: Optional[str] = None
     refresh_token: Optional[str] = None
@@ -339,20 +339,19 @@ def exchange_code(
     redirect_uri: str,
     code_verifier: str,
     report: Report,
+    extra: Optional[dict[str, str]] = None,
 ) -> Optional[dict[str, Any]]:
     """authorization_code grant -> {id_token, access_token, refresh_token}."""
     register_secret(code)
-    r = http(
-        "POST",
-        token_url,
-        form={
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": redirect_uri,
-            "client_id": client_id,
-            "code_verifier": code_verifier,
-        },
-    )
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "client_id": client_id,
+        "code_verifier": code_verifier,
+    }
+    form.update(extra or {})
+    r = http("POST", token_url, form=form)
     tokens = r.json() if r.ok else None
     if not tokens or not tokens.get("access_token"):
         report.add("Exchange authorization code for tokens", "FAIL", r.status, r.excerpt())
@@ -567,14 +566,22 @@ def check_token_claims(cred: Credential, report: Report) -> None:
         report.info("Token claims", "Not a JWT (normal for API keys).")
 
 
-def check_api_models(cred: Credential, report: Report, live_models: list[str]) -> None:
+def check_api_models(cred: Credential, report: Report, live_models: list[str]) -> list[str]:
+    """Returns the model ids, in the order the API listed them."""
     section(f"Public API model list: GET {API_BASE}/v1/models")
-    r = http("GET", f"{API_BASE}/v1/models", headers=cred.auth_headers())
+    r = http("GET", f"{API_BASE}/v1/models", headers=cred.auth_headers(), max_body=20_000_000)
     data = r.json() if r.ok else None
-    if not data or not isinstance(data.get("data"), list):
-        report.add("List models on api.openai.com", "FAIL", r.status, r.excerpt())
-        return
-    ids = sorted(m.get("id", "?") for m in data["data"])
+    items: list[Any] = []
+    if isinstance(data, dict) and isinstance(data.get("data"), list):
+        items = data["data"]  # API-key shape: {"data": [{"id": ...}]}
+    elif isinstance(data, dict) and isinstance(data.get("models"), list):
+        # ChatGPT-plan shape: {"models": [{"slug", "display_name", "visibility"}]}
+        items = [m for m in data["models"] if not isinstance(m, dict) or m.get("visibility", "list") == "list"]
+    if not items:
+        report.add("List models on api.openai.com", "WARN" if r.ok else "FAIL", r.status, r.excerpt())
+        return []
+    listed = [str(m.get("id") or m.get("slug") or "?") if isinstance(m, dict) else str(m) for m in items]
+    ids = sorted(listed)
     interesting = [i for i in ids if INTERESTING_MODEL.search(i)]
     present = [m for m in live_models if m in ids]
     report.add(
@@ -582,8 +589,10 @@ def check_api_models(cred: Credential, report: Report, live_models: list[str]) -
         "PASS",
         r.status,
         f"{len(ids)} models. Voice/realtime/audio related:\n  " + ("\n  ".join(interesting) or "(none)")
-        + f"\nRequested live model(s) listed: {', '.join(present) or 'none'}",
+        + f"\nRequested live model(s) listed: {', '.join(present) or 'none'}"
+        + (f"\nAll: {', '.join(ids)}" if len(ids) <= 40 else ""),
     )
+    return listed
 
 
 def check_backend_models(cred: Credential, report: Report) -> list[str]:
@@ -633,6 +642,18 @@ def check_backend_responses(cred: Credential, report: Report, model: str) -> Non
             "session_id": str(uuid.uuid4()),
         }
     )
+    _responses_call(report, "Text response via ChatGPT backend (subscription control)", f"{CHATGPT_BACKEND}/responses", headers, model)
+
+
+def check_plan_responses(cred: Credential, report: Report, model: str) -> None:
+    """The documented plan-usage path: public /v1/responses, store false, stream true."""
+    section(f"Responses API on the ChatGPT plan: POST {API_BASE}/v1/responses ({model})")
+    headers = cred.auth_headers()
+    headers["Accept"] = "text/event-stream"
+    _responses_call(report, "Text response via /v1/responses on the ChatGPT plan", f"{API_BASE}/v1/responses", headers, model)
+
+
+def _responses_call(report: Report, name: str, url: str, headers: dict[str, str], model: str) -> None:
     body = {
         "model": model,
         "instructions": "You are a connectivity test. Reply with the single word OK.",
@@ -640,14 +661,18 @@ def check_backend_responses(cred: Credential, report: Report, model: str) -> Non
         "stream": True,
         "store": False,
     }
-    r = http("POST", f"{CHATGPT_BACKEND}/responses", headers=headers, json_body=body, timeout=90)
+    r = http("POST", url, headers=headers, json_body=body, timeout=90)
     if not r.ok:
-        report.add("Text response via ChatGPT backend (subscription control)", "FAIL", r.status, r.excerpt())
+        report.add(name, "FAIL", r.status, r.excerpt())
         return
     text = "".join(re.findall(r'"delta"\s*:\s*"([^"]*)"', r.body))
     done = "response.completed" in r.body
+    failed = re.search(r'"type"\s*:\s*"response\.(failed|incomplete)"', r.body)
+    if failed:
+        report.add(name, "FAIL", r.status, f"stream ended with response.{failed.group(1)}:\n" + redact(r.body[-1200:]))
+        return
     report.add(
-        "Text response via ChatGPT backend (subscription control)",
+        name,
         "PASS" if done or text else "WARN",
         r.status,
         f"model said: {text[:80]!r}" + ("" if done else "\n(no response.completed event seen)"),
@@ -753,7 +778,9 @@ def run_checks(cred: Credential, report: Report, opts: argparse.Namespace) -> No
     report.info("SDP offer", sdp_origin)
 
     check_token_claims(cred, report)
-    check_api_models(cred, report, opts.live_models or [DEFAULT_LIVE_MODEL])
+    listed = check_api_models(cred, report, opts.live_models or [DEFAULT_LIVE_MODEL])
+    if cred.kind == "chatgpt_plan" and not opts.skip_responses:
+        check_plan_responses(cred, report, opts.responses_model or (listed[0] if listed else "gpt-6.2-sol"))
     if cred.kind == "chatgpt_oauth":
         slugs = check_backend_models(cred, report)
         if not opts.skip_responses:

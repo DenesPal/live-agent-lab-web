@@ -37,10 +37,15 @@ def browser_pkce_login(
     extra_params: dict[str, str],
     open_browser: bool = True,
     timeout_s: int = 300,
+    redirect_host: str = "localhost",
+    token_extra: Optional[dict[str, str]] = None,
 ) -> Optional[dict[str, Any]]:
+    """Returns the token response. If the callback carried a `client_id`
+    (dynamic client registration), it is used for the code exchange and
+    returned as tokens["_issued_client_id"]."""
     verifier, challenge = common.make_pkce()
     state = secrets.token_urlsafe(32)
-    redirect_uri = f"http://localhost:{port}{callback_path}"
+    redirect_uri = f"http://{redirect_host}:{port}{callback_path}"
     params = {
         "response_type": "code",
         "client_id": client_id,
@@ -132,15 +137,27 @@ def browser_pkce_login(
         report.add("Receive authorization code", "FAIL", None, "state mismatch, refusing the code")
         return None
     common.register_secret(result.get("code"))
-    report.add("Receive authorization code", "PASS", None, f"code {mask(result.get('code'))}, scope={result.get('scope', '?')}")
-    return common.exchange_code(
+    issued = result.get("client_id")
+    common.register_id(issued)
+    report.add(
+        "Receive authorization code",
+        "PASS",
+        None,
+        f"code {mask(result.get('code'))}, scope={result.get('scope', '?')}"
+        + (f"\nissued client_id {common.mask_id(issued)}" if issued else ""),
+    )
+    tokens = common.exchange_code(
         token_url=token_url,
-        client_id=client_id,
+        client_id=issued or client_id,
         code=result["code"],
         redirect_uri=redirect_uri,
         code_verifier=verifier,
         report=report,
+        extra=token_extra,
     )
+    if tokens is not None and issued:
+        tokens["_issued_client_id"] = issued
+    return tokens
 
 
 # ---------------------------------------------------------------------------

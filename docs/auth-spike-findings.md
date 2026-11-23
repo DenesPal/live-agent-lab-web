@@ -3,10 +3,15 @@
 **Question:** can the app create GPT-Live sessions with a ChatGPT
 subscription login instead of a paid OpenAI API key?
 
-**Answer: no.** Every ChatGPT login method got as far as a valid token, and
-`POST /v1/live/sessions` then refused it with `403 Voice session access
-denied.` Keep the API key. One loose end (the older Realtime API accepted
-the same token) is described below. It doesn't change the decision.
+**Answer so far: not for voice.** Every ChatGPT login tested got as far as
+a valid token, and `POST /v1/live/sessions` then refused it with `403 Voice
+session access denied.` Keep the API key for voice. One loose end (the older
+Realtime API accepted the same token) is described below.
+
+**Open: OpenAI's official plan-usage route for open-source apps (06).** The
+first run missed it. Its docs promise text via the Responses API on the
+user's ChatGPT plan, not voice. Script 06 tests it, and this page will be
+updated with its results; until then nothing here is claimed about it.
 
 Run on 2026-11-23 from the owner's machine in Docker, with the scripts in
 [`auth-spike/`](../auth-spike/README.md). The ChatGPT account was on the
@@ -21,7 +26,8 @@ tokens, request IDs) is left out of this page on purpose.
 | 02  | Codex CLI login, reused (`codex login --device-auth`)      | ✅                    | ❌ 403 `Voice session access denied.` | ⚠️ 201, answer SDP (see below)        |
 | 03  | Browser "Sign in with ChatGPT" (OAuth + PKCE, Codex client) | ✅                    | ❌ 403, same error                    | ⚠️ 201, answer SDP                    |
 | 04  | Device code (Codex client)                                 | ✅                    | ❌ 403, same error                    | ⚠️ 201, answer SDP                    |
-| 05  | Sign in with ChatGPT with our own client ID                | ⏭ not possible        | n/a                                  | n/a                                   |
+| 05  | Sign in with ChatGPT, partner client ID                    | ⏭ partners only       | n/a                                  | n/a                                   |
+| 06  | Sign in with ChatGPT, plan usage for open-source apps      | ⏳ not run yet        | ⏳                                   | ⏳                                    |
 
 GPT-Live was tried with `gpt-live-1.1` and `gpt-live-1-codex`; both got the
 same 403. The 403 (not 401) means the token is recognised and the account is
@@ -76,17 +82,32 @@ It doesn't change the answer, for three reasons:
 If it's ever worth pursuing, it needs its own issue: a connected browser
 call with a minted key, then a look at the API organization's usage page.
 
-### Sign in with ChatGPT for third-party apps (05)
+### Sign in with ChatGPT for third-party apps (05 and 06)
 
-OpenAI's sanctioned route for an app to use a person's ChatGPT plan is
-"Sign in with ChatGPT" with the app's own client ID. Its request page says:
-"Sign in with ChatGPT is currently offered to a select group of commercial
-partners." So it isn't available to this project, and its docs only promise
-the Responses API anyway.
+"Sign in with ChatGPT" has two routes, and the first run only covered one:
+
+- **Partner client ID (05).** The request page says: "Sign in with ChatGPT
+  is currently offered to a select group of commercial partners." Not
+  available to this project.
+- **ChatGPT plan usage for open-source and locally hosted apps (06).** No
+  approval needed: on first sign-in the app sends `client_id`
+  `dynamic_agent_client` and gets its own client ID back, with a stable
+  `ext_agent_host_id` per host. It asks for the scope
+  `chatgpt.tokens.use.direct` ("use your ChatGPT plan"). The redirect must
+  be `http://127.0.0.1:<port>/auth/callback`. The token is used on the
+  public `https://api.openai.com/v1` (`/models`, `/responses` with
+  `store: false`, `stream: true`). Function tools are supported. Hosted MCP,
+  file search, Code Interpreter and audio input aren't, and realtime or
+  GPT-Live isn't mentioned. Hosted websites need OpenAI's interest form
+  instead. ([OpenAI docs](https://developers.openai.com/siwc/token-sharing-open-source),
+  read 2026-11-23; details partly from a summary, so 06 is the check.)
+
+  This is presumably how open-source coding agents use a ChatGPT plan
+  legitimately. Results: pending the owner's run of script 06.
 
 ## Recommendation
 
-1. **Keep the API key** as the only auth. The design in
+1. **Keep the API key** for voice (pending 06 for text). The design in
    [architecture.md](architecture.md) stays as it is (it now links here), as
    does its advice: a separate OpenAI project with a spend cap.
 2. **Ways to pay less, all with a normal key:**
@@ -98,7 +119,8 @@ the Responses API anyway.
      `gpt-realtime-mini`), but GPT-Live has no mini variant. Moving to them
      would mean leaving GPT-Live's delegation, which is a redesign, not a
      setting.
-3. **Don't build on Codex tokens or the `chatgpt.com/backend-api` routes.**
+3. **Don't build on Codex tokens or the `chatgpt.com/backend-api` routes**
+   (the open-source plan route in 06 is the sanctioned alternative).
    They are undocumented, have no SLA, and using them from this app means
    impersonating another client.
 
