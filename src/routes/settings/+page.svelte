@@ -17,8 +17,9 @@
 
 	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(settings.current));
 
-	// The dropdowns list the models of the saved key; "Load models" tries the typed key, but
-	// only against the saved API base: a key is never sent to an address that isn't saved yet.
+	// The dropdowns list the models of the saved key; "Load models" tries the typed key at the
+	// saved API base, and is off while the base is edited: the key must not go to an address
+	// other than the one shown, nor to one that isn't saved yet.
 	$effect(() => {
 		void models.load(settings.current);
 	});
@@ -64,9 +65,10 @@
 			live.cancelSummary();
 			await settings.clearAll();
 			models.forget();
+			// Drop the typed key at once, before anything else can await.
+			draft = snapshot();
 			live.reset();
 			await Promise.all([projects.refresh(), conversations.refresh()]);
-			draft = snapshot();
 			status = { kind: 'info', text: 'All data cleared.' };
 		} catch (e) {
 			status = { kind: 'error', text: `Could not clear: ${errorText(e)}` };
@@ -190,7 +192,7 @@
 				</small>
 				<button
 					type="button"
-					disabled={!draft.openaiKey.trim()}
+					disabled={!draft.openaiKey.trim() || baseChanged}
 					onclick={() =>
 						models.load({ openaiKey: draft.openaiKey, apiBase: settings.current.apiBase }, true)}
 				>
