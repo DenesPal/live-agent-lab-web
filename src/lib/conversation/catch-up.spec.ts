@@ -4,7 +4,7 @@ import { defaultProject, type Project, type Store } from '#lib/store/index.ts';
 import { needsSummary, summariseRepaired, type CatchUpDeps } from './catch-up';
 import { withSummaryLock } from './locks';
 import { repairUnfinished } from './repair';
-import { runStopHook, type StopHookResult } from './stop-hook';
+import { runStopHook, StopHookError, type StopHookResult } from './stop-hook';
 
 const project: Project = { ...defaultProject(), id: 'p1', name: 'Beta' };
 const result: StopHookResult = {
@@ -98,13 +98,13 @@ describe('summariseRepaired', () => {
 		expect(order).toHaveLength(3);
 	});
 
-	it('reports progress, and clears the mark after an error too', async () => {
+	it('reports progress, and clears the mark after an error about the conversation', async () => {
 		const store = await seeded();
 		const events: [string, string][] = [];
 		const { deps: d } = deps(store, {
 			summarise: (id) =>
 				id === 'mid'
-					? Promise.reject(new Error('The model refused to summarise.'))
+					? Promise.reject(new StopHookError('The model refused to summarise.'))
 					: Promise.resolve(result),
 			onProgress: (id, p) =>
 				events.push([id, p.status === 'error' ? `error: ${p.message}` : p.status])
@@ -119,6 +119,31 @@ describe('summariseRepaired', () => {
 			['old', 'done']
 		]);
 		expect((await store.getConversation('mid'))?.summaryPending).toBeUndefined();
+	});
+
+	it('keeps every mark and stops on a failure that would fail them all', async () => {
+		for (const failure of [
+			new StopHookError('HTTP 401: invalid key', { retryable: true }),
+			new Error('IndexedDB went away')
+		]) {
+			const store = await seeded();
+			const events: string[] = [];
+			const { deps: d, order } = deps(store, {
+				summarise: (id) => {
+					order.push(id);
+					return Promise.reject(failure);
+				},
+				onProgress: (id, p) => {
+					if (p.status === 'error') events.push(`${id}: ${p.message} (retry: ${p.retry})`);
+				}
+			});
+			await summariseRepaired(d);
+			expect(order).toEqual(['new']);
+			expect(events).toEqual([`new: ${failure.message} (retry: true)`]);
+			for (const id of ['new', 'mid', 'old']) {
+				expect((await store.getConversation(id))?.summaryPending).toBe(true);
+			}
+		}
 	});
 
 	it('keeps the mark when cancelled, and stops the queue', async () => {

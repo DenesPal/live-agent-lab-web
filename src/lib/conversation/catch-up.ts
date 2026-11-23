@@ -2,12 +2,13 @@
 // them `summaryPending`; afterwards the stop hook runs for each of them, newest
 // first and one at a time, so the next session gets their recap and memory.
 import type { Conversation, Project, Store } from '#lib/store/index.ts';
-import type { StopHookResult } from './stop-hook.ts';
+import { StopHookError, type StopHookResult } from './stop-hook.ts';
 
 export type CatchUpProgress =
 	| { status: 'running' }
 	| { status: 'done'; result: StopHookResult }
-	| { status: 'error'; message: string };
+	/** `retry`: the conversation keeps its mark and the queue stopped. */
+	| { status: 'error'; message: string; retry: boolean };
 
 export interface CatchUpDeps {
 	store: Store;
@@ -30,15 +31,18 @@ export function needsSummary(c: Conversation): boolean {
 
 /**
  * Runs the stop hook for every conversation that `needsSummary`, newest first.
- * Each one is tried once: the mark is cleared after a summary or an error, and
- * kept only when the run was cancelled, so it is tried again on a later start.
- * Returns how many ran.
+ * The mark is cleared after a summary, or an error about the conversation
+ * itself (refused, cut short, malformed). It stays when the run was cancelled
+ * or failed for a reason that would fail every conversation (network, key,
+ * rate limit, outage); the queue then stops, and a later page load tries
+ * again. Returns how many ran.
  */
 export async function summariseRepaired(deps: CatchUpDeps): Promise<number> {
 	const { store, signal } = deps;
 	let ran = 0;
+	let stopped = false;
 	for (const listed of (await store.listConversations()).filter(needsSummary)) {
-		if (signal?.aborted) break;
+		if (signal?.aborted || stopped) break;
 		await deps.exclusive(listed.id, async () => {
 			// Another tab may have summarised it, or it was deleted, meanwhile.
 			const c = await store.getConversation(listed.id);
@@ -51,10 +55,13 @@ export async function summariseRepaired(deps: CatchUpDeps): Promise<number> {
 			try {
 				progress = { status: 'done', result: await deps.summarise(c.id, project) };
 			} catch (e) {
-				progress = { status: 'error', message: e instanceof Error ? e.message : String(e) };
+				// Only a StopHookError can say the problem is this conversation's.
+				const retry = !(e instanceof StopHookError) || e.retryable;
+				progress = { status: 'error', message: e instanceof Error ? e.message : String(e), retry };
 			}
 			if (signal?.aborted) return;
-			await store.updateConversation(c.id, { summaryPending: undefined });
+			if (progress.status === 'error' && progress.retry) stopped = true;
+			else await store.updateConversation(c.id, { summaryPending: undefined });
 			deps.onProgress?.(c.id, progress);
 		});
 	}

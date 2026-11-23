@@ -233,18 +233,22 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
 - Runs after any conversation that was kept (Stop, dropped or error with a
   transcript), with the global settings' **summary model**.
 - Conversations a reload or closed tab cut off (#33, `catch-up.ts`): repair
-  marks them `summaryPending`. Once per page load, after repair, the hook runs
-  for each marked conversation without a summary, newest first and one at a
-  time, in the background. It needs a key, a summary model and a usable API
-  base, and the browser online; otherwise the marks wait for a later start.
-  The mark is cleared after a summary or an error, so each conversation is
-  tried once, and kept when the run is cancelled (Clear all data, a deleted
-  project, a reload mid-run), so it is tried again next time. Each run holds a
-  Web Lock (`svelte-gpt-live:summary:<id>`, `ifAvailable`) and re-reads the
+  marks them `summaryPending`. After repair, the hook runs for each marked
+  conversation without a summary, newest first and one at a time, in the
+  background, at most once per page load. It needs a key, a summary model, a
+  usable API base and the browser online; without a key it starts once one is
+  saved in Settings. The mark is cleared after a summary, or after an error
+  about the conversation itself (refusal, cut-off or malformed reply, HTTP
+  400). A failure that would fail every conversation (network, HTTP 401, 403,
+  404, 408, 409, 429, 5xx: key, model, limits, outages; `StopHookError.retryable`)
+  keeps the marks and stops the queue until the next page load, and so does a
+  cancelled run (Clear all data, a reload mid-run). Deleting a project stops
+  only that project's conversation; the queue carries on. Each run holds a Web
+  Lock (`svelte-gpt-live:summary:<id>`, `ifAvailable`) and re-reads the
   conversation inside it, so two tabs opened at once never summarise the same
   conversation twice. Conversations repaired before #33 have no mark and are
-  left alone. The read-only view of a conversation shows the run's progress
-  and the new summary as it arrives. No "Summarise" button for now.
+  left alone. The read-only view of a conversation waits for repair, shows the
+  run's progress and reloads when it ends. No "Summarise" button for now.
 - One `POST /v1/responses` with `text.format` = strict JSON schema
   `{ summary, project_memory, global_memory_changed, global_memory }`. Input:
   the transcript (with tool calls), both memory documents, fenced in tags.
@@ -305,9 +309,9 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   lines, is ignored as a likely mistake.
 - Clear all data and deleting a project cancel a running hook, and it checks
   that the conversation and project still exist before writing, so nothing
-  deleted comes back. Start waits up to 20 s for the previous hook (and the
-  startup summary running at that moment), so the next session gets the new
-  summary and memory.
+  deleted comes back. Start waits up to 20 s for the previous hook, and for a
+  startup summary of the same project running at that moment ("Finishing the
+  summary…"), so the next session gets the new summary and memory.
 - Refusals and cut-off replies (`status: 'incomplete'`) are reported as such.
   Transcripts over 200,000 characters are sent as head and tail.
 - The pane shows "Summarising…", then "Summary saved. Memory updated." or

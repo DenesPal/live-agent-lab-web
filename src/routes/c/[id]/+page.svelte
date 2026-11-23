@@ -1,19 +1,19 @@
 <script lang="ts">
+	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Transcript from '#lib/components/Transcript.svelte';
-	import { conversations } from '#lib/state/conversations.svelte.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	// The list copy is fresher: startup repair and the summaries after a reload can
-	// finish after this page loaded.
-	const c = $derived(
-		conversations.list.find((x) => x.id === data.conversation.id) ?? data.conversation
-	);
+	const c = $derived(data.conversation);
 	const project = $derived(projects.get(c.projectId));
 	const hook = $derived(live.repaired[c.id]);
+	// A startup summary of this conversation finished: show what it saved.
+	$effect(() => {
+		if (hook?.status === 'done' || hook?.status === 'error') void invalidate('app:conversation');
+	});
 
 	const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	const duration = $derived(

@@ -56,6 +56,20 @@ export interface SummaryOutput {
 
 export class StopHookError extends Error {
 	override name = 'StopHookError';
+	/**
+	 * The problem lies with the connection, the key or the service, not with
+	 * this conversation, so a later try can work.
+	 */
+	readonly retryable: boolean;
+	constructor(message: string, options: { retryable?: boolean } = {}) {
+		super(message);
+		this.retryable = options.retryable ?? false;
+	}
+}
+
+/** HTTP statuses that say nothing about the conversation itself (key, model, limits, outages). */
+export function retryableStatus(status: number): boolean {
+	return [401, 403, 404, 408, 409, 429].includes(status) || status >= 500;
 }
 
 /** The output text of a Responses API reply (`output_text`, or the message content parts). */
@@ -201,11 +215,16 @@ export async function runStopHook(
 		});
 	} catch (e) {
 		throw new StopHookError(
-			`Could not reach ${deps.apiBase}: ${redactText(e instanceof Error ? e.message : String(e))}`
+			`Could not reach ${deps.apiBase}: ${redactText(e instanceof Error ? e.message : String(e))}`,
+			{ retryable: true }
 		);
 	}
 	const body = await response.text();
-	if (!response.ok) throw new StopHookError(apiErrorMessage(response.status, body).message);
+	if (!response.ok) {
+		throw new StopHookError(apiErrorMessage(response.status, body).message, {
+			retryable: retryableStatus(response.status)
+		});
+	}
 	let json: unknown;
 	try {
 		json = JSON.parse(body);
