@@ -121,7 +121,8 @@ saved key can use (`GET {apiBase}/v1/models`, `src/lib/models.ts`, state in
 `src/lib/state/models.svelte.ts`). The list lives in memory only and is fetched
 again per key and base, never before `apiBaseProblem()` passes, since the key
 is sent there. "Load models for this key" lists models for a typed, unsaved
-key. The stored value stays a plain model id, so overrides behave as before
+key, but only at the saved API base: a key is never sent to an unsaved
+address. The stored value stays a plain model id, so overrides behave as before
 (empty = global). Voice vs text models are guessed from the id (`live` /
 `realtime` tokens; embeddings, speech, image and moderation models are not
 text), but nothing is hidden: the rest sit under "Other models", "Other (type

@@ -17,15 +17,14 @@
 
 	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(settings.current));
 
-	// The dropdowns list the models of the saved key; "Load models" tries the typed one.
+	// The dropdowns list the models of the saved key; "Load models" tries the typed key, but
+	// only against the saved API base: a key is never sent to an address that isn't saved yet.
 	$effect(() => {
 		void models.load(settings.current);
 	});
 	const base = (url: string) => url.trim().replace(/\/+$/, '');
-	const keyChanged = $derived(
-		draft.openaiKey.trim() !== settings.current.openaiKey.trim() ||
-			base(draft.apiBase) !== base(settings.current.apiBase)
-	);
+	const keyChanged = $derived(draft.openaiKey.trim() !== settings.current.openaiKey.trim());
+	const baseChanged = $derived(base(draft.apiBase) !== base(settings.current.apiBase));
 
 	// A "Saved." message must not linger over new, unsaved edits.
 	$effect(() => {
@@ -185,11 +184,15 @@
 					{:else}
 						Enter your API key to choose from the models available to it.
 					{/if}
+					{#if baseChanged}
+						Save to list models from the new API base URL.
+					{/if}
 				</small>
 				<button
 					type="button"
 					disabled={!draft.openaiKey.trim()}
-					onclick={() => models.load(draft, true)}
+					onclick={() =>
+						models.load({ openaiKey: draft.openaiKey, apiBase: settings.current.apiBase }, true)}
 				>
 					{keyChanged ? 'Load models for this key' : 'Refresh models'}
 				</button>
