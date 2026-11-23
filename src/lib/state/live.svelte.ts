@@ -55,7 +55,9 @@ function hookDeps(settings: Settings, signal: AbortSignal): StopHookDeps {
 function hookState(p: CatchUpProgress): HookState {
 	if (p.status === 'running') return p;
 	if (p.status === 'error') {
-		const later = p.retry ? ' It will be tried again the next time the app opens.' : '';
+		const later = p.retry
+			? ' It will be tried again the next time the app opens or Settings are saved.'
+			: '';
 		return { status: 'error', message: `${p.message}${later}` };
 	}
 	return {
@@ -201,7 +203,8 @@ class LiveConversationState {
 	 * After startup repair: runs the stop hook for the conversations a reload
 	 * cut off, newest first (#33). Needs a key and a usable API base; without
 	 * them it does nothing, and runs when called again after Settings are saved.
-	 * Runs at most once per page load. Never throws.
+	 * Runs once per page load, or again after it stopped on a key, network or
+	 * service failure (so saving a fixed key retries). Never throws.
 	 */
 	async summariseRepaired(settings: Settings): Promise<void> {
 		if (this.catchUpStarted) return;
@@ -245,6 +248,8 @@ class LiveConversationState {
 						abort.signal.removeEventListener('abort', onAbort);
 					}
 				},
+				// A fixed key saved in Settings may try again in this page load.
+				onStopped: () => (this.catchUpStarted = false),
 				onProgress: (id, progress) => {
 					const item = catchUp.item;
 					if (abort.signal.aborted || (item?.id === id && item.abort.signal.aborted)) return;

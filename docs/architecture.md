@@ -238,11 +238,12 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   background, at most once per page load. It needs a key, a summary model, a
   usable API base and the browser online; without a key it starts once one is
   saved in Settings. The mark is cleared after a summary, or after an error
-  about the conversation itself (refusal, cut-off or malformed reply, HTTP
-  400). A failure that would fail every conversation (network, HTTP 401, 403,
-  404, 408, 409, 429, 5xx: key, model, limits, outages; `StopHookError.retryable`)
-  keeps the marks and stops the queue until the next page load, and so does a
-  cancelled run (Clear all data, a reload mid-run). Deleting a project stops
+  about the conversation itself (refusal, cut-off or malformed reply, input
+  too long). Any other HTTP or network error would fail every conversation
+  (key, model or setting, limits, outages; `StopHookError.retryable`): it
+  keeps the marks and stops the queue until the next page load or the next
+  save in Settings. A cancelled run (Clear all data, a reload mid-run) keeps
+  them too. Deleting a project stops
   only that project's conversation; the queue carries on. Each run holds a Web
   Lock (`svelte-gpt-live:summary:<id>`, `ifAvailable`) and re-reads the
   conversation inside it, so two tabs opened at once never summarise the same

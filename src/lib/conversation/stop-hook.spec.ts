@@ -244,11 +244,19 @@ describe('runStopHook', () => {
 			return undefined;
 		};
 		const status = (code: number) => api(() => new Response('{}', { status: code })).fetch;
-		for (const code of [401, 403, 404, 408, 429, 500, 503]) {
+		for (const code of [400, 401, 403, 404, 408, 429, 500, 503]) {
 			expect(await failure(status(code)), `HTTP ${code}`).toBe(true);
 		}
 		expect(await failure(() => Promise.reject(new TypeError('Failed to fetch')))).toBe(true);
-		expect(await failure(status(400))).toBe(false);
+		// Too long: the same conversation would fail again.
+		expect(await failure(status(413))).toBe(false);
+		const tooLong = api(
+			() =>
+				new Response('{"error":{"message":"too long","code":"context_length_exceeded"}}', {
+					status: 400
+				})
+		);
+		expect(await failure(tooLong.fetch)).toBe(false);
 		const malformed = api(() => new Response(JSON.stringify({ output_text: '{"summary": 1}' })));
 		expect(await failure(malformed.fetch)).toBe(false);
 	});

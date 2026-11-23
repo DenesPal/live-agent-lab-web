@@ -128,7 +128,9 @@ describe('summariseRepaired', () => {
 		]) {
 			const store = await seeded();
 			const events: string[] = [];
+			let stops = 0;
 			const { deps: d, order } = deps(store, {
+				onStopped: () => stops++,
 				summarise: (id) => {
 					order.push(id);
 					return Promise.reject(failure);
@@ -139,6 +141,7 @@ describe('summariseRepaired', () => {
 			});
 			await summariseRepaired(d);
 			expect(order).toEqual(['new']);
+			expect(stops).toBe(1);
 			expect(events).toEqual([`new: ${failure.message} (retry: true)`]);
 			for (const id of ['new', 'mid', 'old']) {
 				expect((await store.getConversation(id))?.summaryPending).toBe(true);

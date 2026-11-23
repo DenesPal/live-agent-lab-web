@@ -22,6 +22,8 @@ export interface CatchUpDeps {
 	/** Stops the queue (Clear all data, a deleted project). */
 	signal?: AbortSignal;
 	onProgress?: (conversationId: string, progress: CatchUpProgress) => void;
+	/** The queue stopped on a failure that would fail every conversation; the marks stay. */
+	onStopped?: () => void;
 }
 
 /** Cut off by a reload, with a transcript, and never summarised. */
@@ -60,8 +62,10 @@ export async function summariseRepaired(deps: CatchUpDeps): Promise<number> {
 				progress = { status: 'error', message: e instanceof Error ? e.message : String(e), retry };
 			}
 			if (signal?.aborted) return;
-			if (progress.status === 'error' && progress.retry) stopped = true;
-			else await store.updateConversation(c.id, { summaryPending: undefined });
+			if (progress.status === 'error' && progress.retry) {
+				stopped = true;
+				deps.onStopped?.();
+			} else await store.updateConversation(c.id, { summaryPending: undefined });
 			deps.onProgress?.(c.id, progress);
 		});
 	}

@@ -67,9 +67,17 @@ export class StopHookError extends Error {
 	}
 }
 
-/** HTTP statuses that say nothing about the conversation itself (key, model, limits, outages). */
-export function retryableStatus(status: number): boolean {
-	return [401, 403, 404, 408, 409, 429].includes(status) || status >= 500;
+/** Error codes that are about this request's input, so trying the same conversation again won't help. */
+const INPUT_ERRORS = new Set(['context_length_exceeded', 'string_above_max_length']);
+
+/**
+ * HTTP errors that say nothing about the conversation itself: key, model or
+ * setting problems, limits, outages. A 400 usually means a setting (a model
+ * without structured output), so only a too-long input counts as the
+ * conversation's own problem.
+ */
+export function retryableHttpError(status: number, code?: string): boolean {
+	return status !== 413 && !(code !== undefined && INPUT_ERRORS.has(code));
 }
 
 /** The output text of a Responses API reply (`output_text`, or the message content parts). */
@@ -221,9 +229,8 @@ export async function runStopHook(
 	}
 	const body = await response.text();
 	if (!response.ok) {
-		throw new StopHookError(apiErrorMessage(response.status, body).message, {
-			retryable: retryableStatus(response.status)
-		});
+		const { message, code } = apiErrorMessage(response.status, body);
+		throw new StopHookError(message, { retryable: retryableHttpError(response.status, code) });
 	}
 	let json: unknown;
 	try {
