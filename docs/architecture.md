@@ -244,6 +244,10 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   effective reasoning model. `tools`, `tool_choice: 'auto'` and
   `parallel_tool_calls: false` are sent only when there is at least one tool
   (the spike never tried an empty `tools` array).
+- The voice setting goes to `session.audio.output.voice`, and only when set;
+  empty leaves the field out so GPT-Live picks its default (`marin` in the
+  real session logs). A top-level `session.voice` is rejected with HTTP 400
+  (#39).
 - Each tool is a `ToolSpec`: its Responses definition plus one line for the
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller
