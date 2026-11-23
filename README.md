@@ -30,21 +30,20 @@ browser. Screens change often, so each step links the official docs (checked
 - **API, not ChatGPT.** Keys come from the OpenAI Platform,
   [platform.openai.com](https://platform.openai.com), which is billed
   separately: a ChatGPT subscription does not pay for API usage
-  ([help](https://help.openai.com/en/articles/8156019)), and a ChatGPT login
-  token can't replace the key (GPT-Live refused it with 403 in
-  [the auth spike](https://github.com/DenesPal/svelte-gpt-live/issues/51)).
+  ([help](https://help.openai.com/en/articles/8156019)). Voice needs the key:
+  GPT-Live refused the ChatGPT login tokens tried in
+  [the auth spike](https://github.com/DenesPal/svelte-gpt-live/issues/51) with 403.
   The one exception is below.
 - **Have ChatGPT Pro or Business? Claim your API credit first.** These plans
   include a monthly API credit that a normal API key spends before anything
   you pay for, voice included, so within that amount the app costs nothing
-  extra
+  extra (but see the Free-tier note under **Add credit**)
   ([API credits for ChatGPT subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)):
   - **Amount:** Pro gets $100, $200 or $500 a month (by Pro tier). Business
     gets $20 per Standard seat and $100 per Premium seat, pooled and capped at
     $500 per workspace a month.
   - **Who qualifies:** only Pro and Business, on a paid subscription at least
-    seven days old (free trials don't count). Plus and Enterprise get no
-    credit.
+    seven days old (free trials don't count). Enterprise is excluded too.
   - **Claim it:** in ChatGPT → Settings → **Billing** (Business: the
     workspace billing settings or Admin Console), find the API credits
     benefit and pick the API organization to receive it. You must own both
