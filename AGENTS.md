@@ -52,9 +52,10 @@ the loop that works:
    plan) and paid, so wait for that review, then fix all its findings in a
    single push; don't push small follow-ups one by one. If that push, or
    any later one, changes logic (not nits, tests or docs), comment
-   `@coderabbitai review` once on it to get a re-review. `.coderabbit.yaml`
-   excludes `docs/`, so a PR that only changes files there gets no
-   CodeRabbit review and doesn't wait for one.
+   `@coderabbitai review` once on it to get a re-review. The `path_filters`
+   in `.coderabbit.yaml` exclude `docs/` and some generated or vendored
+   files, so a PR whose changed files are all excluded gets no CodeRabbit
+   review and doesn't wait for one.
 6. **Never merge.** Report the PR with the review outcome, CodeRabbit and CI
    status, and what wasn't verified live (anything that needs a real key, a
    microphone or api.openai.com). Only the owner, or a coordinating agent
@@ -72,9 +73,10 @@ When you hand issues to other agents instead of coding yourself:
   decided, so it doesn't have to ask.
 - Merge only when the PR's own changes have had a fresh-context review that
   covers the latest commit, CodeRabbit has done its first (automatic)
-  review with its findings addressed (unless the PR only touches `docs/`),
-  CI is green on the latest commit and the branch is up to date with
-  `main`. "Covers the latest commit" means every commit since that review
+  review with its findings addressed (unless every changed file is
+  excluded by `path_filters` in `.coderabbit.yaml`, such as a PR that only
+  touches `docs/`), CI is green on the latest commit and the branch is up
+  to date with `main`. "Covers the latest commit" means every commit since that review
   is either a merge of `main` without conflict edits or a CodeRabbit fix
   that doesn't change behaviour. CodeRabbit does not have to review the
   latest commit; it only does when the coding agent commented
