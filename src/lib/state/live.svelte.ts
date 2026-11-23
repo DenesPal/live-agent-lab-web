@@ -1,8 +1,10 @@
 // The active voice conversation, shared by the layout and the pages.
 import { ConversationRecorder, IDLE, type RecorderSnapshot } from '#lib/conversation/recorder.ts';
-import { holdConversationLock } from '#lib/conversation/locks.ts';
-import { runStopHook } from '#lib/conversation/stop-hook.ts';
+import { summariseRepaired, type CatchUpProgress } from '#lib/conversation/catch-up.ts';
+import { holdConversationLock, withSummaryLock } from '#lib/conversation/locks.ts';
+import { runStopHook, StopHookError, type StopHookDeps } from '#lib/conversation/stop-hook.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
+import { apiBaseProblem } from '#lib/settings.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
 import { githubTool } from '#lib/tools/github.ts';
@@ -27,8 +29,50 @@ export type HookState =
 	| { status: 'done'; summarySaved: boolean; memoryUpdated: boolean }
 	| { status: 'error'; message: string };
 
+/** The startup summary running now. */
+interface CatchUpItem {
+	id: string;
+	projectId: string;
+	abort: AbortController;
+	done: Promise<void>;
+}
+
 /** How long Start waits for the previous conversation's stop hook. */
 const HOOK_WAIT_MS = 20_000;
+
+function hookDeps(settings: Settings, signal: AbortSignal): StopHookDeps {
+	return {
+		signal,
+		store: getStore(),
+		fetch: (...args) => fetch(...args),
+		apiBase: settings.apiBase,
+		apiKey: settings.openaiKey,
+		model: settings.summaryModel,
+		updateMemory: (scope, update) => memory.update(scope, update)
+	};
+}
+
+/** The settings the stop hook depends on changed. */
+function hookSettingsChanged(a: Settings, b: Settings): boolean {
+	return (
+		a.openaiKey !== b.openaiKey || a.apiBase !== b.apiBase || a.summaryModel !== b.summaryModel
+	);
+}
+
+function hookState(p: CatchUpProgress): HookState {
+	if (p.status === 'running') return p;
+	if (p.status === 'error') {
+		const later = p.retry
+			? ' It will be tried again the next time the app opens or Settings are saved.'
+			: '';
+		return { status: 'error', message: `${p.message}${later}` };
+	}
+	return {
+		status: 'done',
+		summarySaved: p.result.summary !== '',
+		memoryUpdated: p.result.projectMemoryChanged || p.result.globalMemoryChanged
+	};
+}
 
 class LiveConversationState {
 	snapshot = $state.raw<RecorderSnapshot>(IDLE);
@@ -37,16 +81,48 @@ class LiveConversationState {
 	/** Project of the current (or last) conversation. */
 	projectId = $state<string | undefined>();
 	hook = $state.raw<HookState>({ status: 'idle' });
+	/** Stop hooks run at startup for conversations a reload cut off, by conversation id. */
+	repaired = $state.raw<Record<string, HookState>>({});
+	/** Start is waiting for this project's startup summary to finish. */
+	waitingForSummary = $state(false);
 	private recorder: ConversationRecorder | undefined;
 	/** The stop hook still running, if any, and how to cancel it. */
 	private pendingHook: { done: Promise<void>; abort: AbortController } | undefined;
+	private catchUpStarted = false;
+	/** Settings saved while the startup summaries ran; used if the run stops on a failure. */
+	private catchUpRestart: Settings | undefined;
+	/** The Start waiting for a stop hook; Clear all data or deleting its project cancels it. */
+	private pendingStart: { projectId: string } | undefined;
+	/** The startup summaries of cut-off conversations, and how to cancel them all. */
+	private catchUp: { abort: AbortController; item?: CatchUpItem } | undefined;
 
 	async start(settings: Settings, project: Project): Promise<void> {
 		if (this.active) return;
+		const pending = { projectId: project.id };
+		this.pendingStart = pending;
 		// The next conversation should start with the last one's summary and memory.
-		if (this.pendingHook) {
-			await Promise.race([this.pendingHook.done, new Promise((r) => setTimeout(r, HOOK_WAIT_MS))]);
+		const item = this.catchUp?.item;
+		const hooks = [
+			this.pendingHook?.done,
+			item?.projectId === project.id ? item.done : undefined
+		].filter((p) => p !== undefined);
+		if (hooks.length > 0) {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			// The pane already shows a running stop hook; say why Start waits otherwise.
+			this.waitingForSummary = item?.projectId === project.id;
+			try {
+				await Promise.race([
+					Promise.all(hooks),
+					new Promise((r) => (timer = setTimeout(r, HOOK_WAIT_MS)))
+				]);
+			} finally {
+				clearTimeout(timer);
+				this.waitingForSummary = false;
+			}
 		}
+		// Cleared or its project deleted meanwhile, or a newer Start took over.
+		if (this.pendingStart !== pending) return;
+		this.pendingStart = undefined;
 		if (this.active) return;
 		this.projectId = project.id;
 		this.hook = { status: 'idle' };
@@ -120,19 +196,7 @@ class LiveConversationState {
 		const pending = { done: new Promise<void>((r) => (finish = r)), abort };
 		this.pendingHook = pending;
 		try {
-			const result = await runStopHook(
-				{
-					signal: abort.signal,
-					store: getStore(),
-					fetch: (...args) => fetch(...args),
-					apiBase: settings.apiBase,
-					apiKey: settings.openaiKey,
-					model: settings.summaryModel,
-					updateMemory: (scope, update) => memory.update(scope, update)
-				},
-				conversationId,
-				project
-			);
+			const result = await runStopHook(hookDeps(settings, abort.signal), conversationId, project);
 			if (mine()) {
 				this.hook = {
 					status: 'done',
@@ -151,11 +215,112 @@ class LiveConversationState {
 		}
 	}
 
-	/** Before Clear all data or deleting a project: the stop hook must not write anything back. */
-	cancelSummary(): void {
+	/**
+	 * After startup repair: runs the stop hook for the conversations a reload
+	 * cut off, oldest first (#33). Needs a key and a usable API base; without
+	 * them it does nothing, and runs when called again after Settings are saved.
+	 * Runs once per page load, or again after it stopped on a key, network or
+	 * service failure (so saving a fixed key retries). Never throws.
+	 */
+	async summariseRepaired(settings: Settings): Promise<void> {
+		if (this.catchUpStarted) {
+			// Running: a key fixed meanwhile is tried if this run stops on a failure.
+			if (this.catchUp) this.catchUpRestart = { ...settings };
+			return;
+		}
+		if (!settings.openaiKey.trim() || !settings.summaryModel.trim()) return;
+		if (apiBaseProblem(settings.apiBase)) return;
+		// Offline every attempt would fail; the marks wait for the next page load.
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+		this.catchUpStarted = true;
+		this.catchUpRestart = undefined;
+		let stopped = false;
+		const snapshot = { ...settings };
+		const abort = new AbortController();
+		const catchUp: { abort: AbortController; item?: CatchUpItem } = { abort };
+		this.catchUp = catchUp;
+		try {
+			await summariseRepaired({
+				store: getStore(),
+				signal: abort.signal,
+				exclusive: withSummaryLock,
+				summarise: async (id, project) => {
+					const itemAbort = new AbortController();
+					const onAbort = () => itemAbort.abort();
+					abort.signal.addEventListener('abort', onAbort, { once: true });
+					const run = runStopHook(hookDeps(snapshot, itemAbort.signal), id, project);
+					catchUp.item = {
+						id,
+						projectId: project.id,
+						abort: itemAbort,
+						done: run.then(
+							() => {},
+							() => {}
+						)
+					};
+					try {
+						return await run;
+					} catch (e) {
+						// Its project was deleted: not a failure that should stop the queue.
+						if (itemAbort.signal.aborted && !abort.signal.aborted) {
+							throw new StopHookError('The conversation was deleted; nothing was saved.');
+						}
+						throw e;
+					} finally {
+						abort.signal.removeEventListener('abort', onAbort);
+					}
+				},
+				// A fixed key saved in Settings may try again in this page load.
+				onStopped: () => (stopped = true),
+				onProgress: (id, progress) => {
+					const item = catchUp.item;
+					if (abort.signal.aborted || (item?.id === id && item.abort.signal.aborted)) return;
+					if (progress.status === 'error') {
+						logger.warn(`stop hook failed for a cut-off conversation: ${progress.message}`);
+					}
+					this.repaired = { ...this.repaired, [id]: hookState(progress) };
+					if (progress.status !== 'running') void conversations.refresh();
+				}
+			});
+		} catch (e) {
+			// Storage failed (listing, locking, clearing a mark): the marks stay.
+			stopped = true;
+			logger.warn(`summaries after a reload failed: ${e instanceof Error ? e.message : String(e)}`);
+		} finally {
+			if (this.catchUp === catchUp) {
+				this.catchUp = undefined;
+				if (stopped && !abort.signal.aborted) {
+					this.catchUpStarted = false;
+					// Settings saved while it ran: try them now, unless nothing that matters changed.
+					const next = this.catchUpRestart;
+					this.catchUpRestart = undefined;
+					if (next && hookSettingsChanged(snapshot, next)) void this.summariseRepaired(next);
+				}
+			}
+			await conversations.refresh();
+		}
+	}
+
+	/**
+	 * Before Clear all data (no argument) or deleting a project: the stop hook
+	 * must not write anything back. For a project, the startup summaries only
+	 * stop for that project's conversation; the others carry on.
+	 */
+	cancelSummary(projectId?: string): void {
+		if (projectId === undefined || this.pendingStart?.projectId === projectId) {
+			this.pendingStart = undefined;
+		}
 		this.pendingHook?.abort.abort();
 		this.pendingHook = undefined;
 		if (this.hook.status === 'running') this.hook = { status: 'idle' };
+		if (projectId === undefined) {
+			this.catchUp?.abort.abort();
+			this.catchUp = undefined;
+			this.catchUpRestart = undefined;
+			this.repaired = {};
+		} else if (this.catchUp?.item?.projectId === projectId) {
+			this.catchUp.item.abort.abort();
+		}
 	}
 
 	/** Called on `pagehide`: closes the session best effort; startup repair handles the rest. */

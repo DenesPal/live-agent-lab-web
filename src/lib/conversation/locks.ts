@@ -30,3 +30,23 @@ export async function liveConversationIds(): Promise<Set<string>> {
 		held.flatMap((l) => (l.name?.startsWith(PREFIX) ? [l.name.slice(PREFIX.length)] : []))
 	);
 }
+
+const SUMMARY_PREFIX = 'svelte-gpt-live:summary:';
+
+/**
+ * Runs `fn` while holding the conversation's summary lock, unless another tab
+ * holds it already (then `fn` doesn't run and the result is false). Without
+ * the Web Locks API `fn` always runs.
+ */
+export async function withSummaryLock(id: string, fn: () => Promise<void>): Promise<boolean> {
+	const manager = locks();
+	if (!manager) {
+		await fn();
+		return true;
+	}
+	return manager.request(SUMMARY_PREFIX + id, { ifAvailable: true }, async (lock) => {
+		if (!lock) return false;
+		await fn();
+		return true;
+	});
+}

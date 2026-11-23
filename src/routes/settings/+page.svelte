@@ -44,6 +44,8 @@
 			await settings.save(next);
 			draft = snapshot();
 			status = { kind: 'info', text: 'Saved.' };
+			// A key added now can summarise conversations a reload cut off.
+			void live.summariseRepaired(settings.current);
 		} catch (e) {
 			status = { kind: 'error', text: `Could not save: ${errorText(e)}` };
 		}

@@ -103,7 +103,8 @@ failed starts (bad key) and empty Start/Stop leave no clutter.
 Reloads and closed tabs: on `pagehide` the app sends `session.close` best
 effort without waiting. On startup, **repair** finds conversations without
 `endedAt`: empty ones are deleted, the rest are marked `dropped` ("The page
-was closed or reloaded…") with `endedAt` from the last fragment. Utterance
+was closed or reloaded…") with `endedAt` from the last fragment and
+`summaryPending`, so the stop hook runs for them afterwards (§6). Utterance
 writes still queued at `pagehide` can be lost (at most the last ~second). A
 tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its
 conversation runs, and repair skips any conversation whose lock is held, so
@@ -232,8 +233,30 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
 `src/lib/prompts/summary.ts`):
 
 - Runs after any conversation that was kept (Stop, dropped or error with a
-  transcript), with the global settings' **summary model**. Not for
-  conversations repaired at startup (the page was gone).
+  transcript), with the global settings' **summary model**.
+- Conversations a reload or closed tab cut off (#33, `catch-up.ts`): repair
+  marks them `summaryPending`. After repair, the hook runs for each marked
+  conversation, oldest first and one at a time, in the
+  background, at most once per page load. Oldest first, unlike the issue's
+  newest first, so memory rewrites apply in the order the conversations
+  happened and an older decision can't overwrite a newer one. It needs a key, a summary model, a
+  usable API base and the browser online; without a key it starts once one is
+  saved in Settings. The mark is cleared after a summary, or after an error
+  about the conversation itself (refusal, cut-off or malformed reply, input
+  too long). Any other HTTP or network error would fail every conversation
+  (key, model or setting, limits, outages; `StopHookError.retryable`): it
+  keeps the marks and stops the queue until the next page load or the next
+  save in Settings (a key saved while the run is still going is used once it
+  stops). The mark alone decides, not an existing summary, so a summary saved
+  before a failed memory update doesn't hide the update still owed. A
+  cancelled run (Clear all data, a reload mid-run) keeps
+  them too. Deleting a project stops
+  only that project's conversation; the queue carries on. Each run holds a Web
+  Lock (`svelte-gpt-live:summary:<id>`, `ifAvailable`) and re-reads the
+  conversation inside it, so two tabs opened at once never summarise the same
+  conversation twice. Conversations repaired before #33 have no mark and are
+  left alone. The read-only view of a conversation waits for repair, shows the
+  run's progress and reloads when it ends. No "Summarise" button for now.
 - One `POST /v1/responses` with `text.format` = strict JSON schema
   `{ summary, project_memory, global_memory_changed, global_memory }`. Input:
   the transcript (with tool calls), both memory documents, fenced in tags.
@@ -298,8 +321,10 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   lines, is ignored as a likely mistake.
 - Clear all data and deleting a project cancel a running hook, and it checks
   that the conversation and project still exist before writing, so nothing
-  deleted comes back. Start waits up to 20 s for the previous hook, so the
-  next session gets the new summary and memory.
+  deleted comes back. Start waits up to 20 s for the previous hook, and for a
+  startup summary of the same project running at that moment ("Finishing the
+  summary…"), so the next session gets the new summary and memory. Clear all
+  data or deleting the project cancels a Start that is still waiting.
 - Refusals and cut-off replies (`status: 'incomplete'`) are reported as such.
   Transcripts over 200,000 characters are sent as head and tail.
 - The pane shows "Summarising…", then "Summary saved. Memory updated." or
