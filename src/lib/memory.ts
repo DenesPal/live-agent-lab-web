@@ -166,6 +166,37 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// An addition inside a range changed meanwhile goes after that range.
 	const after = (at: number) => ours.find((o) => o.start < at && at < o.end)?.end ?? at;
 
+	// Which line of the other writer's change is the new version of each base line it covers:
+	// best word-overlap pairs first, then leftovers in order when as many remain on each side.
+	// A base line with no counterpart was deleted meanwhile.
+	const versionCache = new Map<Hunk, Map<number, string>>();
+	const versionsOf = (o: Hunk): Map<number, string> => {
+		const known = versionCache.get(o);
+		if (known) return known;
+		const map = new Map<number, string>();
+		const lineWords = o.lines.map(words);
+		const pairs: { i: number; n: number; score: number }[] = [];
+		for (let i = o.start; i < o.end; i++) {
+			lineWords.forEach((w, n) => {
+				const score = similarity(w, baseWords[i]);
+				if (score >= SAME_LINE) pairs.push({ i, n, score });
+			});
+		}
+		pairs.sort((x, y) => y.score - x.score || x.i - y.i || x.n - y.n);
+		const used = new Set<number>();
+		for (const { i, n } of pairs) {
+			if (map.has(i) || used.has(n)) continue;
+			map.set(i, o.lines[n]);
+			used.add(n);
+		}
+		const restBase: number[] = [];
+		for (let i = o.start; i < o.end; i++) if (!map.has(i)) restBase.push(i);
+		const restLines = o.lines.filter((l, n) => !used.has(n) && l.trim());
+		if (restBase.length === restLines.length) restBase.forEach((i, k) => map.set(i, restLines[k]));
+		versionCache.set(o, map);
+		return map;
+	};
+
 	const kept: Hunk[] = [];
 	for (const h of theirs) {
 		const overlapping = ours.filter((o) => o.start < h.end && h.start < o.end);
@@ -218,12 +249,8 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 				kept.push({ start: i, end: i + 1, lines: [f.line] }); // rewords an untouched line
 				return;
 			}
-			// The other writer's version of this line: a line in its change that rewords it.
-			// None means the line was deleted meanwhile (a neighbour's edit doesn't count).
-			const versions = mine
-				.flatMap((o) => o.lines)
-				.map(words)
-				.filter((w) => similarity(w, baseWords[i]) >= SAME_LINE);
+			const version = mine.map((o) => versionsOf(o).get(i)).find((v) => v !== undefined);
+			const versions = version === undefined ? [] : [words(version)];
 			// Deleted meanwhile: the rewording goes too. Edited meanwhile: the edit wins, unless
 			// the rewording carries words neither version has (a new fact), which is then added.
 			if (versions.length === 0) return;

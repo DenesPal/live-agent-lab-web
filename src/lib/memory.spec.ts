@@ -223,6 +223,16 @@ describe('mergeMemory', () => {
 		).toBe('- uses SvelteKit 5\n');
 	});
 
+	it('keeps a new fact when the line was edited meanwhile with few shared words', () => {
+		expect(
+			mergeMemory(
+				'- launch on Friday\n',
+				'- launch on Monday next week\n',
+				'- launch on Friday at 5pm\n'
+			)
+		).toBe('- launch on Monday next week\n- launch on Friday at 5pm\n');
+	});
+
 	it('keeps a new fact next to an edit both sides made', () => {
 		expect(
 			mergeMemory('- uses Redis\n', '- uses Redis 7\n', '- uses Redis 7\n- uses Redis cluster\n')
