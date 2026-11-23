@@ -65,6 +65,10 @@ function anchor(href: string, title: string | null | undefined, inner: string): 
 	return `<a href="${escapeHtml(href)}"${titleAttr} target="_blank" rel="noopener noreferrer">${inner}</a>`;
 }
 
+// Depth of link labels being rendered: an image inside a link label shows
+// as its alt text, so the outer link isn't split by a nested anchor.
+let linkDepth = 0;
+
 // Overrides as a plain object: marked copies own properties of `renderer`,
 // so a subclass's prototype methods would be ignored.
 const safeRenderer: RendererObject = {
@@ -79,13 +83,20 @@ const safeRenderer: RendererObject = {
 		return `<p>${escapeText(text.trim()).replace(/\n/g, '<br>')}</p>\n`;
 	},
 	link({ href, title, tokens, autolink }) {
-		const inner = this.parser.parseInline(tokens);
+		linkDepth++;
+		let inner: string;
+		try {
+			inner = this.parser.parseInline(tokens);
+		} finally {
+			linkDepth--;
+		}
 		const safe = safeHref(autolink ? href : decodeRefs(href));
 		return safe ? anchor(safe, title, inner) : inner;
 	},
 	image({ href, title, tokens }) {
 		const alt = this.parser.parseInline(tokens, this.parser.textRenderer);
 		const label = escapeText(alt || 'image');
+		if (linkDepth > 0) return label;
 		const safe = safeHref(decodeRefs(href));
 		return safe ? anchor(safe, title, label) : label;
 	}

@@ -27,6 +27,16 @@ describe('DraftCard', () => {
 		expect(body?.querySelector('pre code')?.textContent).toBe('const a = 1;\n');
 	});
 
+	it('keeps a linked image as one link to the outer target', () => {
+		const { container } = render(DraftCard, {
+			draft: draft('[![build](https://ci.example/badge.svg)](https://ci.example/run)')
+		});
+		const links = [...container.querySelectorAll('.body a')];
+		expect(links.map((a) => [a.getAttribute('href'), a.textContent])).toEqual([
+			['https://ci.example/run', 'build']
+		]);
+	});
+
 	it('keeps injected markup inert in the DOM', () => {
 		const { container } = render(DraftCard, {
 			draft: draft(

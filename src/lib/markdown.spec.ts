@@ -166,6 +166,19 @@ describe('renderMarkdown', () => {
 		expect(links[2]).toContain('href="http://www.example.com/"');
 	});
 
+	it('shows an image inside a link as text, keeping the outer link', () => {
+		const html = renderMarkdown(
+			'[![build](https://ci.example/badge.svg)](https://ci.example/run) [**![x](https://a.example/p.png)** y](https://b.example/) ![after](https://c.example/i.png)'
+		);
+		expect(anchors(html)).toEqual([
+			'<a href="https://ci.example/run" target="_blank" rel="noopener noreferrer">',
+			'<a href="https://b.example/" target="_blank" rel="noopener noreferrer">',
+			'<a href="https://c.example/i.png" target="_blank" rel="noopener noreferrer">'
+		]);
+		expect(html).toContain('>build</a>');
+		expect(html).toContain('<strong>x</strong> y</a>');
+	});
+
 	it('shows images as links instead of loading them', () => {
 		const html = renderMarkdown(
 			'![shot <1>](https://x.example/p.png) ![b](data:image/png;base64,AA)'
