@@ -7,27 +7,29 @@ subscription login instead of a paid OpenAI API key?
 far as a valid token, and `POST /v1/live/sessions` refused all of them: `403
 Voice session access denied.` for the Codex-client tokens (02–04), `401
 rejected_by_access_enforcement` for OpenAI's official plan-usage route (06).
-Keep the API key for voice. That official route does serve **text** on the
-ChatGPT plan: `/v1/models` and `/v1/responses` worked with its token (that
-the call counted against the plan is per OpenAI's docs; usage wasn't
-checked). One loose end (the Realtime API answered both kinds of token) is
-described below.
+The Realtime API doesn't help either: on the plan token it opens a session
+and then fails every response with `server_error` (07), while the same
+script with an API key holds a spoken conversation. Keep the API key for
+voice. That official route does serve **text** on the ChatGPT plan:
+`/v1/models` and `/v1/responses` worked with its token (that the call
+counted against the plan is per OpenAI's docs; usage wasn't checked).
 
 Run on 2026-11-23 from the owner's machine in Docker, with the scripts in
 [`auth-spike/`](../auth-spike/README.md): 01–05 between 13:17 and 13:20 UTC (05
-only records a skip), 06 at 14:15 UTC. The ChatGPT account was on the **Plus** plan. Personal data (email, account, user and organization IDs,
+only records a skip), 06 at 14:15 UTC, 07 at 16:56 UTC (plan token) and
+17:06 UTC (API key, as the control). The ChatGPT account was on the **Plus** plan. Personal data (email, account, user and organization IDs,
 tokens, request IDs) is left out of this page on purpose.
 
 ## Results per method
 
 | #   | Method                                                     | Login                 | GPT-Live session                     | Realtime API session                  |
 | --- | ---------------------------------------------------------- | --------------------- | ------------------------------------ | ------------------------------------- |
-| 01  | API key (service-account key), control                     | n/a                   | ✅ 201, answer SDP                   | ✅ 201, answer SDP                    |
+| 01  | API key (service-account key), control                     | n/a                   | ✅ 201, answer SDP                   | ✅ 201; spoken replies in 07          |
 | 02  | Codex CLI login, reused (`codex login --device-auth`)      | ✅                    | ❌ 403 `Voice session access denied.` | ⚠️ 201, answer SDP (see below)        |
 | 03  | Browser "Sign in with ChatGPT" (OAuth + PKCE, Codex client) | ✅                    | ❌ 403, same error                    | ⚠️ 201, answer SDP                    |
 | 04  | Device code (Codex client)                                 | ✅                    | ❌ 403, same error                    | ⚠️ 201, answer SDP                    |
 | 05  | Sign in with ChatGPT, partner client ID                    | ⏭ partners only       | n/a                                  | n/a                                   |
-| 06  | Sign in with ChatGPT, plan usage for open-source apps      | ✅ plan scope granted | ❌ 401 `rejected_by_access_enforcement` | ⚠️ 201, answer SDP                    |
+| 06  | Sign in with ChatGPT, plan usage for open-source apps      | ✅ plan scope granted | ❌ 401 `rejected_by_access_enforcement` | ❌ session opens, replies fail (07)    |
 
 For 02–04, GPT-Live was tried with `gpt-live-1.1` and `gpt-live-1-codex`;
 both got the same 403. The 403 (not 401) means the token is recognised and
@@ -60,33 +62,36 @@ Codex OAuth client, so they yield the same kind of token:
   path is gone, or needs an API organization picked at login, which the
   Codex flow no longer does.
 
-### The Realtime API loose end
+### The Realtime API: opens a session, won't answer (07)
 
 With each ChatGPT token, including 06's plan token,
 `POST /v1/realtime/client_secrets` (model `gpt-realtime`) minted an
 ephemeral key, and `POST /v1/realtime/calls` with that key answered the SDP
-offer with 201. That contradicts the community reports read beforehand
-(HTTP 500 or rejected keys), so it's new.
+offer with 201. That contradicted the community reports read beforehand
+(HTTP 500 or rejected keys), so 07 held a real conversation over the
+Realtime WebSocket to see whether audio actually flows.
 
-It doesn't change the answer, for three reasons:
+**07 on the plan token** (06's sign-in, both with a minted client secret
+and with the token itself): the WebSocket opened, `session.created` came
+back for `gpt-realtime`, and `session.update` (audio out, no turn detection)
+was accepted. The first turn, a typed message asking for a spoken answer,
+got `response.created` and then `response.done` with status `failed`,
+`server_error` ("The server had an error while processing your request"),
+zero tokens used and no audio. The server then closed the socket normally,
+so the spoken turn (a 5-second recording) never ran.
 
-1. **Not proven usable.** The test never connected media. Only the SDP
-   answer came back; nobody heard audio. A session can still be cut off once
-   it starts.
-2. **Unknown billing.** The account also owns an API organization, and the
-   test can't tell whether such a call would bill that organization, count
-   against the subscription, or be blocked later.
-3. **Wrong API, and not covered by the docs.** The app is built on
-   GPT-Live, whose backend delegation (tools, memory, GitHub) the Realtime
-   API doesn't have. For 02–04 the token comes from Codex's OAuth client, so
-   shipping it would mean impersonating Codex (see the terms section of the
-   [spike README](../auth-spike/README.md)). 06's token is our own sanctioned
-   client, but OpenAI's plan-usage docs cover `/v1/models` and `/v1/responses` only and list
-   audio input as unsupported. A 201 there may be a gap in enforcement
-   rather than a feature, and could close at any time.
+**07 with an API key** (the control, same script, same recording): both
+turns passed over both connection types, with spoken answers of 4–5 s,
+transcripts, and usage of about 150–350 tokens per turn.
 
-If it's ever worth pursuing, it needs its own issue: a connected browser
-call with a minted key, then a look at the API organization's usage page.
+So the request is fine and the plan token is what the backend won't serve.
+The failure comes after the session is accepted, as a server error rather
+than a 401 or 403, which fits the community reports of HTTP 500s: the
+gateway lets the token in, the model backend refuses it. With zero tokens
+used, nothing should have been billed. The Codex-client tokens (02–04)
+weren't run through 07; they would also mean impersonating Codex (see the
+terms section of the [spike README](../auth-spike/README.md)), so they're
+not worth pursuing either.
 
 ### Sign in with ChatGPT for third-party apps (05 and 06)
 
@@ -126,7 +131,8 @@ claims. With it:
 - `POST /v1/live/sessions` (`gpt-live-1.1`): **401**
   `rejected_by_access_enforcement` / `no_matching_rule`.
 - Realtime: client secret 200, then the call 201 with an answer SDP (offer
-  generated by aiortc); see the loose end above.
+  generated by aiortc), but 07 then found that no response succeeds; see
+  the Realtime section above.
 
 ## Recommendation
 

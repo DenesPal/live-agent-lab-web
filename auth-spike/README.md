@@ -8,10 +8,10 @@ The question: can we create a GPT-Live (or Realtime) session with a ChatGPT
 Plus/Pro login instead of a paid API key?
 
 **Results (2026-11-23):** GPT-Live refused every ChatGPT login (403 for
-the Codex-client tokens, 401 for the official plan route in 06). The
-Realtime API answered an SDP offer for those tokens, but whether audio flows
-and who pays is unverified; 07 tests it. The official plan route does serve
-text through `/v1/responses`. See
+the Codex-client tokens, 401 for the official plan route in 06). On the
+plan route the Realtime API opens a session but fails every response with
+`server_error` (07; the same run with an API key talks fine). The official
+plan route does serve text through `/v1/responses`. See
 [docs/auth-spike-findings.md](../docs/auth-spike-findings.md).
 
 ## What the research says before running anything

@@ -648,9 +648,9 @@ as its own issue. What we know:
   refused every Codex-client token with 403, and the official plan-route
   token with 401 (`rejected_by_access_enforcement`). OpenAI's plan-usage
   docs say audio input and transcription are unsupported, and don't mention
-  realtime or GPT-Live. (The Realtime API did answer an SDP offer for the
-  plan token, but that is undocumented and untested with media, so we don't
-  build on it; see the findings.)
+  realtime or GPT-Live. The Realtime API opens a session for the plan
+  token but fails every response with `server_error` (script 07; an API key
+  works with the same script), so it's no way around this either.
 - **A sanctioned route for reasoning exists, with limits.** "Sign in with
   ChatGPT", plan usage for open-source and locally hosted apps
   ([docs](https://developers.openai.com/siwc/token-sharing-open-source)),
