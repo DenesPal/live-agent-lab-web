@@ -665,24 +665,26 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		}
 	}
 	// A block the rewrite opened must not stay open: its closing fence may have gone with a
-	// change the other writer made. Drop such an opening fence, so the rest of the document is
-	// not read as code. A block either document left open is theirs, and stays.
-	let rest = out.filter((_, i) => !drop.has(i));
-	// The rewrite's own unclosed block, which runs to the end, is kept as it is.
+	// change the other writer made. Drop that opening fence, so the rest of the document is
+	// not read as code. A block either document left open is theirs, and stays, and so does
+	// the rewrite's own unclosed block at the end. Only the opening fence goes: what the block
+	// held stays as it is, and is not scanned again.
+	const rest = out.filter((_, i) => !drop.has(i));
 	const pBlocks = fencedBlocks(p, lp);
 	const pLast = pBlocks[pBlocks.length - 1];
-	const openedByRewrite = pLast && lp[pLast.end - 1] !== FENCE_CLOSE ? p[pLast.start] : null;
-	for (;;) {
-		const texts = rest.map((o) => o.text);
-		const levels = headingLevels(texts);
-		const open = fencedBlocks(texts, levels).find(
-			(f) =>
-				levels[f.end - 1] !== FENCE_CLOSE &&
-				rest[f.start].rewrite &&
-				!(f.end === texts.length && openedByRewrite === texts[f.start])
-		);
-		if (!open) break;
-		rest = rest.filter((_, i) => i !== open.start);
-	}
+	const pOpenEnd = pLast && lp[pLast.end - 1] !== FENCE_CLOSE ? pLast.key : null;
+	const keptTexts = rest.map((o) => o.text);
+	const keptLevels = headingLevels(keptTexts);
+	const open = fencedBlocks(keptTexts, keptLevels).find(
+		(f) =>
+			keptLevels[f.end - 1] !== FENCE_CLOSE &&
+			rest[f.start].rewrite &&
+			!(
+				f.end === keptTexts.length &&
+				pOpenEnd !== null &&
+				(keptTexts.slice(f.start).join('\n') + '\n').startsWith(pOpenEnd + '\n')
+			)
+	);
+	if (open) rest.splice(open.start, 1);
 	return finish(rest.map((o) => o.text));
 }

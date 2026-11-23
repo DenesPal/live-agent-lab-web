@@ -781,6 +781,18 @@ describe('mergeMemory', () => {
 			expect(mergeMemory('```\n## b\n```\n', '', '```\nmake\n```\n## b\n')).toBe('make\n');
 		});
 
+		it('drops only the opening fence it removes, not what the block held', () => {
+			const out = mergeMemory(
+				'## Build\nmake\n~~~\nnpm test\n```ts\nx\n~~~\n## Notes\n- n\n',
+				'## Build\nmake\nnpm test\n```ts\nx\n## Notes\n- n\n',
+				'## Build\n~~~\nmake\nnpm run lint\n```ts\nx\n~~~\n## Notes\n- n\n'
+			);
+			expect(out).not.toContain('~~~');
+			for (const line of ['make', 'npm test', 'npm run lint', '```ts', 'x', '- n']) {
+				expect(out.split('\n')).toContain(line);
+			}
+		});
+
 		it('keeps a block the other writer left open', () => {
 			expect(mergeMemory('- a\n', '- a\n```\nx\n', '- a\n- b\n')).toBe('- a\n- b\n```\nx\n');
 		});
