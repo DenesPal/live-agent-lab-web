@@ -162,6 +162,9 @@ export function parseSummary(text: string): SummaryOutput {
 	} catch {
 		throw new StopHookError('The summary was not valid JSON.');
 	}
+	if (!json || typeof json !== 'object') {
+		throw new StopHookError('The summary did not match the expected shape.');
+	}
 	const o = json as Partial<Record<keyof SummaryOutput, unknown>>;
 	if (
 		typeof o.summary !== 'string' ||

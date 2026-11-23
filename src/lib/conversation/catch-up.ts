@@ -29,9 +29,13 @@ export interface CatchUpDeps {
 	onStopped?: () => void;
 }
 
-/** Cut off by a reload, with a transcript, and never summarised. */
+/**
+ * Cut off by a reload, with a transcript, and its stop hook hasn't finished.
+ * The mark alone decides, not the summary: a summary saved before a failed
+ * memory update must not hide the update still owed.
+ */
 export function needsSummary(c: Conversation): boolean {
-	return c.summaryPending === true && !c.summary?.trim();
+	return c.summaryPending === true;
 }
 
 /**

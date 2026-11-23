@@ -37,7 +37,7 @@ async function seeded() {
 	await add('old', 100);
 	await add('new', 300);
 	await add('mid', 200);
-	await add('summarised', 400, { summary: 'Already done.' });
+	await add('summarised', 400, { summary: 'Already done.', summaryPending: undefined });
 	await add('stopped', 500, { summaryPending: undefined });
 	return store;
 }
@@ -61,11 +61,12 @@ function deps(store: Store, overrides: Partial<CatchUpDeps> = {}) {
 }
 
 describe('needsSummary', () => {
-	it('is true only for marked conversations without a summary', () => {
+	it('follows the mark alone', () => {
 		const base = { id: 'c', projectId: 'p', startedAt: 0 };
 		expect(needsSummary({ ...base, summaryPending: true })).toBe(true);
-		expect(needsSummary({ ...base, summaryPending: true, summary: ' ' })).toBe(true);
-		expect(needsSummary({ ...base, summaryPending: true, summary: 'Done.' })).toBe(false);
+		// A summary saved before a failed memory update: the update is still owed.
+		expect(needsSummary({ ...base, summaryPending: true, summary: 'Done.' })).toBe(true);
+		expect(needsSummary({ ...base, summary: 'Done.' })).toBe(false);
 		expect(needsSummary(base)).toBe(false);
 	});
 });
@@ -184,7 +185,9 @@ describe('summariseRepaired', () => {
 		const store = await seeded();
 		const { deps: d, order } = deps(store);
 		d.exclusive = async (id, fn) => {
-			if (id === 'old') await store.updateConversation(id, { summary: 'Other tab.' });
+			if (id === 'old') {
+				await store.updateConversation(id, { summary: 'Other tab.', summaryPending: undefined });
+			}
 			if (id === 'mid') await store.deleteConversation(id);
 			await fn();
 			return true;

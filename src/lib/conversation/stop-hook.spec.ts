@@ -424,5 +424,9 @@ describe('helpers', () => {
 		};
 		expect(parseSummary(JSON.stringify(ok))).toEqual(ok);
 		expect(() => parseSummary('nope')).toThrow('not valid JSON');
+		// Valid JSON but not an object: the conversation's problem, not a crash.
+		for (const text of ['null', '42', '"text"']) {
+			expect(() => parseSummary(text)).toThrow(StopHookError);
+		}
 	});
 });

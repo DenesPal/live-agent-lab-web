@@ -52,6 +52,13 @@ function hookDeps(settings: Settings, signal: AbortSignal): StopHookDeps {
 	};
 }
 
+/** The settings the stop hook depends on changed. */
+function hookSettingsChanged(a: Settings, b: Settings): boolean {
+	return (
+		a.openaiKey !== b.openaiKey || a.apiBase !== b.apiBase || a.summaryModel !== b.summaryModel
+	);
+}
+
 function hookState(p: CatchUpProgress): HookState {
 	if (p.status === 'running') return p;
 	if (p.status === 'error') {
@@ -82,11 +89,17 @@ class LiveConversationState {
 	/** The stop hook still running, if any, and how to cancel it. */
 	private pendingHook: { done: Promise<void>; abort: AbortController } | undefined;
 	private catchUpStarted = false;
+	/** Settings saved while the startup summaries ran; used if the run stops on a failure. */
+	private catchUpRestart: Settings | undefined;
+	/** The Start waiting for a stop hook; Clear all data or deleting its project cancels it. */
+	private pendingStart: { projectId: string } | undefined;
 	/** The startup summaries of cut-off conversations, and how to cancel them all. */
 	private catchUp: { abort: AbortController; item?: CatchUpItem } | undefined;
 
 	async start(settings: Settings, project: Project): Promise<void> {
 		if (this.active) return;
+		const pending = { projectId: project.id };
+		this.pendingStart = pending;
 		// The next conversation should start with the last one's summary and memory.
 		const item = this.catchUp?.item;
 		const hooks = [
@@ -107,6 +120,9 @@ class LiveConversationState {
 				this.waitingForSummary = false;
 			}
 		}
+		// Cleared or its project deleted meanwhile, or a newer Start took over.
+		if (this.pendingStart !== pending) return;
+		this.pendingStart = undefined;
 		if (this.active) return;
 		this.projectId = project.id;
 		this.hook = { status: 'idle' };
@@ -207,12 +223,18 @@ class LiveConversationState {
 	 * service failure (so saving a fixed key retries). Never throws.
 	 */
 	async summariseRepaired(settings: Settings): Promise<void> {
-		if (this.catchUpStarted) return;
+		if (this.catchUpStarted) {
+			// Running: a key fixed meanwhile is tried if this run stops on a failure.
+			if (this.catchUp) this.catchUpRestart = { ...settings };
+			return;
+		}
 		if (!settings.openaiKey.trim() || !settings.summaryModel.trim()) return;
 		if (apiBaseProblem(settings.apiBase)) return;
 		// Offline every attempt would fail; the marks wait for the next page load.
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 		this.catchUpStarted = true;
+		this.catchUpRestart = undefined;
+		let stopped = false;
 		const snapshot = { ...settings };
 		const abort = new AbortController();
 		const catchUp: { abort: AbortController; item?: CatchUpItem } = { abort };
@@ -249,7 +271,7 @@ class LiveConversationState {
 					}
 				},
 				// A fixed key saved in Settings may try again in this page load.
-				onStopped: () => (this.catchUpStarted = false),
+				onStopped: () => (stopped = true),
 				onProgress: (id, progress) => {
 					const item = catchUp.item;
 					if (abort.signal.aborted || (item?.id === id && item.abort.signal.aborted)) return;
@@ -261,9 +283,20 @@ class LiveConversationState {
 				}
 			});
 		} catch (e) {
+			// Storage failed (listing, locking, clearing a mark): the marks stay.
+			stopped = true;
 			logger.warn(`summaries after a reload failed: ${e instanceof Error ? e.message : String(e)}`);
 		} finally {
-			if (this.catchUp === catchUp) this.catchUp = undefined;
+			if (this.catchUp === catchUp) {
+				this.catchUp = undefined;
+				if (stopped && !abort.signal.aborted) {
+					this.catchUpStarted = false;
+					// Settings saved while it ran: try them now, unless nothing that matters changed.
+					const next = this.catchUpRestart;
+					this.catchUpRestart = undefined;
+					if (next && hookSettingsChanged(snapshot, next)) void this.summariseRepaired(next);
+				}
+			}
 			await conversations.refresh();
 		}
 	}
@@ -274,12 +307,16 @@ class LiveConversationState {
 	 * stop for that project's conversation; the others carry on.
 	 */
 	cancelSummary(projectId?: string): void {
+		if (projectId === undefined || this.pendingStart?.projectId === projectId) {
+			this.pendingStart = undefined;
+		}
 		this.pendingHook?.abort.abort();
 		this.pendingHook = undefined;
 		if (this.hook.status === 'running') this.hook = { status: 'idle' };
 		if (projectId === undefined) {
 			this.catchUp?.abort.abort();
 			this.catchUp = undefined;
+			this.catchUpRestart = undefined;
 			this.repaired = {};
 		} else if (this.catchUp?.item?.projectId === projectId) {
 			this.catchUp.item.abort.abort();
