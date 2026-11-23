@@ -1,11 +1,21 @@
 // Turns backend events into tool calls (docs/gpt-live-protocol.md §5): runs
 // function tools from the registry and sends their results back, and tracks
-// hosted MCP calls, which OpenAI runs. Each call is an activity line in the
-// transcript and is stored with the conversation.
+// hosted MCP calls and built-in web searches, which OpenAI runs. Each call is
+// an activity line in the transcript and is stored with the conversation.
 import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
+import {
+	citedSources,
+	WEB_SEARCH_NAME,
+	WEB_SOURCES_NAME,
+	webSearchArgs,
+	webSearchFailed,
+	webSearchFailure,
+	webSearchLabel,
+	webSearchSources
+} from '#lib/tools/web-search.ts';
 
 export interface ToolCallDeps {
 	conversationId: string;
@@ -21,6 +31,8 @@ export interface ToolCallDeps {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const isObject = (v: JsonValue | undefined): v is JsonObject =>
+	typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Arguments arrive as a JSON string; keep the raw text when it isn't JSON. */
 function parseArgs(raw: unknown): { args: JsonValue; ok: boolean } {
@@ -41,6 +53,17 @@ function errorOf(error: unknown): string | undefined {
 			? error
 			: (str((error as { message?: unknown }).message) ?? JSON.stringify(error));
 	return redactText(message);
+}
+
+/**
+ * The action as known so far: fields `done` defines (not null or empty) win,
+ * fields only `added` had (e.g. a URL) are kept. A different action type
+ * replaces the earlier one.
+ */
+function mergeAction(known: JsonValue, fresh: JsonObject): JsonObject {
+	const base = isObject(known) && (!fresh.type || fresh.type === known.type) ? known : {};
+	const defined = Object.entries(fresh).filter(([, v]) => v !== null && v !== '');
+	return { ...base, ...Object.fromEntries(defined) };
 }
 
 const errorText = (e: unknown) => redactText(e instanceof Error ? e.message : String(e));
@@ -66,6 +89,8 @@ export class ToolCallTracker {
 		if (item.type === 'function_call' && done) this.runFunction(item);
 		else if (item.type === 'mcp_call' && (added || done)) this.trackMcp(item, done);
 		else if (item.type === 'mcp_list_tools' && done) this.listedTools(item);
+		else if (item.type === 'web_search_call' && (added || done)) this.trackWebSearch(item, done);
+		else if (item.type === 'message' && done) this.citations(item);
 	}
 
 	/** Waits for running function tools (used before the final save), at most `timeout`. */
@@ -85,15 +110,22 @@ export class ToolCallTracker {
 			type === 'mcp_list_tools' &&
 			envelope.eventType === 'response.output_item.done' &&
 			((item?.error ?? null) !== null || !Array.isArray(item?.tools) || item.tools.length === 0);
+		const cites =
+			type === 'message' &&
+			envelope.eventType === 'response.output_item.done' &&
+			item !== undefined &&
+			citedSources(item) !== null;
 		return (
 			failedList ||
+			cites ||
 			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
-			(type === 'mcp_call' && envelope.eventType === 'response.output_item.added')
+			((type === 'mcp_call' || type === 'web_search_call') &&
+				envelope.eventType === 'response.output_item.added')
 		);
 	}
 
 	/** At session end: calls still running will never report back (or are given up on). */
-	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp']): void {
+	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp', 'builtin']): void {
 		for (const call of this.calls.values()) {
 			if (call.status === 'running' && kinds.includes(call.kind)) {
 				this.update(call.callId, { status: 'error', error: reason, endMs: this.deps.sinceStart() });
@@ -206,6 +238,55 @@ export class ToolCallTracker {
 				endMs: this.deps.sinceStart()
 			});
 		}
+	}
+
+	/** A built-in web search or page read (OpenAI runs it; nothing is sent back). */
+	private trackWebSearch(item: JsonObject, done: boolean) {
+		const id = str(item.id);
+		if (!id) return;
+		const call =
+			this.calls.get(id) ??
+			this.add({
+				callId: id,
+				name: WEB_SEARCH_NAME,
+				kind: 'builtin',
+				args: webSearchArgs(item),
+				label: webSearchLabel(item, false)
+			});
+		if (!done || call.status !== 'running') return;
+		// The action (query, URL) may arrive with `added`, with `done`, or both: keep what's known.
+		const args = mergeAction(call.args, webSearchArgs(item));
+		const merged: JsonObject = { ...item, action: args };
+		const endMs = this.deps.sinceStart();
+		const message = errorOf(item.error);
+		if (message || webSearchFailed(item)) {
+			this.update(id, {
+				args,
+				endMs,
+				status: 'error',
+				label: webSearchLabel(merged, false),
+				error: message ?? webSearchFailure(merged)
+			});
+		} else {
+			this.update(id, {
+				args,
+				endMs,
+				status: 'done',
+				label: webSearchLabel(merged, true),
+				result: webSearchSources(item)
+			});
+		}
+	}
+
+	/** A backend answer that cites web pages: a "Sources" line with links. */
+	private citations(item: JsonObject) {
+		const sources = citedSources(item);
+		const id = str(item.id);
+		if (sources === null || !id) return;
+		const callId = `${id}.sources`;
+		if (this.calls.has(callId)) return;
+		this.add({ callId, name: WEB_SOURCES_NAME, kind: 'builtin', args: {}, label: 'Sources' });
+		this.update(callId, { status: 'done', result: sources, endMs: this.deps.sinceStart() });
 	}
 
 	private add(fields: Pick<ToolCall, 'callId' | 'name' | 'kind' | 'args' | 'label'>): ToolCall {

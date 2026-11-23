@@ -17,7 +17,7 @@ import {
 
 /** A tool offered to the backend, with the lines that tell each model about it. */
 export interface ToolSpec {
-	/** The Responses API tool definition (function or MCP). */
+	/** The Responses API tool definition (function, MCP or built-in). */
 	definition: JsonObject;
 	/** For the voice prompt: the tool and the phrases that should trigger it. */
 	voiceHint: string;

@@ -197,6 +197,20 @@ Audio never travels on the data channel (no `input_audio.append` /
 - `mcp_list_tools` item → the GitHub tools the model sees (log the names).
 - `mcp_call` item: `added` = started, `done` = finished (`output` or
   `error`). No result needs to be sent back.
+- ❓ `web_search_call` item (built-in `web_search` tool, #38): `added` = started,
+  `done` = finished, `status` `completed` or `failed`, `action` =
+  `{ type: 'search', query | queries, sources? }`, `{ type: 'open_page', url }`
+  or `{ type: 'find_in_page', url, pattern }`. Shape from the Responses API
+  docs; not yet seen in a GPT-Live log. `sources` only comes with
+  `include: ['web_search_call.action.sources']` on the request, which the
+  app doesn't send (❓ whether delegation accepts `include`). No result needs
+  to be sent back.
+- ❓ Citations: the backend's `message` item (`response.output_item.done`)
+  carries `content[].annotations[]` with `{ type: 'url_citation', url, title,
+  start_index, end_index }` for web-derived answers; the app shows them as a
+  "Sources" line with links. The
+  real session log already shows `tool_usage.web_search.num_requests` on
+  delegated responses.
 - 💎 `mcp_approval_request` only appears if `require_approval` isn't `never`;
   answer with `mcp_approval_response` (`approval_request_id`, `approve`).
 
@@ -235,6 +249,18 @@ const text = (json.output ?? []).flatMap((o) => o.content ?? []).map((c) => c.te
 
 For M2.5 use structured output (`text.format` with a JSON schema) for the
 summary and memory update.
+
+## 8. Models list (❓ not yet run against the real API, #37)
+
+```ts
+const r = await fetch(`${apiBase}/v1/models`, { headers: { Authorization: `Bearer ${key}` } });
+// 200 → { object: 'list', data: [{ id, object: 'model', created, owned_by }, …] }
+```
+
+💎 The standard OpenAI models endpoint; the app assumes it allows CORS like
+`/v1/responses` does, and that GPT-Live models (`gpt-live-…`) appear in it.
+Both are unverified: if either is wrong, the settings fall back to typing the
+model id.
 
 ## Logs of a real session from the browser's console
 

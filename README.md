@@ -18,6 +18,80 @@ agents: [AGENTS.md](AGENTS.md).
 - A Chromium-based browser or Firefox. The microphone only works on
   `localhost` or over HTTPS.
 
+## Set up your keys
+
+The app needs an OpenAI API key; a GitHub token is optional. You paste both in
+**Settings** (the link at the bottom of the sidebar), and they stay in this
+browser. Screens change often, so each step links the official docs (checked
+2026-11-23).
+
+### 1. OpenAI API key
+
+- **API, not ChatGPT.** Keys come from the OpenAI Platform,
+  [platform.openai.com](https://platform.openai.com), which is billed
+  separately: a ChatGPT subscription does not pay for API usage
+  ([help](https://help.openai.com/en/articles/8156019)). The one exception:
+  ChatGPT Pro and Business owners can claim a monthly API credit (it covers
+  GPT-Live, expires each billing cycle, and needs no payment method) under
+  ChatGPT Settings → Billing
+  ([API credits for subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)).
+- **Add credit.** Platform → Settings →
+  [Billing](https://platform.openai.com/settings/organization/billing): add a
+  payment method and buy prepaid credits (unless a claimed credit covers you).
+  Once purchases total $5, the organization moves from the Free tier to
+  **Build** ($100 reaches **Launch**), which raises its limits
+  ([usage tiers](https://developers.openai.com/api/docs/guides/rate-limits)).
+- **Create a project for this app.** Project picker at the top left →
+  **Create project** (organization owners only)
+  ([projects](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)).
+- **Create a service account and its key.** Organization settings → the
+  project → **Members** → **+ Service account** → enter a name → **Create**,
+  then copy the key: it is shown only once. Its key belongs to the project, not
+  to a person, so it keeps working if someone leaves (same help article). Keep
+  the default permissions; restricted keys are untested with GPT-Live.
+- **Set limits.** In the project's **Limits**: set a monthly spend limit and
+  turn on **Enforce a hard limit**, since alerts alone stop nothing
+  ([spend limits](https://developers.openai.com/api/docs/guides/spend-limits)).
+  Under **Model usage**, allow the models named in Settings (by default
+  `gpt-live-1.1` for voice, `gpt-6-luna` for reasoning and summaries). To
+  confirm, `GET https://api.openai.com/v1/models` with the same key should list
+  them.
+- **Paste it in the app.** Settings → OpenAI → **OpenAI API key** (`sk-…`),
+  then **Save**. OpenAI advises against keeping keys in a browser
+  ([key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety));
+  this app has no backend, so treat the key as exposed to anyone using this
+  browser profile. **Clear all data** in Settings removes it.
+
+### 2. GitHub token (optional)
+
+Only needed if you want the colleague to read and create issues. Without it,
+issue drafts for the repos listed in a project's settings are cards to copy.
+The app calls GitHub's remote MCP server (`https://api.githubcopilot.com/mcp/`)
+through OpenAI with your token
+([GitHub MCP server](https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp-in-your-ide/set-up-the-github-mcp-server)).
+
+- **Create a fine-grained token.** GitHub → profile picture → **Settings** →
+  **Developer settings** → **Personal access tokens** → **Fine-grained tokens**
+  → **Generate new token**
+  ([docs](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)).
+  Pick an expiration, and the repositories' owner as **Resource owner**. A
+  token covers one owner only, and the app holds one token, so keep a
+  project's repos under the same owner.
+- **Limit it.** **Repository access** → **Only select repositories**, and pick
+  only the repos you'll list in the app (a test repo is a good start).
+  Permissions: **Issues: Read and write**, **Contents: Read-only**; Metadata
+  becomes read-only automatically; leave everything else at no access. The model
+  edits issues without asking first, so this scope is the real safety limit.
+- **Organization repos:** if the organization requires approval, an owner must
+  approve the token; until then it only sees public data
+  ([approval](https://docs.github.com/en/organizations/managing-programmatic-access-to-your-organization/managing-requests-for-personal-access-tokens-in-your-organization)).
+  Fine-grained tokens don't work for outside collaborators on an organization's
+  repos; the token docs above list the alternatives.
+- **Paste it in the app.** Settings → GitHub → **GitHub token**
+  (`github_pat_…`), then **Save**. Then, in a project's settings, list
+  **GitHub repositories** as `owner/name`, one per line. The GitHub tools only
+  switch on when both are set.
+
 ## Develop
 
 ```sh

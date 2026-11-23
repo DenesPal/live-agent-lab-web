@@ -281,7 +281,7 @@ export class ConversationRecorder {
 	private async saveOutcome(reason: 'stopped' | 'dropped' | 'error', detail?: string) {
 		const conversation = this.conversation;
 		if (!conversation) return;
-		// Hosted calls can't report back any more; local tools finish (they're quick and local).
+		// Hosted and built-in calls can't report back any more; local tools finish (they're quick and local).
 		this.toolCalls?.endRunning('The session ended before the call finished.');
 		const sleep = (ms: number) =>
 			this.deps.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms));
