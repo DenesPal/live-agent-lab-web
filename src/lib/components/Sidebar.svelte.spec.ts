@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Conversation, Project } from '#lib/store/index.ts';
 import Sidebar from './Sidebar.svelte';
@@ -187,6 +188,63 @@ describe('Sidebar conversation histories', () => {
 		render(Sidebar);
 
 		expect(screen.getByRole('link', { name: /live \(muted\)/ })).toBeTruthy();
+	});
+});
+
+describe('Sidebar live conversation button', () => {
+	const isLive = (a: HTMLElement) => a.classList.contains('bg-destructive');
+	const liveConversation = (name: string) =>
+		screen.getByRole('link', { name: `Live conversation in ${name}` });
+
+	it("takes the Stop button's color only next to the live conversation's project", () => {
+		state.live.active = true;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+
+		expect(isLive(liveConversation('Alpha'))).toBe(true);
+		expect(liveConversation('Alpha').classList.contains('bg-primary/10')).toBe(false);
+		expect(liveConversation('Alpha').getAttribute('title')).toBe('Live conversation');
+		expect(screen.queryByRole('link', { name: 'New conversation in Alpha' })).toBeNull();
+		expect(isLive(newConversation('Beta'))).toBe(false);
+		expect(newConversation('Beta').classList.contains('bg-primary/10')).toBe(true);
+		expect(newConversation('Beta').getAttribute('title')).toBe('New conversation');
+	});
+
+	it('stays tinted when nothing runs, even if the last conversation was here', () => {
+		state.live.projectId = 'a';
+		render(Sidebar);
+
+		expect(isLive(newConversation('Alpha'))).toBe(false);
+		expect(newConversation('Alpha').classList.contains('bg-primary/10')).toBe(true);
+		expect(newConversation('Alpha').getAttribute('title')).toBe('New conversation');
+	});
+
+	it('drops the live color when the conversation ends', () => {
+		// A reactive stand-in, so the sidebar sees the conversation end.
+		const run = $state({ active: true });
+		Object.defineProperty(state.live, 'active', {
+			get: () => run.active,
+			configurable: true,
+			enumerable: true
+		});
+		try {
+			state.live.projectId = 'a';
+			render(Sidebar);
+			expect(isLive(liveConversation('Alpha'))).toBe(true);
+
+			run.active = false;
+			flushSync();
+			expect(isLive(newConversation('Alpha'))).toBe(false);
+			expect(newConversation('Alpha').getAttribute('title')).toBe('New conversation');
+		} finally {
+			Object.defineProperty(state.live, 'active', {
+				value: false,
+				writable: true,
+				configurable: true,
+				enumerable: true
+			});
+		}
 	});
 });
 
