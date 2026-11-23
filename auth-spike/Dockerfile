@@ -20,8 +20,8 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# Optional Python helpers (the scripts also run without them).
-RUN pip install --no-cache-dir certifi \
+# websockets for 07; certifi and aiortc are optional helpers.
+RUN pip install --no-cache-dir certifi websockets==15.0.1 \
  && if [ "$WITH_AIORTC" = "1" ]; then pip install --no-cache-dir aiortc; fi
 
 # Codex CLI for 02_codex_cli_login.py. There is no OS keyring in the container,

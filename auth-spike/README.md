@@ -99,6 +99,7 @@ python3 02_codex_cli_login.py
 python3 03_chatgpt_browser_oauth.py    # open the printed URL in your normal browser
 python3 04_chatgpt_device_code.py      # open the printed page, type the code
 python3 06_siwc_open_source_plan.py    # OpenAI's plan route for open-source apps
+python3 07_realtime_conversation.py    # does Realtime really talk on the plan token? (see below)
 codex logout                           # when you're done with 02
 ```
 
@@ -126,7 +127,8 @@ docker run --rm -it -p 127.0.0.1:1455:1455 -e SPIKE_BIND_HOST=0.0.0.0 \
 
 ## Setup without Docker
 
-- Python 3.9 or newer. Standard library only; nothing to install.
+- Python 3.9 or newer. 01–06 use the standard library only; 07 needs
+  `pip install websockets`.
 - Optional: `pip install aiortc certifi` (see `requirements.txt`). With
   aiortc, the live checks send a real WebRTC offer instead of a generated one.
 - On macOS with a python.org Python, run "Install Certificates.command" once
@@ -149,6 +151,7 @@ python3 01_api_key.py --help     # every script takes the same check options
 | 4   | `04_chatgpt_device_code.py`    | Device code, Codex client                                           | open the page it prints, type the code                                     |
 | 5   | `05_siwc_registered_client.py` | SIWC with your own client ID                                        | stub, records SKIP: OpenAI offers these client IDs only to select partners |
 | 6   | `06_siwc_open_source_plan.py`  | SIWC "ChatGPT plan usage" for open-source apps (own dynamic client) | sign in in the browser, keep "Use your ChatGPT plan" on                    |
+| 7   | `07_realtime_conversation.py`  | Same sign-in as 06 (or `--credential api-key`)                      | optional: record `results/input.wav` first; listen to the saved replies    |
 
 Start with 01: if it fails, the payloads or network are wrong and the rest
 tells you nothing. Then 02, the safest ChatGPT test, since the official
@@ -164,7 +167,46 @@ anywhere. If the text check picks a model that isn't a text model, pass
 `--responses-model`. You can remove the app's access at
 https://chatgpt.com/settings/usage.
 
-Useful options (all scripts):
+### 07: a real Realtime conversation
+
+06 only showed that Realtime answers an SDP offer for the plan token. 07
+holds a short conversation over the Realtime WebSocket
+(`wss://api.openai.com/v1/realtime`), no microphone in the container
+needed:
+
+1. **Typed turn:** a text message, answered in speech.
+2. **Spoken turn:** if `results/input.wav` exists, it is streamed as your
+   voice (`input_audio_buffer.append` and `commit`) and answered in speech.
+
+It does this twice: with a client secret minted from the token (what a
+browser would use) and with the token itself (`--auth client-secret` or
+`--auth direct` for one only). Each answer is saved as
+`results/07_realtime-…-<auth>-<turn>.wav` for you to listen to, with its
+transcript, usage and rate limits in the report. The report also lists the
+handshake's response header names, and says whether an `openai-organization`
+header came back (a hint that an API organization is billed) without
+recording its value. Each reply bills a few seconds of audio on whatever
+the credential is tied to.
+
+Record the spoken turn on your machine (the container has no microphone)
+before starting the container. Say a short question, about five seconds:
+
+```sh
+# macOS
+ffmpeg -f avfoundation -i ":0" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/results/input.wav
+# Linux (PulseAudio or PipeWire)
+ffmpeg -f pulse -i default -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/results/input.wav
+# Windows: list devices with `ffmpeg -list_devices true -f dshow -i dummy`, then
+ffmpeg -f dshow -i audio="<your microphone>" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/results/input.wav
+```
+
+Any 16-bit WAV works; other rates and stereo are converted. `results/` is
+git-ignored. For a comparison with a normal key, run
+`python3 07_realtime_conversation.py --credential api-key` with
+`OPENAI_API_KEY` set. 07 needs the `websockets` package, which the image
+has; rebuild the image if you built it before 07 existed.
+
+Useful options (01–06):
 
 - `--no-session`: skip the checks that create sessions. With an API key, each
   created GPT-Live session bills about 15 s up front (credited later).
@@ -259,8 +301,8 @@ Two ways to look, both on your machine (untested suggestions):
 
 - **06's sign-in and its `/models` and `/responses` calls follow OpenAI's
   documented plan-usage route** for open-source and local apps, with its own
-  registered client. Its Realtime and GPT-Live checks go beyond what those
-  docs cover, which is the point of the test.
+  registered client. Its Realtime and GPT-Live checks, and all of 07, go
+  beyond what those docs cover, which is the point of the test.
 - **02 is the cleanest Codex-based test.** The official Codex client signs in and
   this only reuses its token on your own machine for a handful of calls.
 - **03 and 04 sign in as Codex** (Codex's public client ID
@@ -300,6 +342,9 @@ Two ways to look, both on your machine (untested suggestions):
 - Before that, every flow ran end to end against a **local mock server**,
   including the Docker image (Python 3.12, Node 22, codex-cli 0.171.0) with
   the 03 browser callback coming through the published port 1455.
+- 07 (Realtime conversation over WebSocket) ran only against a local mock
+  server with `websockets` 15.0.1: typed and spoken turns, the WAV
+  conversion (48 kHz stereo in), a 401 at the handshake and an error event.
 - Not tested: an actually connected session (media), `--probe-backend` and
   `--extra-live-url`, and the stdlib (non-aiortc) SDP offer against the real
   server.
