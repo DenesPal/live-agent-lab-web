@@ -244,6 +244,14 @@ describe('mergeMemory', () => {
 		expect(
 			mergeMemory('- Uses Postgres 14\n', '- Uses Postgres 16\n', '- Uses PostgreSQL 14\n')
 		).toBe('- Uses Postgres 16\n');
+		// Bringing back one of the removed words is enough.
+		expect(
+			mergeMemory(
+				'# P\n- Team meeting Tuesday 10am\n- end\n',
+				'# P\n- Team meeting Wednesday 11am\n- end\n',
+				'# P\n- Team meeting Tuesday, bring slides\n- end\n'
+			)
+		).toBe('# P\n- Team meeting Wednesday 11am\n- end\n');
 		// The edit could belong to either line; neither deleted nor edited line comes back.
 		expect(
 			mergeMemory(

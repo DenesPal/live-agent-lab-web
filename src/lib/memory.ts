@@ -147,8 +147,8 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   new line is paired by word overlap with the base line it most likely
  *   rewords: a rewording of an untouched line replaces it, a rewording (or
  *   split) of a line deleted meanwhile is dropped, a rewording of a line
- *   edited meanwhile is dropped if it brings back the words the edit removed
- *   (it contradicts the edit) or adds no words neither version has, and is
+ *   edited meanwhile is dropped if it brings back a word the edit removed
+ *   and the document no longer has (it contradicts the edit) or adds no words neither version has, and is
  *   added otherwise (a new fact). Anything else is added after the stretch.
  * - A line moved by the rewrite appears once, and not at all if it was
  *   edited or deleted meanwhile. A line both added appears once, except a
@@ -180,6 +180,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const baseSet = new Set(b);
 	const currentSet = new Set(c);
 	const baseWords = b.map(words);
+	const currentWords = new Set(c.flatMap((l) => [...words(l)]));
 	const nb = counts(b);
 	const nc = counts(c);
 	const np = counts(p);
@@ -279,12 +280,11 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 				((nc.get(b[i]) ?? 0) >= (nb.get(b[i]) ?? 0) ? b[i] : undefined);
 			// Deleted meanwhile: the rewording goes too.
 			if (version === undefined) return;
-			// Edited meanwhile: the edit wins. A rewording that brings back words the edit
-			// removed contradicts it and goes; one that only adds words neither version has
-			// (a new fact) is added.
+			// Edited meanwhile: the edit wins. A rewording that brings back a word the edit
+			// removed (and the document no longer has anywhere) contradicts it and goes; one
+			// that only adds words neither version has (a new fact) is added.
 			const vw = words(version);
-			const removed = [...baseWords[i]].filter((w) => !vw.has(w));
-			if (removed.length > 0 && removed.every((w) => f.w.has(w))) return;
+			if ([...baseWords[i]].some((w) => !vw.has(w) && !currentWords.has(w) && f.w.has(w))) return;
 			if ([...f.w].some((w) => !baseWords[i].has(w) && !vw.has(w))) added.push(f.line);
 		});
 		if (added.length > 0) {

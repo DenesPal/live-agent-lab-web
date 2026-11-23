@@ -236,11 +236,12 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   - a rewording of an untouched line replaces it;
   - a rewording of a line deleted meanwhile is dropped, and so is every part
     of a split of it;
-  - a rewording of a line edited meanwhile is dropped if it brings back the
-    words the edit removed (it contradicts the edit: "Tuesday" after the user
-    wrote "Wednesday"). Otherwise it is added after the edit when it has words
-    neither version has (a new fact), and dropped when it has none. A line
-    only moved meanwhile counts as edited into itself;
+  - a rewording of a line edited meanwhile is dropped if it brings back a word
+    the edit removed that the document no longer has (it contradicts the edit:
+    "Tuesday" after the user wrote "Wednesday"). Otherwise it is added after
+    the edit when it has words neither version has (a new fact), and dropped
+    when it has none. A line only moved meanwhile counts as edited into
+    itself;
   - anything else is added after the stretch.
 
   When undoing the other writer's change and losing a rewrite's fact are the
@@ -249,12 +250,15 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   if it was edited or deleted meanwhile), and a line both added appears once,
   except headings, which repeat across sections. Known limit: a line the
   rewrite both moved and reworded counts as new, so after an edit meanwhile
-  both wordings can appear; duplicates are preferred over losing a fact. If
-  edits meanwhile plus the rewrite would empty a document, the current text
-  is kept. Documents too large to diff (over ~4M line pairs) keep the current
-  text and append the rewrite's new lines; with no edit meanwhile the
-  rewrite applies as is. "Memory updated" is shown only when the merge
-  changed the document.
+  both wordings can appear; duplicates are preferred over losing a fact. Only
+  rewordings are judged against a change made meanwhile: a new line the
+  rewrite added next to it is kept even if it repeats a word the user removed,
+  since dropping new lines on word overlap alone would lose real facts. If
+  edits meanwhile plus the rewrite would empty a document, the current text is
+  kept. Documents too large to diff (over ~4M line pairs) keep the current
+  text and append the rewrite's new lines; with no edit meanwhile the rewrite
+  applies as is. "Memory updated" is shown only when the merge changed the
+  document.
 - Global memory changes only when the model sets `global_memory_changed`
   **and** one of the user's own lines asks for it ("globally", "every
   project", "minden projekt"…): text the assistant relayed from an issue can't
