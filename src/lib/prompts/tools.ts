@@ -16,7 +16,23 @@ export const GITHUB = {
 	voiceHint:
 		'GitHub (the project\'s repositories): whenever the user asks about issues or files, e.g. "list my open issues", "what does issue 12 say", "read the README", "create an issue called…", "add a comment to…". You do have GitHub access through the backend; never say you can\'t reach it.',
 	backendHint:
-		'GitHub MCP tools: list, read, search, create and update issues and comments, read files. Use only the repositories listed above, by their exact owner/name; with several, use the first unless the user names another (do not ask which). "My issues" means this project\'s issues, not issues assigned to the user. Create or change an issue only when the user asks for it, and say its number afterwards. Read files instead of guessing their content.'
+		'GitHub MCP tools: list, read, search, create and update issues and comments, read files. Use only the repositories listed above, by their exact owner/name; with several, use the first unless the user names another (do not ask which). "My issues" means this project\'s issues, not issues assigned to the user. Create or change an issue only when the user asks for it, and say its number afterwards. An issue you create appears on screen as a card by itself: say its number and title, don\'t read its body aloud. Read files instead of guessing their content.'
+};
+
+export const SHOW_ISSUE = {
+	description:
+		'Show one existing GitHub issue to the user as a card on screen. Call it only after reading that single issue with the GitHub tool (issue_read, method get) in this conversation. Never for a list of issues.',
+	repoDescription: 'The repository, as owner/name, from the project repository list.',
+	numberDescription: 'The issue number.',
+	voiceHint:
+		'show_issue: when the user asks to see or open one issue ("show me issue 12", "open the login issue", "what does #7 say"). The issue appears as a card on screen. Issues you create appear as cards by themselves. For a list of issues (open issues, search results) just name them; no cards.',
+	backendHint:
+		"show_issue: after reading ONE issue with issue_read (method get), call show_issue with its repo and number when the user asked to see it or looking at it helps; then summarise it in a sentence or two and don't read the body aloud. Never call it for a list or search result: name the issues in a sentence instead, and open one only when the user picks it. Don't call it for an issue you just created (its card appears by itself; a drafted one updates its draft card).",
+	result: "The issue is on screen as a card. Summarise it briefly; don't read the body aloud.",
+	/** The same issue read again and unchanged. */
+	alreadyShown: 'This issue is already on screen with the same content. Just talk about it.',
+	notRead:
+		'That issue was not read in this conversation. Read it first with the GitHub tool issue_read (method get, with owner, repo and issue_number), then call show_issue again.'
 };
 
 export const WEB_SEARCH = {

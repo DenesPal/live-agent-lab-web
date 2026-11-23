@@ -114,7 +114,7 @@ ChatGPT/Claude-like layout:
   view from the other tabs. The tabs only navigate; they start nothing, and
   they replace the "← Project" back links and the header text links.
 - **Centre:** new conversation; live transcript (captions from the data
-  channel, both speakers); issue **draft cards** inline in the transcript.
+  channel, both speakers); issue **draft cards** and GitHub **issue cards** (#81) inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
   (GPT-Live does turn detection). No push-to-talk in the PoC.
 - **Mute** (#40): a Mute/Unmute toggle next to Stop while a session is
@@ -179,6 +179,7 @@ storage interface so Google Drive or a backend can replace it later.
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage |
 | `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
 | `issueDraft` | id, conversationId, repo, title, body, status, githubNumber? |
+| `issueCard` | id, conversationId, repo, number, url, title, body, labels, state, origin, author?, assignees, atMs (#81) |
 
 Project-level `reasoningModel` and `conversationLanguage` override the global
 defaults when set (`effectiveSettings()` in `src/lib/projects.ts`; blank means
@@ -445,6 +446,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 |---|---|---|
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
+| `show_issue` | browser (function tool) | shows a card for one existing issue the model read (#81) |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
 | `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
@@ -537,6 +539,32 @@ Built in #17 (issue draft cards):
   relative links keep their text, no link), and images render as links so
   model output never loads remote images.
 - Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
+- **Issue cards (#81)** (`src/lib/conversation/issue-cards.ts`,
+  `src/lib/tools/show-issue.ts`): a card for a real GitHub issue, not a draft
+  (no "Draft" badge; state, number link, author and assignees from GitHub).
+  Its content is what the page saw in the finished `mcp_call`, never text the
+  model passes in:
+  - *Existing issue*: the model reads one issue (`issue_read`, method `get`),
+    then calls `show_issue({ repo, number })` when the user asked to see it or
+    seeing it helps. The page keeps the latest `issue_read` result per issue
+    for the conversation; `show_issue` turns it into a card, or fails with
+    "read it first" when the issue wasn't read. The same unchanged issue shown
+    again adds no second card; a changed one adds a new card. Only
+    `issue_read` feeds it: lists and searches (`list_issues`, `search_issues`)
+    never produce cards, and the prompts tell the model to name the issues in a
+    sentence instead. `show_issue` is offered when the GitHub tool is (token
+    and repos), since only then can an issue be read.
+  - *New issue*: a finished `issue_write` create (or `create_issue`) call shows
+    a card automatically from the call's arguments plus the number in its
+    output, the link rebuilt as `https://github.com/owner/name/issues/N`. An
+    issue created from a draft keeps the draft-and-approval flow and updates
+    its draft card to "Created #N" (the matching by title above) without a
+    second card. Updates (`issue_write` method `update`) make no card.
+  - Title and body pass through `redactText`; the body renders through
+    `renderMarkdown` like draft bodies (`IssueBody.svelte`, shared with
+    `DraftCard`).
+  - Stored in schema v6 (`issueCards`, key `[conversationId, id]`), deleted
+    with the conversation or project, shown live and in past conversations.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
   are deleted with their conversation or project. The transcript shows them

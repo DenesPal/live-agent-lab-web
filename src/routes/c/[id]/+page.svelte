@@ -63,5 +63,10 @@
 		<p class="text-destructive mb-2">{c.error}</p>
 	{/if}
 
-	<Transcript fragments={data.fragments} toolCalls={data.toolCalls} drafts={data.drafts} />
+	<Transcript
+		fragments={data.fragments}
+		toolCalls={data.toolCalls}
+		drafts={data.drafts}
+		issueCards={data.issueCards}
+	/>
 </section>

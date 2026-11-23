@@ -1,21 +1,24 @@
 <script lang="ts">
-	import type { IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+	import type { IssueCard, IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import { untrack } from 'svelte';
 	import { linkSources } from '#lib/tools/web-search.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import DraftCard from './DraftCard.svelte';
+	import GithubIssueCard from './GithubIssueCard.svelte';
 
 	let {
 		fragments,
 		toolCalls = [],
 		drafts = [],
+		issueCards = [],
 		live = false,
 		muted = false
 	}: {
 		fragments: readonly TranscriptFragment[];
 		toolCalls?: readonly ToolCall[];
 		drafts?: readonly IssueDraft[];
+		issueCards?: readonly IssueCard[];
 		live?: boolean;
 		/** The mic is muted: the empty state shouldn't invite talking. */
 		muted?: boolean;
@@ -24,9 +27,10 @@
 	type Entry =
 		| { kind: 'utterance'; key: string; at: number; fragment: TranscriptFragment }
 		| { kind: 'tool'; key: string; at: number; call: ToolCall }
-		| { kind: 'draft'; key: string; at: number; draft: IssueDraft };
+		| { kind: 'draft'; key: string; at: number; draft: IssueDraft }
+		| { kind: 'issue'; key: string; at: number; card: IssueCard };
 
-	const order: Record<Entry['kind'], number> = { utterance: 0, tool: 1, draft: 2 };
+	const order: Record<Entry['kind'], number> = { utterance: 0, tool: 1, draft: 2, issue: 3 };
 
 	// Utterances and activity lines in time order (a tool call sits after the words that triggered it).
 	const entries = $derived(
@@ -43,7 +47,8 @@
 				at: c.startMs,
 				call: c
 			})),
-			...drafts.map((d): Entry => ({ kind: 'draft', key: `d${d.id}`, at: d.atMs, draft: d }))
+			...drafts.map((d): Entry => ({ kind: 'draft', key: `d${d.id}`, at: d.atMs, draft: d })),
+			...issueCards.map((c): Entry => ({ kind: 'issue', key: `i${c.id}`, at: c.atMs, card: c }))
 		].sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind])
 	);
 
@@ -126,6 +131,7 @@
 		void fragments.reduce((n, f) => n + f.text.length, 0);
 		void toolCalls.map((c) => c.status).join();
 		void drafts.map((d) => d.status).join();
+		void issueCards.length;
 		void live;
 		// Only content (or live) changes re-run this; scrolling back down must not.
 		untrack(settle);
@@ -174,6 +180,8 @@
 				</p>
 			{:else if entry.kind === 'draft'}
 				<DraftCard draft={entry.draft} />
+			{:else if entry.kind === 'issue'}
+				<GithubIssueCard card={entry.card} />
 			{:else}
 				<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
 				{@const links = entry.call.kind === 'builtin' ? linkSources(entry.call.result) : []}

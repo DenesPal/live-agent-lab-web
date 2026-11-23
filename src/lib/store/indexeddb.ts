@@ -10,6 +10,7 @@ import {
 import {
 	byDrafted,
 	byNewest,
+	byShown,
 	byStart,
 	StoreError,
 	toPlain,
@@ -18,6 +19,7 @@ import {
 	defaultProject,
 	emptyMemory,
 	type Conversation,
+	type IssueCard,
 	type IssueDraft,
 	type Memory,
 	type Project,
@@ -28,7 +30,7 @@ import {
 } from './types';
 
 export const DB_NAME = 'svelte-gpt-live';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 const SETTINGS_KEY = 'settings';
 
@@ -52,6 +54,10 @@ interface Schema extends DBSchema {
 	drafts: {
 		key: [string, string];
 		value: IssueDraft;
+	};
+	issueCards: {
+		key: [string, string];
+		value: IssueCard;
 	};
 }
 
@@ -93,6 +99,10 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 				if (oldVersion < 5) {
 					// Issue drafts (#17), keyed [conversationId, id].
 					db.createObjectStore('drafts', { keyPath: ['conversationId', 'id'] });
+				}
+				if (oldVersion < 6) {
+					// Issue cards (#81), keyed [conversationId, id].
+					db.createObjectStore('issueCards', { keyPath: ['conversationId', 'id'] });
 				}
 			},
 			blocked() {
@@ -191,7 +201,7 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		},
 		async deleteProject(id) {
 			const tx = (await db()).transaction(
-				['projects', 'conversations', 'fragments', 'toolCalls', 'drafts', 'memory'],
+				['projects', 'conversations', 'fragments', 'toolCalls', 'drafts', 'issueCards', 'memory'],
 				'readwrite'
 			);
 			const ids = await tx.objectStore('conversations').index('projectId').getAllKeys(id);
@@ -202,7 +212,8 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 					tx.objectStore('conversations').delete(cid),
 					tx.objectStore('fragments').delete(fragmentRange(cid)),
 					tx.objectStore('toolCalls').delete(callRange(cid)),
-					tx.objectStore('drafts').delete(callRange(cid))
+					tx.objectStore('drafts').delete(callRange(cid)),
+					tx.objectStore('issueCards').delete(callRange(cid))
 				]),
 				tx.done
 			]);
@@ -237,7 +248,7 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		},
 		async deleteConversation(id) {
 			const tx = (await db()).transaction(
-				['conversations', 'fragments', 'toolCalls', 'drafts'],
+				['conversations', 'fragments', 'toolCalls', 'drafts', 'issueCards'],
 				'readwrite'
 			);
 			await Promise.all([
@@ -245,6 +256,7 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 				tx.objectStore('fragments').delete(fragmentRange(id)),
 				tx.objectStore('toolCalls').delete(callRange(id)),
 				tx.objectStore('drafts').delete(callRange(id)),
+				tx.objectStore('issueCards').delete(callRange(id)),
 				tx.done
 			]);
 		},
@@ -267,6 +279,13 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 		async listDrafts(conversationId) {
 			const drafts = await (await db()).getAll('drafts', callRange(conversationId));
 			return drafts.sort(byDrafted);
+		},
+		async saveIssueCard(card) {
+			await (await db()).put('issueCards', toPlain(card));
+		},
+		async listIssueCards(conversationId) {
+			const cards = await (await db()).getAll('issueCards', callRange(conversationId));
+			return cards.sort(byShown);
 		},
 		async getMemory(scope) {
 			return (await (await db()).get('memory', scope)) ?? emptyMemory(scope);
