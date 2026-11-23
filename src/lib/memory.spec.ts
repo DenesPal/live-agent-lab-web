@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendNote, estimateTokens, MEMORY_TOKEN_BUDGET, overBudget } from './memory';
+import { appendNote, estimateTokens, MEMORY_TOKEN_BUDGET, mergeMemory, overBudget } from './memory';
 
 describe('estimateTokens', () => {
 	it('is zero for blank text and about chars/4 otherwise', () => {
@@ -26,5 +26,79 @@ describe('appendNote', () => {
 	it('flattens newlines and ignores blank notes', () => {
 		expect(appendNote('', 'one\n two')).toBe('- one two\n');
 		expect(appendNote('keep', '   ')).toBe('keep');
+	});
+});
+
+describe('mergeMemory', () => {
+	const base = '- a\n- b\n- c\n- d\n';
+
+	it('applies the rewrite when nobody else changed the document', () => {
+		expect(mergeMemory(base, base, '- a\n- B\n- d\n- e\n')).toBe('- a\n- B\n- d\n- e\n');
+		expect(mergeMemory('', '', '- x\n')).toBe('- x\n');
+		expect(mergeMemory('', '', '')).toBe('');
+	});
+
+	it('keeps the current document when the rewrite changed nothing', () => {
+		expect(mergeMemory(base, '- a\n- b2\n- d\n', base)).toBe('- a\n- b2\n- d\n');
+	});
+
+	it('keeps lines added meanwhile, after the rewrite at the same spot', () => {
+		expect(mergeMemory('- a\n', '- a\n- b\n', '- a\n- c\n')).toBe('- a\n- c\n- b\n');
+		expect(mergeMemory('- a\n', '- a\n', '- c\n')).toBe('- c\n');
+	});
+
+	it('keeps a line edited meanwhile and applies the rewrite elsewhere', () => {
+		expect(mergeMemory(base, '- a\n- b edited\n- c\n- d\n', '- a\n- b\n- c\n- D\n- e\n')).toBe(
+			'- a\n- b edited\n- c\n- D\n- e\n'
+		);
+	});
+
+	it('keeps a line deleted meanwhile deleted', () => {
+		expect(mergeMemory(base, '- a\n- c\n- d\n', '- a\n- b\n- c\n- d\n- e\n')).toBe(
+			'- a\n- c\n- d\n- e\n'
+		);
+	});
+
+	it('prefers the edit made meanwhile when both changed the same line', () => {
+		expect(mergeMemory(base, '- a\n- b mine\n- c\n- d\n', '- a\n- b model\n- c\n- d\n')).toBe(
+			'- a\n- b mine\n- c\n- d\n'
+		);
+		// Deleted meanwhile, reworded by the rewrite: stays deleted.
+		expect(mergeMemory(base, '- a\n- c\n- d\n', '- a\n- b model\n- c\n- d\n')).toBe(
+			'- a\n- c\n- d\n'
+		);
+	});
+
+	it('keeps a new line from the rewrite next to a line edited meanwhile', () => {
+		expect(mergeMemory(base, '- a\n- b mine\n- c\n- d\n', '- a\n- b\n- new\n- c\n- d\n')).toBe(
+			'- a\n- b mine\n- new\n- c\n- d\n'
+		);
+	});
+
+	it('applies deletions from the rewrite to lines nobody touched', () => {
+		expect(mergeMemory(base, '- a\n- b\n- c\n- d\n- late\n', '- a\n- d\n')).toBe(
+			'- a\n- d\n- late\n'
+		);
+	});
+
+	it('adds a line both writers added only once', () => {
+		expect(mergeMemory('- a\n', '- a\n- friday\n', '- friday\n- a\n')).toBe('- a\n- friday\n');
+	});
+
+	it('keeps blank lines and headings in place', () => {
+		const doc = '# Team\n\n- two people\n\n# Stack\n\n- SvelteKit\n';
+		expect(mergeMemory(doc, doc.replace('two people', 'three people'), `${doc}- IndexedDB\n`)).toBe(
+			'# Team\n\n- three people\n\n# Stack\n\n- SvelteKit\n- IndexedDB\n'
+		);
+	});
+
+	it('falls back to appending new lines for documents too large to diff', () => {
+		const big = Array.from({ length: 2100 }, (_, i) => `- line ${i}`).join('\n');
+		const current = big.replace('- line 0\n', '- line zero\n').replace('- line 9\n', '');
+		const proposed = Array.from({ length: 2100 }, (_, i) => `- other ${i}`).join('\n');
+		const out = mergeMemory(big, current, proposed);
+		expect(out.startsWith('- line zero\n- line 1\n')).toBe(true);
+		expect(out).not.toContain('- line 9\n');
+		expect(out.endsWith('- other 2099\n')).toBe(true);
 	});
 });

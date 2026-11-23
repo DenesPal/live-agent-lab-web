@@ -212,9 +212,15 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   top of the read-only view and as the sidebar tooltip; the next session's
   voice prompt gets it as the recap.
 - Memory is **replaced automatically** with the returned full text, through
-  `Store.updateMemory`. Lines another writer added meanwhile (a late
-  `save_memory`, an edit in the memory view) are appended, not lost (a line
-  deleted or edited meanwhile can come back; acceptable for the PoC).
+  `Store.updateMemory`, as a line-based **three-way merge** (#34,
+  `mergeMemory` in `src/lib/memory.ts`): base is the document the hook read,
+  the other side is the document as it is now (a late `save_memory`, an edit
+  in the memory view). Changes made meanwhile always stay (edits, deletions,
+  additions); the rewrite's changes apply only to lines nobody else touched,
+  and where both changed the same lines the change made meanwhile wins. New
+  lines from the rewrite are always kept, and a line both added appears once.
+  Documents too large to diff (over ~4M line pairs) keep the current text and
+  append the rewrite's new lines.
 - Global memory changes only when the model sets `global_memory_changed`
   **and** one of the user's own lines asks for it ("globally", "every
   project", "minden projekt"…): text the assistant relayed from an issue can't
