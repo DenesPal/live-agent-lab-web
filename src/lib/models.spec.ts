@@ -9,6 +9,8 @@ import {
 } from './models.ts';
 
 // A mocked GET /v1/models reply (the sandbox can't reach api.openai.com).
+// `created` is deliberately not in version order (gpt-live-1.1 is "older" than gpt-live-1):
+// it shows that `created` wins over the version in the id.
 const LIST = {
 	object: 'list',
 	data: [
@@ -162,6 +164,7 @@ describe('model kinds', () => {
 		expect(isTextModel('gpt-3.5-turbo-instruct')).toBe(false);
 		expect(isTextModel('gpt-6-search-preview')).toBe(false);
 		expect(isTextModel('computer-use-preview')).toBe(false);
+		expect(isTextModel('o3-deep-research')).toBe(false);
 	});
 });
 

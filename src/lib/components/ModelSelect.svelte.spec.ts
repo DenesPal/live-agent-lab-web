@@ -29,15 +29,29 @@ describe('ModelSelect', () => {
 		expect(options(container)).toEqual(['gpt-6-luna', 'gpt-6-mini', 'Other (type an id)…']);
 	});
 
-	it('keeps a saved id of the other kind selectable', () => {
+	it('keeps a saved id of the other kind selectable, with a hint', () => {
 		const { container } = render(ModelSelect, { ...base, value: 'gpt-6-luna' });
 		expect(options(container)).toEqual([
-			'gpt-6-luna',
+			'gpt-6-luna (may not be a voice model)',
 			'gpt-live-1.1',
 			'gpt-realtime',
 			'Other (type an id)…'
 		]);
 		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('gpt-6-luna');
+	});
+
+	it('says so when the key lists no models of the kind', () => {
+		const { container } = render(ModelSelect, {
+			...base,
+			ids: ['gpt-6-luna'],
+			value: 'gpt-live-1.1'
+		});
+		expect(options(container)).toEqual([
+			"gpt-live-1.1 (not in your key's list)",
+			"No voice models in your key's list",
+			'Other (type an id)…'
+		]);
+		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('gpt-live-1.1');
 	});
 
 	it("keeps a saved id the key doesn't list", () => {

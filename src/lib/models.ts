@@ -30,8 +30,8 @@ interface Listed {
 	created: number;
 }
 
-// Newest first: by `created`, then by the id's numbers ("gpt-6.10" before "gpt-6.2",
-// "gpt-live-1.1" before "gpt-live-1", a dated snapshot by its date), both descending.
+// Newest first: by `created`, then by the id compared numerically, both descending
+// ("gpt-6.10" before "gpt-6.2", "gpt-live-1.1" before "gpt-live-1", a dated snapshot by its date).
 const newestFirst = (a: Listed, b: Listed) => b.created - a.created || byId(b.id, a.id);
 
 /** The model ids in a `/v1/models` reply, newest first and without duplicates; throws on another shape. */
@@ -113,6 +113,7 @@ const NOT_TEXT = new Set([
 	// Chat Completions or legacy Completions only, or needing a special tool.
 	'instruct',
 	'search',
+	'research',
 	'computer'
 ]);
 

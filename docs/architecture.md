@@ -143,9 +143,10 @@ edits, so a key only goes to the saved address the field shows. The stored value
 the voice model only voice models, the reasoning and summary models only text
 models. The kind is guessed from the id (`live` / `realtime` tokens are voice;
 embeddings, speech, image, moderation, completions-only, search and
-computer-use models are not text). The list is newest first, by the `created`
-field of `/v1/models`, then by the version numbers in the id (descending), for
-ties or a list without `created`. The heuristics are guesses, so nothing is
+computer-use and deep-research models are not text). The list is newest
+first, by the `created` field of `/v1/models`, then by the id compared
+numerically (descending, so `gpt-6.10` before `gpt-6.2`), for ties or a list
+without `created`. A dropdown with no models of its kind says so. The heuristics are guesses, so nothing is
 locked out: "Other (type an id)…" accepts any id, a saved id stays selectable
 even when the key doesn't list it or the guess files it under the other kind,
 and when the list can't be fetched the fields fall back to text inputs.

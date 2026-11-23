@@ -77,8 +77,13 @@
 			{#if options.current}
 				<NativeSelect.Option value={options.current.id}>
 					{options.current.listed
-						? options.current.id
+						? `${options.current.id} (may not be a ${kind} model)`
 						: `${options.current.id} (not in your key's list)`}
+				</NativeSelect.Option>
+			{/if}
+			{#if !options.models.length}
+				<NativeSelect.Option value="(none)" disabled>
+					No {kind} models in your key's list
 				</NativeSelect.Option>
 			{/if}
 			{#each options.models as model (model)}
