@@ -7,8 +7,9 @@ error bodies. You do the sign-in by hand; the scripts do the rest.
 The question: can we create a GPT-Live (or Realtime) session with a ChatGPT
 Plus/Pro login instead of a paid API key?
 
-**Results (2026-11-23): no.** GPT-Live answered every ChatGPT login with
-`403 Voice session access denied.` See
+**Results (2026-11-23): not for voice.** GPT-Live refused every ChatGPT
+login (403 for the Codex-client tokens, 401 for the official plan route in
+06). The official plan route does serve text through `/v1/responses`. See
 [docs/auth-spike-findings.md](../docs/auth-spike-findings.md).
 
 ## What the research says before running anything
@@ -290,8 +291,11 @@ Two ways to look, both on your machine (untested suggestions):
   endpoints and poll fields, the `chatgpt.com/backend-api/codex/models`
   route, and that the generated aiortc SDP offer is accepted (201 with an
   answer). The token-exchange grant is rejected (`missing organization_id`).
-- That run exposed two bugs, fixed afterwards and checked only against the
-  mock: the Codex model list (about 0.5 MB) was cut off at 500 KB, and the
+- **06 ran for real the same day** (14:15 UTC): dynamic registration,
+  the 127.0.0.1 callback, `resource` in both requests, the plan scope, the
+  public `/v1/models` and `/v1/responses` calls all worked. GPT-Live got 401.
+- The first run exposed two bugs, fixed afterwards and checked only against
+  the mock: the Codex model list (about 0.5 MB) was cut off at 500 KB, and the
   text control then fell back to a model the plan doesn't offer.
 - Before that, every flow ran end to end against a **local mock server**,
   including the Docker image (Python 3.12, Node 22, codex-cli 0.171.0) with
