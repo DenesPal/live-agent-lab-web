@@ -1,5 +1,10 @@
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { estimateTokens } from '#lib/memory.ts';
 	import type { Memory } from '#lib/store/index.ts';
 
@@ -78,75 +83,43 @@
 	}
 </script>
 
-<section>
-	<header>
-		<h2>{title}</h2>
-		<span class="tokens">≈ {tokens.toLocaleString()} tokens</span>
-	</header>
-	<p class="hint">{hint}</p>
-	<textarea
-		bind:value={draft}
-		rows="12"
-		spellcheck="true"
-		disabled={!ready}
-		placeholder={ready ? 'Nothing remembered yet.' : 'Loading…'}></textarea>
-	{#if changedElsewhere}
-		<p class="warn">
-			This memory was updated while you were editing.
-			<button type="button" onclick={discard}>Load the new version</button>
-		</p>
-	{/if}
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	<div class="actions">
-		<button type="button" class="primary" onclick={save} disabled={!dirty || saving}>
-			{changedElsewhere ? 'Overwrite' : 'Save'}
-		</button>
-		{#if dirty}<button type="button" onclick={discard}>Discard changes</button>{/if}
-		{#if doc.updatedAt}
-			<span class="updated">Updated {new Date(doc.updatedAt).toLocaleString()}</span>
+<Card.Root class="my-5 gap-4">
+	<Card.Header>
+		<Card.Title><h2 class="text-base">{title}</h2></Card.Title>
+		<Card.Description>{hint}</Card.Description>
+		<Card.Action>
+			<span class="text-muted-foreground text-sm">≈ {tokens.toLocaleString()} tokens</span>
+		</Card.Action>
+	</Card.Header>
+	<Card.Content class="grid gap-3">
+		<Textarea
+			bind:value={draft}
+			rows={12}
+			class="field-sizing-fixed font-mono text-sm md:text-sm"
+			spellcheck="true"
+			disabled={!ready}
+			placeholder={ready ? 'Nothing remembered yet.' : 'Loading…'}
+		/>
+		{#if changedElsewhere}
+			<Alert.Root variant="warning" role={null}>
+				<TriangleAlertIcon aria-hidden="true" />
+				<Alert.Description class="flex flex-wrap items-center gap-2">
+					This memory was updated while you were editing.
+					<Button variant="outline" size="sm" onclick={discard}>Load the new version</Button>
+				</Alert.Description>
+			</Alert.Root>
 		{/if}
-	</div>
-</section>
-
-<style>
-	section {
-		margin-block: 1.25rem;
-	}
-	header {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-	}
-	h2 {
-		font-size: 1.05rem;
-		margin: 0;
-	}
-	.tokens,
-	.updated,
-	.hint {
-		color: var(--fg-muted);
-		font-size: 0.85rem;
-	}
-	.hint {
-		margin: 0.25rem 0 0.5rem;
-	}
-	textarea {
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: 0.9rem;
-	}
-	.actions {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		margin-top: 0.5rem;
-	}
-	.warn {
-		background: var(--warning-bg);
-		color: var(--warning-fg);
-		padding: 0.5rem 0.75rem;
-		border-radius: var(--radius);
-	}
-	.error {
-		color: var(--danger);
-	}
-</style>
+		{#if error}<p class="text-destructive text-sm" role="alert">{error}</p>{/if}
+		<div class="flex flex-wrap items-center gap-3">
+			<Button onclick={save} disabled={!dirty || saving}>
+				{changedElsewhere ? 'Overwrite' : 'Save'}
+			</Button>
+			{#if dirty}<Button variant="outline" onclick={discard}>Discard changes</Button>{/if}
+			{#if doc.updatedAt}
+				<span class="text-muted-foreground text-sm">
+					Updated {new Date(doc.updatedAt).toLocaleString()}
+				</span>
+			{/if}
+		</div>
+	</Card.Content>
+</Card.Root>

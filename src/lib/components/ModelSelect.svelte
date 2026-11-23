@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import { modelOptions, type ModelKind } from '#lib/models.ts';
 
 	let {
@@ -28,7 +30,7 @@
 	let typing = $state(false);
 	/** The value as this component last set it; any other change comes from outside. */
 	let own = value;
-	let custom = $state<HTMLInputElement>();
+	let custom = $state<HTMLInputElement | null>(null);
 	const options = $derived(modelOptions(ids, kind, value));
 	const selected = $derived(typing ? OTHER : value.trim());
 
@@ -57,37 +59,46 @@
 </script>
 
 {#if ids.length === 0}
-	<input {id} bind:value spellcheck="false" placeholder={inherit} aria-describedby={describedBy} />
+	<Input {id} bind:value spellcheck="false" placeholder={inherit} aria-describedby={describedBy} />
 {:else}
-	<div class="model-select">
-		<select {id} value={selected} onchange={choose} aria-describedby={describedBy}>
+	<div class="flex flex-wrap gap-2">
+		<NativeSelect.Root
+			{id}
+			class="w-auto flex-[1_1_14rem]"
+			value={selected}
+			onchange={choose}
+			aria-describedby={describedBy}
+		>
 			{#if inherit !== undefined}
-				<option value="">Global setting ({inherit || 'none'})</option>
+				<NativeSelect.Option value="">Global setting ({inherit || 'none'})</NativeSelect.Option>
 			{:else if !value.trim() && !typing}
-				<option value="" disabled>Choose a model</option>
+				<NativeSelect.Option value="" disabled>Choose a model</NativeSelect.Option>
 			{/if}
 			{#if options.unlisted}
-				<option value={options.unlisted}>{options.unlisted} (not in your key's list)</option>
+				<NativeSelect.Option value={options.unlisted}>
+					{options.unlisted} (not in your key's list)
+				</NativeSelect.Option>
 			{/if}
 			{#if options.suggested.length}
-				<optgroup label={kind === 'voice' ? 'Voice models' : 'Text models'}>
+				<NativeSelect.OptGroup label={kind === 'voice' ? 'Voice models' : 'Text models'}>
 					{#each options.suggested as model (model)}
-						<option value={model}>{model}</option>
+						<NativeSelect.Option value={model}>{model}</NativeSelect.Option>
 					{/each}
-				</optgroup>
+				</NativeSelect.OptGroup>
 			{/if}
 			{#if options.other.length}
-				<optgroup label="Other models">
+				<NativeSelect.OptGroup label="Other models">
 					{#each options.other as model (model)}
-						<option value={model}>{model}</option>
+						<NativeSelect.Option value={model}>{model}</NativeSelect.Option>
 					{/each}
-				</optgroup>
+				</NativeSelect.OptGroup>
 			{/if}
-			<option value={OTHER}>Other (type an id)…</option>
-		</select>
+			<NativeSelect.Option value={OTHER}>Other (type an id)…</NativeSelect.Option>
+		</NativeSelect.Root>
 		{#if typing}
-			<input
-				bind:this={custom}
+			<Input
+				bind:ref={custom}
+				class="flex-[1_1_14rem]"
 				{value}
 				oninput={type}
 				spellcheck="false"
@@ -98,14 +109,3 @@
 		{/if}
 	</div>
 {/if}
-
-<style>
-	.model-select {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-	.model-select > * {
-		flex: 1 1 14rem;
-	}
-</style>

@@ -30,22 +30,28 @@
 	<title>{c.title?.trim() || 'Conversation'} · Planning colleague</title>
 </svelte:head>
 
-<section class="pane">
+<section class="mx-auto flex min-h-0 w-full max-w-208 flex-1 flex-col px-6 py-4">
 	<header>
 		{#if project}
-			<p class="project">
+			<p class="mt-2 text-sm">
 				<a href={resolve('/p/[projectId]', { projectId: project.id })}>{project.name}</a>
 			</p>
 		{/if}
-		<h1>{c.title?.trim() || 'Conversation'}</h1>
-		<p class="meta">
+		<h1 class="mt-1 text-2xl font-semibold tracking-tight">{c.title?.trim() || 'Conversation'}</h1>
+		<p class="text-muted-foreground mt-1 mb-3 text-sm">
 			{format.format(c.startedAt)} · {duration}{#if c.endReason}
 				· {endText[c.endReason] ?? c.endReason}{/if} · read-only
 		</p>
 	</header>
 
 	{#if hook && hook.status !== 'idle'}
-		<p class={['hook', hook.status]} role="status">
+		<p
+			class={[
+				'mb-2 text-sm',
+				hook.status === 'error' ? 'text-destructive' : 'text-muted-foreground'
+			]}
+			role="status"
+		>
 			{#if hook.status === 'running'}
 				Summarising this conversation and updating memory…
 			{:else if hook.status === 'done'}
@@ -60,53 +66,11 @@
 		</p>
 	{/if}
 	{#if c.summary}
-		<p class="summary">{c.summary}</p>
+		<p class="bg-muted mb-2 rounded-lg px-4 py-3">{c.summary}</p>
 	{/if}
 	{#if c.error}
-		<p class="error">{c.error}</p>
+		<p class="text-destructive mb-2">{c.error}</p>
 	{/if}
 
 	<Transcript fragments={data.fragments} toolCalls={data.toolCalls} drafts={data.drafts} />
 </section>
-
-<style>
-	.pane {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		min-height: 0;
-		max-width: 52rem;
-		width: 100%;
-		margin: 0 auto;
-		padding: 1rem 1.5rem;
-	}
-	h1 {
-		font-size: 1.3rem;
-		margin: 0.5rem 0 0;
-	}
-	.project {
-		margin: 0.5rem 0 0;
-		font-size: 0.85rem;
-	}
-	.meta {
-		margin: 0.25rem 0 0.5rem;
-		color: var(--fg-muted);
-		font-size: 0.85rem;
-	}
-	.summary {
-		background: var(--bg-soft);
-		border-radius: var(--radius);
-		padding: 0.75rem 1rem;
-	}
-	.error {
-		color: var(--danger);
-	}
-	.hook {
-		font-size: 0.9rem;
-		color: var(--fg-muted);
-		margin: 0.25rem 0 0.5rem;
-	}
-	.hook.error {
-		color: var(--danger);
-	}
-</style>

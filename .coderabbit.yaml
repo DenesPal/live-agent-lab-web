@@ -25,6 +25,8 @@ reviews:
     - '!package-lock.json'
     - '!spike/**'
     - '!**/__snapshots__/**'
+    # shadcn-svelte components copied from its registry (#50); our changes are marked inline.
+    - '!src/lib/components/ui/**'
 
   path_instructions:
     - path: '**/*.{svelte,svelte.ts,svelte.js}'
