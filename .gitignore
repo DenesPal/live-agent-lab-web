@@ -175,3 +175,6 @@ Thumbs.db
 
 # Personal Claude Code settings (the shared .claude/settings.json is committed)
 .claude/settings.local.json
+
+# Auth spike scripts (#51), kept local; see docs/auth-spike-findings.md
+/auth-spike/
