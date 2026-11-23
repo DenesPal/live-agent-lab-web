@@ -28,6 +28,20 @@
 	/** Projects whose conversation history is shown; all collapsed by default. */
 	const expanded = new SvelteSet<string>();
 
+	/** The conversation last auto-expanded for, so a manual collapse sticks. */
+	let autoExpandedFor: string | undefined;
+
+	// Open the history that holds the conversation on screen or the live one,
+	// once per conversation, so "you are here" stays visible.
+	$effect(() => {
+		const id = page.params.id ?? liveId;
+		if (!id || id === autoExpandedFor) return;
+		const c = conversations.list.find((c) => c.id === id);
+		if (!c) return;
+		autoExpandedFor = id;
+		expanded.add(c.projectId);
+	});
+
 	function toggleHistory(projectId: string) {
 		if (expanded.has(projectId)) expanded.delete(projectId);
 		else expanded.add(projectId);
@@ -173,6 +187,7 @@
 	.toggle {
 		flex-shrink: 0;
 		width: 1.5rem;
+		min-height: 1.5rem;
 		padding: 0.3rem 0;
 		background: transparent;
 		border: 0;

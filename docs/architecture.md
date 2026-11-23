@@ -71,8 +71,10 @@ ChatGPT/Claude-like layout:
 
 - **Left sidebar:** projects, each a folder of conversations; settings entry.
   Each project's conversation history is collapsed by default; the triangle
-  next to the project toggles it (#42). The open/closed state lives in the
-  sidebar only and resets on reload. "+ New conversation" stays visible.
+  next to the project toggles it (#42). The project holding the conversation
+  on screen, or the live one, opens by itself once per conversation. The
+  open/closed state lives in the sidebar only and resets on reload. "+ New
+  conversation" stays visible.
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
@@ -402,7 +404,7 @@ Tooling choices (decided 2026-11-22, #4):
 | Kit config | Lives in `vite.config.ts` (SvelteKit 3 has no `svelte.config.js`); runes forced for all project files |
 | Imports | `#lib/...` subpath imports (SvelteKit 3 deprecates `$lib`) |
 | Package manager | npm, `package-lock.json` committed, Node 22.17+ (SvelteKit 3 minimum) |
-| Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5). Component tests (`*.svelte.spec.ts`) run in a second Vitest project with jsdom and `@testing-library/svelte`, mocking the state modules and `$app/*` (#42) |
+| Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5). Component tests (`*.svelte.spec.ts`) run in a second Vitest project with jsdom 29 (jsdom 30+ needs Node 22.22+) and `@testing-library/svelte`, mocking the state modules and `$app/*` (#42) |
 | Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
 | IndexedDB wrapper | `idb` (added in #5) |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
