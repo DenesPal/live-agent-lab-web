@@ -339,15 +339,15 @@
 		<Card.Header>
 			<Card.Title class="text-base"><h2>Data</h2></Card.Title>
 			<Card.Description>
-				Settings, keys, conversations and memory are stored only in this browser; the app has no
-				server of its own.
+				<strong>Saved only in this browser.</strong> Settings, keys, conversations and memory are stored
+				here, never on a server of ours. This app has none.
 			</Card.Description>
 		</Card.Header>
 		<Card.Content class="grid justify-items-start gap-4">
 			<small class="text-muted-foreground">
-				Note: if a GitHub token is set and the project lists repositories, the token is sent to
-				OpenAI (or your API base URL) at every session start, because the GitHub tools run on
-				OpenAI's side.
+				During a session, OpenAI receives what it needs to answer you: your OpenAI key, the
+				conversation, and your memory. If you add a GitHub token, it is also sent to OpenAI at every
+				session start, because OpenAI runs the GitHub tools.
 			</small>
 			<Button variant="destructive" onclick={clearAll}>
 				<Trash2Icon aria-hidden="true" />
