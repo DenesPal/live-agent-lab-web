@@ -29,13 +29,17 @@ browser. Screens change often, so each step links the official docs (checked
 
 - **API, not ChatGPT.** Keys come from the OpenAI Platform,
   [platform.openai.com](https://platform.openai.com), which is billed
-  separately: a ChatGPT Plus or Pro plan does not pay for API usage
-  ([help](https://help.openai.com/en/articles/8156019)).
+  separately: a ChatGPT subscription does not pay for API usage
+  ([help](https://help.openai.com/en/articles/8156019)). The one exception:
+  ChatGPT Pro and Business owners can claim a monthly API credit (it covers
+  GPT-Live, expires each billing cycle, and needs no payment method) under
+  ChatGPT Settings → Billing
+  ([API credits for subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)).
 - **Add credit.** Platform → Settings →
   [Billing](https://platform.openai.com/settings/organization/billing): add a
-  payment method and buy prepaid credits. Once purchases total $5, the
-  organization moves from the Free tier to **Build** ($100 reaches **Launch**),
-  which raises its limits
+  payment method and buy prepaid credits (unless a claimed credit covers you).
+  Once purchases total $5, the organization moves from the Free tier to
+  **Build** ($100 reaches **Launch**), which raises its limits
   ([usage tiers](https://developers.openai.com/api/docs/guides/rate-limits)).
 - **Create a project for this app.** Project picker at the top left →
   **Create project** (organization owners only)
@@ -53,8 +57,10 @@ browser. Screens change often, so each step links the official docs (checked
   confirm, `GET https://api.openai.com/v1/models` with the same key should list
   them.
 - **Paste it in the app.** Settings → OpenAI → **OpenAI API key** (`sk-…`),
-  then **Save**. There is no backend, so treat the key as exposed to anyone
-  using this browser profile; **Clear all data** in Settings removes it.
+  then **Save**. OpenAI advises against keeping keys in a browser
+  ([key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety));
+  this app has no backend, so treat the key as exposed to anyone using this
+  browser profile. **Clear all data** in Settings removes it.
 
 ### 2. GitHub token (optional)
 
@@ -79,6 +85,8 @@ through OpenAI with your token
 - **Organization repos:** if the organization requires approval, an owner must
   approve the token; until then it only sees public data
   ([approval](https://docs.github.com/en/organizations/managing-programmatic-access-to-your-organization/managing-requests-for-personal-access-tokens-in-your-organization)).
+  Fine-grained tokens don't work for outside collaborators on an organization's
+  repos; the token docs above list the alternatives.
 - **Paste it in the app.** Settings → GitHub → **GitHub token**
   (`github_pat_…`), then **Save**. Then, in a project's settings, list
   **GitHub repositories** as `owner/name`, one per line. The GitHub tools only
