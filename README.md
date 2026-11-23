@@ -12,6 +12,25 @@ agents: [AGENTS.md](AGENTS.md).
 > ⚠️ Your OpenAI key is stored in this browser. Use a separate OpenAI project
 > with a spend cap, and never share the key.
 
+The app has no server of its own, but data still leaves the browser. OpenAI
+receives:
+
+- **Every request:** your OpenAI key.
+- **At Start:** your instructions, project and repository names, memory and
+  the last summary. If a project lists GitHub repositories and a token is set,
+  also your GitHub token, because OpenAI makes the GitHub calls.
+- **While talking:** your voice, and the results of the colleague's tools.
+  OpenAI stores the colleague's replies during the session under its usual
+  retention.
+- **Afterwards** (or on the next app open, if a reload cut the conversation
+  off): the transcript and memory, to write the summary and update memory.
+  That request tells OpenAI not to store the response; its usual
+  abuse-monitoring retention still applies.
+
+Web searches also run on OpenAI's side. If you change the API base URL in
+Settings, that server gets the requests instead, and your voice goes wherever
+its reply to the session setup points (usually OpenAI).
+
 ## Requirements
 
 - Node.js 22.17 or newer, npm.
@@ -21,9 +40,10 @@ agents: [AGENTS.md](AGENTS.md).
 ## Set up your keys
 
 The app needs an OpenAI API key; a GitHub token is optional. You paste both in
-**Settings** (the link at the bottom of the sidebar), and they stay in this
-browser. Screens change often, so each step links the official docs (checked
-2026-11-23).
+**Settings** (the link at the bottom of the sidebar), and they're stored in
+this browser. The OpenAI key goes to OpenAI with each request; the GitHub token
+goes to OpenAI at Start (see below). Screens change often, so each step links
+the official docs (checked 2026-11-23).
 
 ### 1. OpenAI API key
 
@@ -113,6 +133,11 @@ through OpenAI with your token
   (`github_pat_…`), then **Save**. Then, in a project's settings, list
   **GitHub repositories** as `owner/name`, one per line. The GitHub tools only
   switch on when both are set.
+- **What OpenAI gets.** GitHub calls run on OpenAI's side, so when the tools
+  are on, the app sends the token to OpenAI in the session setup at each
+  Start (or to your API base URL, if you changed it), and OpenAI calls GitHub's
+  MCP server with it. That's another reason to keep the token fine-grained and
+  limited to the repos you list.
 
 ## Develop
 

@@ -321,7 +321,8 @@
 					<strong>Issues: read and write</strong>, <strong>Contents: read-only</strong> and Metadata:
 					read-only (automatic); everything else none. There is no confirmation step: the model creates
 					and edits issues directly, so the token's scope is the safety limit. Project boards are out
-					of reach.
+					of reach. GitHub calls run on OpenAI's side: when a project lists repositories, the token is
+					sent to OpenAI (or your API base URL) at each Start, so OpenAI can call GitHub for you.
 				</small>
 			</Card.Content>
 		</Card.Root>
@@ -338,10 +339,36 @@
 		<Card.Header>
 			<Card.Title class="text-base"><h2>Data</h2></Card.Title>
 			<Card.Description>
-				Everything (settings, keys, conversations) lives only in this browser.
+				This app keeps settings, keys, conversations and memory only in this browser; it has no
+				server of its own.
 			</Card.Description>
 		</Card.Header>
-		<Card.Content>
+		<Card.Content class="grid justify-items-start gap-4">
+			<div class="text-muted-foreground grid gap-1 text-sm">
+				<p>What OpenAI receives:</p>
+				<ul class="list-disc ps-5">
+					<li>Every request: your OpenAI key.</li>
+					<li>
+						At Start: your instructions, project and repository names, memory and the last summary.
+						If a project lists GitHub repositories and a token is set, also your GitHub token, so
+						OpenAI can call GitHub for you.
+					</li>
+					<li>
+						While talking: your voice, and the results of the colleague's tools. OpenAI stores the
+						colleague's replies during the session under its usual retention.
+					</li>
+					<li>
+						Afterwards (or on the next app open, if a reload cut the conversation off): the
+						transcript and memory, to write the summary and update memory. That request tells OpenAI
+						not to store the response; its usual abuse-monitoring retention still applies.
+					</li>
+				</ul>
+				<p>
+					Web searches and GitHub calls run on OpenAI's side. With a custom API base URL, that
+					server gets the requests instead, and your voice goes wherever its reply points (usually
+					OpenAI).
+				</p>
+			</div>
 			<Button variant="destructive" onclick={clearAll}>
 				<Trash2Icon aria-hidden="true" />
 				Clear all data

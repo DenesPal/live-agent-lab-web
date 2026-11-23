@@ -245,6 +245,8 @@ export async function runStopHook(
 			headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deps.apiKey}` },
 			body: JSON.stringify({
 				model: deps.model,
+				// Not read back (no previous_response_id); see architecture.md (#79).
+				store: false,
 				instructions: SUMMARY_INSTRUCTIONS,
 				input: summaryInput({
 					projectName: project.name,

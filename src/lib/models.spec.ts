@@ -9,6 +9,8 @@ import {
 } from './models.ts';
 
 // A mocked GET /v1/models reply (the sandbox can't reach api.openai.com).
+// `created` is deliberately not in version order (gpt-live-1.1 is "older" than gpt-live-1):
+// it shows that `created` wins over the version in the id.
 const LIST = {
 	object: 'list',
 	data: [
@@ -37,16 +39,40 @@ function reply(status: number, body: string) {
 }
 
 describe('parseModelList', () => {
-	it('returns the ids sorted numerically, without duplicates or junk', () => {
+	it('returns the ids newest first by `created`, without duplicates or junk', () => {
 		expect(parseModelList(LIST)).toEqual([
-			'gpt-6-luna',
+			'gpt-6-luna', // listed twice: the later `created` counts
+			'tts-1',
+			'gpt-realtime',
+			'gpt-live-1',
 			'gpt-6.2-sol',
 			'gpt-6.10-sol',
-			'gpt-live-1',
-			'gpt-live-1.1',
-			'gpt-realtime',
 			'text-embedding-3-small',
-			'tts-1'
+			'gpt-live-1.1'
+		]);
+	});
+
+	it('orders by the version in the id when `created` ties or is missing', () => {
+		const list = {
+			data: [
+				{ id: 'gpt-live-1' },
+				{ id: 'gpt-6.2-sol', created: 'soon' },
+				{ id: 'gpt-live-1.1' },
+				{ id: 'gpt-6.10-sol' },
+				{ id: 'gpt-5-2025-08-07', created: 100 },
+				{ id: 'gpt-5-2026-01-15', created: 100 },
+				{ id: 'o9', created: 50 }
+			]
+		};
+		expect(parseModelList(list)).toEqual([
+			'gpt-5-2026-01-15',
+			'gpt-5-2025-08-07',
+			'o9',
+			// No usable `created`: after the dated ones, by version, highest first.
+			'gpt-live-1.1',
+			'gpt-live-1',
+			'gpt-6.10-sol',
+			'gpt-6.2-sol'
 		]);
 	});
 
@@ -135,25 +161,40 @@ describe('model kinds', () => {
 		expect(isTextModel('gpt-image-2')).toBe(false);
 		expect(isTextModel('gpt-6-mini-tts')).toBe(false);
 		expect(isTextModel('whisper-1')).toBe(false);
+		expect(isTextModel('gpt-3.5-turbo-instruct')).toBe(false);
+		expect(isTextModel('gpt-6-search-preview')).toBe(false);
+		expect(isTextModel('computer-use-preview')).toBe(false);
+		expect(isTextModel('o3-deep-research')).toBe(false);
 	});
 });
 
 describe('modelOptions', () => {
 	const ids = parseModelList(LIST);
 
-	it('suggests the fitting models first and keeps every other one', () => {
+	it('offers only the voice models, newest first', () => {
 		const voice = modelOptions(ids, 'voice', 'gpt-live-1.1');
-		expect(voice.suggested).toEqual(['gpt-live-1', 'gpt-live-1.1', 'gpt-realtime']);
-		expect(voice.other).toContain('gpt-6-luna');
-		expect(voice.suggested.length + voice.other.length).toBe(ids.length);
-		expect(voice.unlisted).toBeUndefined();
+		expect(voice.models).toEqual(['gpt-realtime', 'gpt-live-1', 'gpt-live-1.1']);
+		expect(voice.current).toBeUndefined();
+	});
 
+	it('offers only the text models, newest first', () => {
 		const text = modelOptions(ids, 'text', 'gpt-6-luna');
-		expect(text.suggested).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.10-sol']);
+		expect(text.models).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.10-sol']);
+		expect(text.current).toBeUndefined();
 	});
 
 	it('keeps a current value the key does not list', () => {
-		expect(modelOptions(ids, 'text', ' gpt-7-nova ').unlisted).toBe('gpt-7-nova');
-		expect(modelOptions(ids, 'text', '').unlisted).toBeUndefined();
+		expect(modelOptions(ids, 'text', ' gpt-7-nova ').current).toEqual({
+			id: 'gpt-7-nova',
+			listed: false
+		});
+		expect(modelOptions(ids, 'text', '').current).toBeUndefined();
+	});
+
+	it('keeps a current value of the other kind, marked as listed', () => {
+		expect(modelOptions(ids, 'voice', 'gpt-6-luna').current).toEqual({
+			id: 'gpt-6-luna',
+			listed: true
+		});
 	});
 });
