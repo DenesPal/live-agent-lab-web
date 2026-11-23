@@ -257,6 +257,7 @@ def safe_url(url: str) -> str:
     """scheme://host/path only: no user info, query or fragment in output."""
     p = urllib.parse.urlsplit(url)
     host = p.hostname or "?"
+    host = f"[{host}]" if ":" in host else host
     port = f":{p.port}" if _port_ok(p) and p.port else ""
     return f"{p.scheme}://{host}{port}{p.path}"
 
@@ -787,7 +788,8 @@ def _responses_call(report: Report, name: str, url: str, headers: dict[str, str]
     elif terminal:
         report.add(name, "FAIL", r.status, f"stream ended with {terminal}:\n" + redact(r.body)[-1200:])
     else:
-        report.add(name, "WARN", r.status, f"stream ended without a terminal event; model said: {text[:80]!r}")
+        cut = f" ({r.error})" if r.error else ""
+        report.add(name, "WARN", r.status, f"stream ended without a terminal event{cut}; model said: {text[:80]!r}")
 
 
 _TERMINAL_EVENTS = {"response.completed", "response.failed", "response.incomplete", "error"}

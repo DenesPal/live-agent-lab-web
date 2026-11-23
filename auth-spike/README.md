@@ -47,7 +47,7 @@ Read on 2026-11-23. Sources are at the bottom.
   change. Plus, Go and Free plans are not eligible.
 
 So expect: 01 passes, 02–04 pass the login and the text control, then fail
-on GPT-Live. If any 02–05 GPT-Live check passes, that's the finding.
+on GPT-Live. If any 02–06 GPT-Live check passes, that's the finding.
 
 ## Running in Docker (recommended)
 
