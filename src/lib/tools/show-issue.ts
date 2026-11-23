@@ -24,6 +24,12 @@ export const SHOW_ISSUE_DEFINITION = {
 const isObject = (v: unknown): v is Record<string, unknown> =>
 	v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** A positive whole number, given as a number or as text such as "12" or "#12". */
+function numberOf(v: unknown): number | undefined {
+	const n = typeof v === 'string' && /^#?\d+$/.test(v) ? Number(v.replace('#', '')) : v;
+	return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 export function parseShowArgs(
 	args: JsonValue,
 	repos: readonly string[]
@@ -38,14 +44,10 @@ export function parseShowArgs(
 			`Unknown repository "${asked}". Use one of: ${repos.join(', ') || '(none configured)'}.`
 		);
 	}
-	const raw =
-		typeof a.number === 'string' && /^#?\d+$/.test(a.number)
-			? Number(a.number.slice(a.number.startsWith('#') ? 1 : 0))
-			: a.number;
-	if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1) {
+	const number = numberOf(a.number);
+	if (number === undefined)
 		throw new ToolError('The issue number must be a positive whole number.');
-	}
-	return { repo, number: raw };
+	return { repo, number };
 }
 
 export function showIssueTool(deps: {
@@ -53,8 +55,8 @@ export function showIssueTool(deps: {
 	show(repo: string, number: number): { card: IssueCard; added: boolean } | undefined;
 }): FunctionTool {
 	const label = (args: JsonValue) => {
-		const n = isObject(args) ? args.number : undefined;
-		return typeof n === 'number' ? `issue #${n}` : 'an issue';
+		const n = isObject(args) ? numberOf(args.number) : undefined;
+		return n === undefined ? 'an issue' : `issue #${n}`;
 	};
 	return {
 		name: 'show_issue',

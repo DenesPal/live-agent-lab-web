@@ -57,6 +57,7 @@ describe('show_issue', () => {
 		const args = { repo: 'a/b', number: 7 };
 		expect(tool.label(args)).toBe('Showing issue #7…');
 		expect(tool.doneLabel?.(args, {})).toBe('Showed issue #7');
+		expect(tool.label({ repo: 'a/b', number: '#7' })).toBe('Showing issue #7…');
 		expect(await tool.run(args)).toMatchObject({
 			shown: { repo: 'a/b', number: 7, title: 'Seven', state: 'closed' },
 			next: expect.stringContaining('on screen as a card') as string

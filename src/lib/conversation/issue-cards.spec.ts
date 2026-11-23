@@ -52,7 +52,7 @@ const create = (
 ): BackendEnvelope =>
 	done({
 		type: 'mcp_call',
-		id: 'm2',
+		id: `create-${title}`,
 		server_label: 'github',
 		name: 'issue_write',
 		arguments: JSON.stringify({
@@ -223,6 +223,37 @@ describe('IssueBook', () => {
 		expect(b.list()).toHaveLength(1);
 	});
 
+	it('does not show a created issue again when it is read back, and drops a read that an update outdated', () => {
+		const { b } = book();
+		b.observe(
+			create('New thing', '{"url":"https://github.com/acme/beta/issues/12"}', {
+				body: 'Build the **form**',
+				labels: ['ui', 'bug']
+			})
+		);
+		b.observe(read(issueJson({ title: 'New thing', labels: ['ui', 'bug'], assignees: [] })));
+		expect(b.show('acme/beta', 12)?.added).toBe(false);
+		expect(b.list()).toHaveLength(1);
+		b.observe(read(issueJson()));
+		b.observe(
+			done({
+				type: 'mcp_call',
+				id: 'u1',
+				server_label: 'github',
+				name: 'issue_write',
+				arguments: JSON.stringify({
+					method: 'update',
+					owner: 'acme',
+					repo: 'beta',
+					issue_number: 12,
+					state: 'closed'
+				}),
+				output: '{}'
+			})
+		);
+		expect(b.show('acme/beta', 12)).toBeUndefined();
+	});
+
 	it('makes no card for updates, failed creates or replies without a number', () => {
 		const { b } = book();
 		b.observe(create('X', '{"url":"https://github.com/acme/beta/issues/5"}', { method: 'update' }));
@@ -347,6 +378,9 @@ describe('issue cards in a conversation', () => {
 		expect(t.last().issueCards).toEqual([]);
 		t.event(mcp(create('Drafted', '{"url":"https://github.com/acme/beta/issues/41"}')));
 		expect(t.last().drafts).toMatchObject([{ status: 'created', number: 41 }]);
+		expect(t.last().issueCards).toEqual([]);
+		// The same call delivered again is still the draft's, never a second card.
+		t.event(mcp(create('Drafted', '{"url":"https://github.com/acme/beta/issues/41"}')));
 		expect(t.last().issueCards).toEqual([]);
 		// A different, undrafted issue still gets a card.
 		t.event(mcp(create('Other', '{"url":"https://github.com/acme/beta/issues/42"}')));

@@ -39,7 +39,7 @@ function names(list: unknown, field: string): string[] {
 	return list
 		.map((x): unknown => (isObject(x) ? x[field] : x))
 		.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
-		.map((x) => x.trim());
+		.map((x) => redactText(x.trim()));
 }
 
 /**
@@ -78,7 +78,8 @@ export function issueFromOutput(output: unknown): (IssueContent & { number?: num
 	const title = str(json.title);
 	const state = str(json.state)?.toLowerCase();
 	if (!title?.trim() || (state !== 'open' && state !== 'closed')) return undefined;
-	const author = isObject(json.user) ? str(json.user.login) : str(json.user);
+	const login = isObject(json.user) ? str(json.user.login) : str(json.user);
+	const author = login && redactText(login);
 	const number = json.number;
 	return {
 		title: redactText(title.trim()),
@@ -91,11 +92,11 @@ export function issueFromOutput(output: unknown): (IssueContent & { number?: num
 	};
 }
 
+/** Same issue as shown: the author never changes, and a created card doesn't know it. */
 const sameContent = (a: IssueContent, b: IssueContent) =>
 	a.title === b.title &&
 	a.body === b.body &&
 	a.state === b.state &&
-	a.author === b.author &&
 	a.labels.join('\n') === b.labels.join('\n') &&
 	a.assignees.join('\n') === b.assignees.join('\n');
 
@@ -143,10 +144,17 @@ export class IssueBook {
 				return;
 			}
 			case 'issue_write':
-			case 'create_issue':
+			case 'create_issue': {
+				if (str(args.method) === 'update') {
+					// What was read is out of date now: showing it needs a fresh read.
+					const number = issueNumber(args.issue_number);
+					if (number !== undefined) this.read.delete(keyOf(repo, number));
+					return;
+				}
 				if (str(args.method) !== undefined && args.method !== 'create') return;
 				this.created(repo, args, item.output);
 				return;
+			}
 		}
 	}
 

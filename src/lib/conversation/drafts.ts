@@ -73,6 +73,8 @@ export class DraftBook {
 	private batchOf = new Map<string, number>();
 	private batches = 0;
 	private saving = Promise.resolve();
+	/** Ids of the create calls that turned a draft into a created issue, so a repeat is still theirs. */
+	private readonly handled = new Set<string>();
 
 	constructor(private readonly deps: DraftBookDeps) {}
 
@@ -112,6 +114,9 @@ export class DraftBook {
 			return false;
 		if (str(item.server_label) !== GITHUB_SERVER_LABEL) return false;
 		if (!CREATE_TOOLS.has(str(item.name) ?? '') || (item.error ?? null) !== null) return false;
+		// The same call delivered again: it already turned a draft into a created issue.
+		const callId = str(item.id);
+		if (callId !== undefined && this.handled.has(callId)) return true;
 		let args: JsonObject = {};
 		try {
 			const parsed: unknown = JSON.parse(str(item.arguments) ?? '{}');
@@ -139,6 +144,7 @@ export class DraftBook {
 		if (!draft) return false;
 		const issue = createdIssue(item.output, draft.repo);
 		this.update({ ...draft, status: 'created', ...issue });
+		if (callId !== undefined) this.handled.add(callId);
 		return true;
 	}
 
