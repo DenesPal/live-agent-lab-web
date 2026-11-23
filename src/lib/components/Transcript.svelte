@@ -58,6 +58,8 @@
 
 	const label = (speaker: TranscriptFragment['speaker']) =>
 		speaker === 'user' ? 'You' : 'Colleague';
+	/** Between source links; an expression, so the spaces survive whitespace trimming. */
+	const SEPARATOR = ' · ';
 	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
@@ -81,7 +83,7 @@
 					{entry.call.label}{#if links.length > 0}:{/if}
 				{/if}
 				{#each links as source, i (source.url)}
-					{#if i > 0}<span class="sep" aria-hidden="true">·</span>{/if}
+					{#if i > 0}{SEPARATOR}{/if}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external web page -->
 					<a href={source.url} target="_blank" rel="noopener noreferrer" title={source.url}>
 						{source.label}
@@ -134,9 +136,6 @@
 	}
 	.activity a {
 		color: var(--accent);
-	}
-	.activity .sep {
-		margin: 0 0.35em;
 	}
 	.activity.error {
 		color: var(--danger);
