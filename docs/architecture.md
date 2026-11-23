@@ -350,7 +350,9 @@ Built in #17 (issue draft cards):
   `renderMarkdown` in `src/lib/markdown.ts` (`marked`, GFM, single line
   breaks kept). The renderer never emits raw HTML from its input instead of
   sanitising afterwards (no DOMPurify, no DOM needed in tests): HTML blocks
-  and tags show as escaped text, links keep only absolute http(s) URLs and
+  and tags show as escaped text, all text is escaped by our own renderer
+  (marked leaves text after an inline `<code>`, `<kbd>`, `<pre>` or
+  `<script>` tag unescaped), links keep only absolute http(s) URLs and
   open in a new tab with `rel="noopener noreferrer"` (other schemes and
   relative links keep their text, no link), and images render as links so
   model output never loads remote images.

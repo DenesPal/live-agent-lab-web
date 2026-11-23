@@ -73,10 +73,10 @@
 		overflow-wrap: anywhere;
 	}
 	/* The body is rendered markdown, so its elements need :global. */
-	.body :global(:first-child) {
+	.body > :global(:first-child) {
 		margin-top: 0;
 	}
-	.body :global(:last-child) {
+	.body > :global(:last-child) {
 		margin-bottom: 0;
 	}
 	.body :global(:is(p, ul, ol, pre, blockquote, table)) {
@@ -89,7 +89,7 @@
 	.body :global(:is(ul, ol)) {
 		padding-left: 1.4rem;
 	}
-	.body :global(li:has(> input[type='checkbox'])) {
+	.body :global(li:has(> input[type='checkbox'], > p:first-child > input[type='checkbox'])) {
 		list-style: none;
 		margin-left: -1.2rem;
 	}
