@@ -48,31 +48,73 @@ const docLines = (text: string): string[] => {
 /** The level `headingLevels` gives a line that isn't a heading. */
 const NOT_HEADING = 7;
 
+/** The level `headingLevels` gives a line in a fenced code block. */
+const FENCED = 8;
+
+/** A fence line: three or more backticks or tildes, up to three spaces of indent. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
 const isHeading = (level: number) => level < NOT_HEADING;
 
+/** How a line takes part in a fenced code block: its opening or closing fence, or inside. */
+type FenceRole = 'open' | 'inside' | 'close' | undefined;
+
 /**
- * Each line's heading level (1 to 6), or NOT_HEADING. A `# comment` line inside a fenced
- * code block (``` or ~~~, as in CommonMark) is not a heading; an unclosed fence runs to
- * the end of the document. Fences are found at the top level only (up to three spaces of
- * indent), without tracking lists or quotes.
+ * Finds the fenced code blocks of a document (``` or ~~~, as in CommonMark). An unclosed
+ * fence runs to the end of the document. Fences are found at the top level only (up to
+ * three spaces of indent), without tracking lists or quotes.
  */
-function headingLevels(lines: readonly string[]): number[] {
+function fenceRoles(lines: readonly string[]): FenceRole[] {
 	let fence: { char: string; length: number } | undefined;
-	return lines.map((line) => {
-		const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+	return lines.map((line): FenceRole => {
+		const marker = FENCE.exec(line);
 		if (fence) {
 			// Closed by a run of the same character, at least as long, with nothing after it.
 			const [run, rest] = marker ? [marker[1], marker[2]] : ['', ''];
-			if (run[0] === fence.char && run.length >= fence.length && !rest.trim()) fence = undefined;
-			return NOT_HEADING;
+			if (run[0] !== fence.char || run.length < fence.length || rest.trim()) return 'inside';
+			fence = undefined;
+			return 'close';
 		}
 		// A backtick fence's info string can't hold a backtick (that line is inline code).
-		if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) {
-			fence = { char: marker[1][0], length: marker[1].length };
-			return NOT_HEADING;
-		}
-		return /^(#{1,6})\s/.exec(line)?.[1].length ?? NOT_HEADING;
+		if (!marker || (marker[1][0] === '`' && marker[2].includes('`'))) return undefined;
+		fence = { char: marker[1][0], length: marker[1].length };
+		return 'open';
 	});
+}
+
+/**
+ * Each line's heading level (1 to 6), NOT_HEADING for a line outside code blocks that
+ * isn't a heading, or FENCED for a line in a code block (fence lines included). A `#`
+ * line inside a code block is not a heading.
+ */
+function headingLevels(lines: readonly string[]): number[] {
+	const roles = fenceRoles(lines);
+	return lines.map((line, i) =>
+		roles[i] ? FENCED : (/^(#{1,6})\s/.exec(line)?.[1].length ?? NOT_HEADING)
+	);
+}
+
+/** The fenced code blocks among `lines`, given their levels: line range and text. */
+function fencedBlocks(lines: readonly string[], levels: readonly number[]) {
+	const found: { start: number; end: number; key: string }[] = [];
+	for (let i = 0; i < lines.length;) {
+		if (levels[i] !== FENCED) {
+			i++;
+			continue;
+		}
+		// A stretch of fenced lines holds whole blocks, found by scanning it on its own.
+		let end = i;
+		while (end < lines.length && levels[end] === FENCED) end++;
+		const run = lines.slice(i, end);
+		let start = 0;
+		fenceRoles(run).forEach((role, k) => {
+			if (role !== 'close' && k < run.length - 1) return;
+			found.push({ start: i + start, end: i + k + 1, key: run.slice(start, k + 1).join('\n') });
+			start = k + 1;
+		});
+		i = end;
+	}
+	return found;
 }
 
 /** The changes that turn `base` into `other` (a line diff), or undefined if too large. */
@@ -187,12 +229,16 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   a dropped rewording absorbed it.
  * - A line moved by the rewrite appears once, and not at all if it was
  *   edited or deleted meanwhile. A line both added appears once, except a
- *   heading, which can repeat across sections.
+ *   heading, which can repeat across sections. A fenced code block is
+ *   counted whole, fence lines included: a block both added appears once, and
+ *   its lines (fences too) are never dropped one by one.
  * - Where both added lines at one spot, the rewrite's come first, unless the
  *   rewrite starts a new section there and the other writer's lines continue
  *   the section above (plain lines, or a subsection deeper than the highest
  *   heading the rewrite adds there). The other writer's lines from a heading
- *   at that level or higher go after the rewrite's new sections.
+ *   at that level or higher go after the rewrite's new sections. A code block
+ *   the rewrite adds goes after the other writer's lines that close a block at
+ *   that spot, not inside it.
  *
  * Headings are lines starting with `#` to `######` and a space, outside fenced
  * code blocks. Each line keeps the heading level it had in the document it came
@@ -314,7 +360,6 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// keep it, so a fact already in memory isn't lost with the rewording.
 	const restored: Hunk[] = [];
 	const nb = counts(b);
-	const nc = counts(c);
 	const np = counts(p);
 	const droppedLines = new Set(dropped.map((d) => d.line));
 	const rewritten = p.filter((l) => !baseSet.has(l) && !droppedLines.has(l)).map(words);
@@ -386,20 +431,46 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			newSection.set(h.start, Math.min(newSection.get(h.start) ?? NOT_HEADING, highest(h)));
 		}
 	}
-	const mine: { h: Hunk; after: boolean }[] = [];
+	// The other writer's insertion that closes a code block goes before a code block the
+	// rewrite inserts at the same spot: that one would land inside the block it closes.
+	const roles = fenceRoles(c);
+	const rewriteBlocks = new Set(
+		kept
+			.filter((h) => {
+				const roles = fenceRoles(h.lines); // a whole block, not a line added inside one
+				return h.start === h.end && roles.includes('open') && roles.includes('close');
+			})
+			.map((h) => h.start)
+	);
+	let shift = 0; // lines the other writer's earlier changes added, to find a line in `current`
+	const mine: { h: Hunk; rank: number }[] = [];
 	for (const o of ours) {
-		const at = o.start === o.end ? newSection.get(o.start) : undefined;
-		const cut = at === undefined ? -1 : o.levels.findIndex((l) => l <= at);
-		if (cut <= 0) mine.push({ h: o, after: false });
+		// Its first fence line, if that closes a block opened before the insertion.
+		const role = (k: number) => roles[o.start + shift + k];
+		const fence = o.lines.findIndex((_, k) => role(k) === 'open' || role(k) === 'close');
+		const closes = fence >= 0 && role(fence) === 'close' ? fence : -1;
+		shift += o.lines.length - (o.end - o.start);
+		let rest = o;
+		if (o.start === o.end && closes >= 0 && rewriteBlocks.has(o.start)) {
+			mine.push({
+				h: { ...o, lines: o.lines.slice(0, closes + 1), levels: o.levels.slice(0, closes + 1) },
+				rank: -1
+			});
+			rest = { ...o, lines: o.lines.slice(closes + 1), levels: o.levels.slice(closes + 1) };
+			if (rest.lines.length === 0) continue;
+		}
+		const at = rest.start === rest.end ? newSection.get(rest.start) : undefined;
+		const cut = at === undefined ? -1 : rest.levels.findIndex((l) => l <= at);
+		if (cut <= 0) mine.push({ h: rest, rank: 1 });
 		else {
-			const [head, tail] = split(o, cut);
-			mine.push({ h: head, after: false }, { h: tail, after: true });
+			const [head, tail] = split(rest, cut);
+			mine.push({ h: head, rank: 1 }, { h: tail, rank: 3 });
 		}
 	}
 	const order = (h: Hunk, rank: number) => [h.start, h.start === h.end ? 0 : 1, rank];
 	const all = [
 		...kept.map((h) => ({ h, rewrite: true, key: order(h, late(h) ? 2 : 0) })),
-		...mine.map(({ h, after }) => ({ h, rewrite: false, key: order(h, after ? 3 : 1) })),
+		...mine.map(({ h, rank }) => ({ h, rewrite: false, key: order(h, rank) })),
 		...restored.map((h) => ({ h, rewrite: false, key: order(h, 1) }))
 	].sort((x, y) => x.key[0] - y.key[0] || x.key[1] - y.key[1] || x.key[2] - y.key[2]);
 
@@ -420,18 +491,46 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// count allow (copies both added count once, except headings, which
 	// repeat across sections); extra copies the rewrite put in are dropped.
 	// Headings and other lines with the same text are counted apart. Blank
-	// lines are left alone.
-	const plain = (lines: readonly string[], levels: readonly number[]) =>
-		counts(lines.filter((_, i) => !isHeading(levels[i])));
-	const [pb, pc, pp] = [plain(b, lb), plain(c, lc), plain(p, lp)];
-	const outHeadings = counts(out.filter((o) => isHeading(o.level)).map((o) => o.text));
+	// lines are left alone. Fence lines are never counted or dropped one by one,
+	// and nor are the lines in a code block: that could leave a block open or
+	// closed wrongly. A block is counted as a whole instead, first.
+	const drop = new Set<number>();
+	// A block's text is its key. Only a block made entirely of the rewrite's lines can go,
+	// and only one the rewrite has a copy of.
+	const blockCounts = (lines: readonly string[], levels: readonly number[]) =>
+		counts(fencedBlocks(lines, levels).map((f) => f.key));
+	const [bb, bc, bp] = [blockCounts(b, lb), blockCounts(c, lc), blockCounts(p, lp)];
+	const outBlocks = fencedBlocks(
+		out.map((o) => o.text),
+		out.map((o) => o.level)
+	);
+	const blockTotal = counts(outBlocks.map((f) => f.key));
+	for (let k = outBlocks.length - 1; k >= 0; k--) {
+		const { start, end, key } = outBlocks[k];
+		const [b0, c0, p0] = [bb, bc, bp].map((m) => m.get(key) ?? 0);
+		const both = c0 > b0 && p0 > b0 ? Math.min(c0 - b0, p0 - b0) : 0;
+		const excess = (blockTotal.get(key) ?? 0) - Math.max(0, c0 + p0 - b0 - both);
+		if (p0 === 0 || excess <= 0 || !out.slice(start, end).every((o) => o.rewrite)) continue;
+		for (let i = start; i < end; i++) drop.add(i);
+		blockTotal.set(key, (blockTotal.get(key) ?? 0) - 1);
+	}
+
+	// The other lines. Lines in a code block count like any other, but only a line outside
+	// code blocks can go; fence lines don't count.
+	const isFence = (text: string, level: number) => level === FENCED && FENCE.test(text);
+	const counted = (lines: readonly string[], levels: readonly number[], plainOnly: boolean) =>
+		counts(lines.filter((l, i) => !isFence(l, levels[i]) && !(plainOnly && isHeading(levels[i]))));
+	const [ob, oc, op] = [counted(b, lb, false), counted(c, lc, false), counted(p, lp, false)];
+	const [pb, pc, pp] = [counted(b, lb, true), counted(c, lc, true), counted(p, lp, true)];
+	const live = out.filter((o, i) => !drop.has(i) && !isFence(o.text, o.level));
+	const outHeadings = counts(live.filter((o) => isHeading(o.level)).map((o) => o.text));
 	// Per text: extra heading copies, extra other copies, and any rest, which only a line
 	// fenced or unfenced between the documents can leave. When a kind's extra copies aren't
 	// the rewrite's, they stay: a duplicate is better than dropping another line instead.
 	const extra = new Map<string, { heading: number; plain: number; rest: number }>();
-	for (const [text, n] of counts(out.map((o) => o.text))) {
+	for (const [text, n] of counts(live.map((o) => o.text))) {
 		if (!text.trim()) continue;
-		const [b0, c0, p0] = [nb, nc, np].map((m) => m.get(text) ?? 0);
+		const [b0, c0, p0] = [ob, oc, op].map((m) => m.get(text) ?? 0);
 		const [pb0, pc0, pp0] = [pb, pc, pp].map((m) => m.get(text) ?? 0);
 		const both = pc0 > pb0 && pp0 > pb0 ? Math.min(pc0 - pb0, pp0 - pb0) : 0;
 		const headingTarget = Math.max(0, c0 - pc0 + (p0 - pp0) - (b0 - pb0));
@@ -443,11 +542,10 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		const plainExtra = Math.min(excess - heading, Math.max(0, n - outHeading - plainTarget));
 		extra.set(text, { heading, plain: plainExtra, rest: excess - heading - plainExtra });
 	}
-	const drop = new Set<number>();
 	for (const pass of ['by kind', 'rest'] as const) {
 		for (let i = out.length - 1; i >= 0; i--) {
 			const e = extra.get(out[i].text);
-			if (!e || !out[i].rewrite || drop.has(i)) continue;
+			if (!e || out[i].level === FENCED || !out[i].rewrite || drop.has(i)) continue;
 			const key = pass === 'rest' ? 'rest' : isHeading(out[i].level) ? 'heading' : 'plain';
 			if (e[key] > 0) {
 				drop.add(i);

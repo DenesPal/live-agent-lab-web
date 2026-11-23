@@ -571,6 +571,93 @@ describe('mergeMemory', () => {
 		expect(merge('    ```\n## B\n- b1\n')).toBe('## A\n- a1\n- a3\n    ```\n- a2\n## B\n- b1\n');
 	});
 
+	describe('code blocks both writers added (#85)', () => {
+		const fence = '```';
+		const block = (...lines: string[]) => [fence, ...lines, fence].join('\n');
+
+		it('keeps the fences of a heading the other writer wrapped and a block the rewrite added', () => {
+			// The wrapping fence closes before the rewrite's block starts, so no fence is lost.
+			expect(
+				mergeMemory('# run\n', `${block('# run')}\n`, `# run\n${block('# run', 'make')}\n`)
+			).toBe(`${block('# run')}\n${block('# run', 'make')}\n`);
+		});
+
+		it('keeps both blocks whole when each writer added one at the same spot', () => {
+			const base = '## A\n- a\n';
+			expect(mergeMemory(base, `${base}${block('x')}\n`, `${base}${block('y')}\n`)).toBe(
+				`${base}${block('y')}\n${block('x')}\n`
+			);
+			// Also with other lines around, and with tildes.
+			expect(
+				mergeMemory(
+					'## A\n- a\n- b\n',
+					'## A\n- a\n- b\n~~~\nx\n~~~\n',
+					'## A\n- a\n- b\n~~~\ny\n~~~\n- c\n'
+				)
+			).toBe('## A\n- a\n- b\n~~~\ny\n~~~\n- c\n~~~\nx\n~~~\n');
+		});
+
+		it('keeps a block that shares its fence lines and a line with another block', () => {
+			const base = '## A\n- a\n';
+			expect(
+				mergeMemory(base, `${base}${block('make')}\n`, `${base}${block('make', 'test')}\n`)
+			).toBe(`${base}${block('make', 'test')}\n${block('make')}\n`);
+			// Blocks the base already has twice stay twice.
+			expect(
+				mergeMemory(base, `${base}${block('x')}\n${block('x')}\n`, `${base}${block('x')}\n`)
+			).toBe(`${base}${block('x')}\n${block('x')}\n`);
+		});
+
+		it('keeps a line the other writer fenced and the rewrite moved', () => {
+			expect(
+				mergeMemory(
+					'## A\n- x\n- a\n## B\n- b\n',
+					'## A\n```\n- x\n```\n- a\n## B\n- b\n',
+					'## A\n- a\n## B\n- b\n- x\n'
+				)
+			).toBe('## A\n```\n```\n- a\n## B\n- b\n- x\n');
+		});
+
+		it('keeps a line the rewrite added inside a block the other writer split', () => {
+			expect(
+				mergeMemory(
+					'## A\n```\na\nb\n```\n',
+					'## A\n```\na\n```\n\n```\nb\n```\n',
+					'## A\n```\na\nc\nb\n```\n'
+				)
+			).toBe('## A\n```\na\nc\n```\n\n```\nb\n```\n');
+		});
+
+		it('places a block after fences the other writer closed, after earlier changes', () => {
+			expect(
+				mergeMemory(
+					'# R\n- a\n- b\n',
+					'# R\n- a1\n- a2\n- a3\n```\n# R\n```\n- b\n',
+					'# R\n- a\n```\n# R\nmake\n```\n- b\n'
+				)
+			).toBe('# R\n- a1\n- a2\n- a3\n```\n# R\n```\n```\n# R\nmake\n```\n- b\n');
+		});
+
+		it('keeps a block both added in different places once, as a whole', () => {
+			const base = '## A\n- a\n## B\n- b\n';
+			expect(
+				mergeMemory(
+					base,
+					'## A\n- a\n```\nx\n```\n## B\n- b\n',
+					'## A\n- a\n## B\n- b\n```\nx\n```\n'
+				)
+			).toBe('## A\n- a\n```\nx\n```\n## B\n- b\n');
+			// The rewrite's other block stays with its fences when its twin is dropped.
+			expect(
+				mergeMemory(
+					base,
+					'## A\n- a\n```\nx\n```\n## B\n- b\n',
+					'## A\n- a\n## B\n- b\n```\ny\n```\n```\nx\n```\n'
+				)
+			).toBe('## A\n- a\n```\nx\n```\n## B\n- b\n```\ny\n```\n');
+		});
+	});
+
 	it('falls back to appending new lines for documents too large to diff', () => {
 		const big = Array.from({ length: 2100 }, (_, i) => `- line ${i}`).join('\n');
 		const current = big.replace('- line 0\n', '- line zero\n').replace('- line 9\n', '');
