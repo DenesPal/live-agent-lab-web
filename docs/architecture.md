@@ -154,11 +154,17 @@ again per key and base, never before `apiBaseProblem()` passes, since the key
 is sent there. "Load models for this key" lists models for a typed, unsaved
 key at the saved API base, and is disabled while the base field has unsaved
 edits, so a key only goes to the saved address the field shows. The stored value stays a plain model id, so overrides behave as before
-(empty = global). Voice vs text models are guessed from the id (`live` /
-`realtime` tokens; embeddings, speech, image and moderation models are not
-text), but nothing is hidden: the rest sit under "Other models", "Other (type
-an id)…" accepts any id, a saved id the key doesn't list stays selectable, and
-when the list can't be fetched the fields fall back to text inputs.
+(empty = global). Each dropdown lists only the models that fit it (#72, #74):
+the voice model only voice models, the reasoning and summary models only text
+models. The kind is guessed from the id (`live` / `realtime` tokens are voice;
+embeddings, speech, image, moderation, completions-only, search and
+computer-use and deep-research models are not text). The list is newest
+first, by the `created` field of `/v1/models`, then by the id compared
+numerically (descending, so `gpt-6.10` before `gpt-6.2`), for ties or a list
+without `created`. A dropdown with no models of its kind says so. The heuristics are guesses, so nothing is
+locked out: "Other (type an id)…" accepts any id, a saved id stays selectable
+even when the key doesn't list it or the guess files it under the other kind,
+and when the list can't be fetched the fields fall back to text inputs.
 
 Projects (#11): schema v2 adds `projects` and a `projectId` index on
 conversations. A default project, **General** (id `default`), is created on

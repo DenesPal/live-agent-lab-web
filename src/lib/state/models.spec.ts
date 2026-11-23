@@ -29,14 +29,14 @@ describe('ModelsState', () => {
 		const models = new ModelsState(f.fetch);
 		await models.load(saved);
 		expect(models.status).toBe('ready');
-		expect(models.ids).toEqual(['gpt-6-luna', 'gpt-live-1.1']);
+		expect(models.ids).toEqual(['gpt-live-1.1', 'gpt-6-luna']);
 		expect(models.source).toBe('https://api.openai.com');
 		expect(f.urls).toEqual(['https://api.openai.com/v1/models']);
 
 		await models.load(saved);
 		expect(f.urls).toHaveLength(1);
 		const refresh = models.load(saved, true);
-		expect(models.ids).toEqual(['gpt-6-luna', 'gpt-live-1.1']); // same key: kept while refreshing
+		expect(models.ids).toEqual(['gpt-live-1.1', 'gpt-6-luna']); // same key: kept while refreshing
 		await refresh;
 		expect(f.urls).toHaveLength(2);
 		await models.load({ ...saved, openaiKey: 'key-2' });
