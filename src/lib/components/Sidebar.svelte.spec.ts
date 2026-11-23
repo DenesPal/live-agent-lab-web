@@ -304,7 +304,6 @@ describe('Sidebar live conversation button', () => {
 	it("takes the Stop button's color only next to the live conversation's project", () => {
 		state.live.active = true;
 		state.live.projectId = 'a';
-		state.live.snapshot = { conversation: { id: 'c2' } };
 		render(Sidebar);
 
 		expect(isLive(liveConversation('Alpha'))).toBe(true);
