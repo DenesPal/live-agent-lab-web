@@ -136,6 +136,21 @@ describe('backendPrompt', () => {
 		}
 	});
 
+	it('tells the model the user reads its answer as Markdown (#116)', () => {
+		for (const ctx of [full, bare]) {
+			const text = backendPrompt(ctx);
+			expect(text).toContain('The user also reads your answer');
+			expect(text).toContain('as Markdown, in a work panel');
+			// A spoken lead first, then lists and links in Markdown.
+			expect(text).toContain('one or two short, plain sentences');
+			expect(text).toContain('bullet or numbered lists');
+			expect(text).toContain('[text](https://…)');
+			// The old rule that forbade formatting is gone.
+			expect(text).not.toContain('no markdown');
+			expect(text).not.toContain('no long lists');
+		}
+	});
+
 	it('marks empty sections instead of leaving them out', () => {
 		const text = backendPrompt(bare);
 		expect(text).toContain('## Memory (global)\n(empty)');

@@ -438,6 +438,12 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller
   (`RecorderDeps.tools`), so prompt assembly doesn't depend on tool code.
+- The backend prompt says the user also reads the answer, as Markdown in the
+  work panel (#116): a spoken-friendly lead of one or two plain sentences,
+  then lists, bold, code, links or a small table for what is better read than
+  heard, never read-out URLs. It replaced the "no markdown, no lists" rule from
+  when the answer was only spoken. The panel renders it with `renderMarkdown`
+  (`IssueBody.svelte`), which escapes raw HTML.
 - The global standing instructions go in **both** prompts: they often shape
   how to speak ("be brief").
 - The recap is the summary of the project's latest ended conversation that
