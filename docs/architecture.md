@@ -256,11 +256,17 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   left alone. The read-only view of a conversation waits for repair, shows the
   run's progress and reloads when it ends. No "Summarise" button for now.
 - One `POST /v1/responses` with `text.format` = strict JSON schema
-  `{ summary, project_memory, global_memory_changed, global_memory }`. Input:
+  `{ summary, title, project_memory, global_memory_changed, global_memory }`. Input:
   the transcript (with tool calls), both memory documents, fenced in tags.
 - The summary goes on the conversation (`updateConversation`), shown at the
   top of the read-only view and as the sidebar tooltip; the next session's
   voice prompt gets it as the recap.
+- The title (#41) is 3–5 words in the conversation's language. It replaces
+  the first-words title on the conversation in the same write as the summary
+  (`cleanTitle`: one line, wrapping quotes, markdown marks and a final period
+  dropped, at most 60 characters). When the hook fails or no usable title
+  comes back, the first-words title stays; the sidebar shows the date when
+  there is neither.
 - Memory is **replaced automatically** with the returned full text, through
   `Store.updateMemory`, as a line-based **three-way merge** (#34,
   `mergeMemory` in `src/lib/memory.ts`): base is the document the hook read,

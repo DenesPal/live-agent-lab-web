@@ -27,7 +27,7 @@
 </script>
 
 <svelte:head>
-	<title>{c.title ?? 'Conversation'} · Planning colleague</title>
+	<title>{c.title?.trim() || 'Conversation'} · Planning colleague</title>
 </svelte:head>
 
 <section class="pane">
@@ -37,7 +37,7 @@
 				<a href={resolve('/p/[projectId]', { projectId: project.id })}>{project.name}</a>
 			</p>
 		{/if}
-		<h1>{c.title ?? 'Conversation'}</h1>
+		<h1>{c.title?.trim() || 'Conversation'}</h1>
 		<p class="meta">
 			{format.format(c.startedAt)} · {duration}{#if c.endReason}
 				· {endText[c.endReason] ?? c.endReason}{/if} · read-only

@@ -43,12 +43,15 @@ export interface StopHookDeps {
 
 export interface StopHookResult {
 	summary: string;
+	/** The cleaned short title, or '' when none came back (the old title stays). */
+	title: string;
 	projectMemoryChanged: boolean;
 	globalMemoryChanged: boolean;
 }
 
 export interface SummaryOutput {
 	summary: string;
+	title: string;
 	project_memory: string;
 	global_memory_changed: boolean;
 	global_memory: string;
@@ -174,7 +177,43 @@ export function parseSummary(text: string): SummaryOutput {
 	) {
 		throw new StopHookError('The summary did not match the expected shape.');
 	}
-	return o as SummaryOutput;
+	// The title is cosmetic: an endpoint that ignores `strict` mustn't cost the summary and memory.
+	return { ...(o as SummaryOutput), title: typeof o.title === 'string' ? o.title : '' };
+}
+
+/** Longest title kept, in characters; the prompt asks for 3-5 words. */
+export const TITLE_LIMIT = 60;
+
+/** Quotes and markdown emphasis that can wrap a title. */
+const WRAPPERS = /^["'“”‘’„«»`*\s]+|["'“”‘’„«»`*\s]+$/g;
+
+/**
+ * The model's title as one plain line for the sidebar: control and invisible
+ * characters removed, whitespace collapsed, a markdown heading marker,
+ * wrapping quotes and final periods dropped, capped at TITLE_LIMIT
+ * characters. '' when nothing usable is left.
+ */
+export function cleanTitle(text: string): string {
+	let t = text
+		.replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.replace(/^#+\s+/, '');
+	// Repeat: `"Launch date".` needs the period, then the quote, removed.
+	for (let before = ''; before !== t;) {
+		before = t;
+		t = t
+			.replace(WRAPPERS, '')
+			.replace(/[.…]+$/, '')
+			.trim();
+	}
+	const chars = Array.from(t);
+	if (chars.length > TITLE_LIMIT)
+		t = `${chars
+			.slice(0, TITLE_LIMIT - 1)
+			.join('')
+			.trimEnd()}…`;
+	return t;
 }
 
 const lines = (text: string) =>
@@ -253,7 +292,14 @@ export async function runStopHook(
 	if (await gone()) throw new StopHookError('The conversation was deleted; nothing was saved.');
 
 	const summary = out.summary.trim();
-	if (summary) await store.updateConversation(conversationId, { summary });
+	// Without a usable title the first-words title (or the date) stays.
+	const title = cleanTitle(out.title);
+	if (summary || title) {
+		await store.updateConversation(conversationId, {
+			...(summary ? { summary } : {}),
+			...(title ? { title } : {})
+		});
+	}
 
 	let projectMemoryChanged = false;
 	if (normalize(out.project_memory) !== normalize(projectDoc.body) && !(await gone())) {
@@ -285,5 +331,5 @@ export async function runStopHook(
 			});
 		}
 	}
-	return { summary, projectMemoryChanged, globalMemoryChanged };
+	return { summary, title, projectMemoryChanged, globalMemoryChanged };
 }
