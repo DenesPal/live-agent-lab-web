@@ -2,7 +2,7 @@
 // from deltas, persists everything through the Store, and ends cleanly on
 // Stop, connection drop or error. UI-independent; the Svelte wrapper mirrors
 // its snapshots into reactive state.
-import type { LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
+import type { JsonObject, LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
 import type {
 	Conversation,
 	JsonValue,
@@ -10,12 +10,14 @@ import type {
 	Settings,
 	Store,
 	IssueDraft,
+	TokenUsage,
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
+import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
 import { ToolCallTracker } from './tool-calls';
@@ -79,6 +81,11 @@ export class ConversationRecorder {
 	private writer: FragmentWriter;
 	private session: LiveSession | undefined;
 	private usage: JsonValue | undefined;
+	/** Token usage of the delegated reasoning calls, per model (#88). */
+	private backendUsage: TokenUsage[] = [];
+	/** Responses already counted, so a repeated completion event isn't counted twice. */
+	private readonly countedResponses = new Set<string>();
+	private reasoningModel = '';
 	private finished: Promise<void> | undefined;
 	/** Stop pressed before the session object existed (during the first save). */
 	private stopRequested = false;
@@ -118,7 +125,15 @@ export class ConversationRecorder {
 		if (this.status !== 'idle') throw new Error('This recorder was already started.');
 		const settings = effectiveSettings(globalSettings, project);
 		const startedAt = this.deps.now();
-		const conversation: Conversation = { id: this.deps.newId(), projectId: project.id, startedAt };
+		this.reasoningModel = settings.reasoningModel;
+		const conversation: Conversation = {
+			id: this.deps.newId(),
+			projectId: project.id,
+			startedAt,
+			// For the cost estimate (#88); `backendUsage` set marks the tokens as recorded.
+			voiceModel: settings.voiceModel,
+			backendUsage: []
+		};
 		this.conversation = conversation;
 		this.transcript = new TranscriptBuilder(conversation.id, startedAt);
 		this.status = 'connecting';
@@ -225,6 +240,15 @@ export class ConversationRecorder {
 					this.status = 'live';
 					this.changed();
 				}
+				// Price the model that actually runs (#88), should the server differ from the setting.
+				if (event.model && this.conversation && event.model !== this.conversation.voiceModel) {
+					const id = this.conversation.id;
+					const voiceModel = event.model;
+					this.conversation = { ...this.conversation, voiceModel };
+					void this.safely(async () => {
+						await this.deps.store.updateConversation(id, { voiceModel });
+					});
+				}
 				break;
 			case 'transcriptDelta': {
 				if (!this.transcript) return;
@@ -235,9 +259,14 @@ export class ConversationRecorder {
 			}
 			case 'usage':
 				this.usage = event.usage;
+				this.saveUsage();
 				break;
 			case 'closed':
-				if (event.usage !== undefined) this.usage = event.usage;
+				if (event.usage !== undefined) {
+					this.usage = event.usage;
+					// Now, not only at the end save, which first waits for tools.
+					this.saveUsage();
+				}
 				break;
 			case 'error':
 				this.error = event.message;
@@ -252,8 +281,41 @@ export class ConversationRecorder {
 				this.toolCalls?.handle(event.envelope);
 				// An issue created through GitHub turns its draft card into a link.
 				this.drafts?.observe(event.envelope);
+				this.countBackendUsage(event.envelope.eventType, event.envelope.event);
 				break;
 		}
+	}
+
+	/** Adds a finished delegated response's token usage (#88). */
+	private countBackendUsage(eventType: string, event: JsonObject) {
+		if (!RESPONSE_DONE_EVENTS.has(eventType)) return;
+		const response = event.response;
+		const used = responseUsage(response, this.reasoningModel);
+		if (!used) return;
+		const id = (response as { id?: unknown }).id;
+		if (typeof id === 'string') {
+			if (this.countedResponses.has(id)) return;
+			this.countedResponses.add(id);
+		}
+		this.backendUsage = addUsage(this.backendUsage, used);
+		this.saveUsage();
+	}
+
+	/**
+	 * Saves usage as it arrives, so the cost survives a reload or a closed tab
+	 * (#88). A patch, so it can't overwrite other fields; a conversation
+	 * already deleted stays deleted.
+	 */
+	private saveUsage() {
+		const id = this.conversation?.id;
+		if (!id) return;
+		const patch: Partial<Conversation> = {
+			backendUsage: this.backendUsage,
+			...(this.usage !== undefined && { usage: this.usage })
+		};
+		void this.safely(async () => {
+			await this.deps.store.updateConversation(id, patch);
+		});
 	}
 
 	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
@@ -311,6 +373,7 @@ export class ConversationRecorder {
 			endReason: reason,
 			title: titleFrom(fragments),
 			...(this.usage !== undefined && { usage: this.usage }),
+			backendUsage: this.backendUsage,
 			...(reason === 'error' && { error: this.error ?? detail }),
 			...(reason === 'dropped' && { error: `Connection lost (${detail ?? 'dropped'}).` }),
 			// A normal stop clears any earlier error on the record.

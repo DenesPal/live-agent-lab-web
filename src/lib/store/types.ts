@@ -152,8 +152,35 @@ export interface Conversation {
 	 * stop hook hasn't run yet (#33). Cleared once a summary attempt finishes.
 	 */
 	summaryPending?: boolean;
-	/** Usage as reported by the API (`session.closed`), kept verbatim. */
+	/**
+	 * Voice session usage as reported by the API (`session.usage.updated`, then
+	 * `session.closed`), kept verbatim. Seconds, not tokens (#88).
+	 */
 	usage?: JsonValue;
+	/** The GPT-Live model the session ran on, for pricing (#88). Unset on older conversations. */
+	voiceModel?: string;
+	/** Token usage of the reasoning calls the voice model delegated, per model (#88). */
+	backendUsage?: TokenUsage[];
+	/** Token usage of the stop hook's summary calls, per model (#88). */
+	summaryUsage?: TokenUsage[];
+}
+
+/** Summed token usage of one model's Responses calls (docs/gpt-live-protocol.md §9). */
+export interface TokenUsage {
+	/** The model id the API reported, e.g. `gpt-6-luna`. */
+	model: string;
+	/** Responses counted. */
+	requests: number;
+	/** All input tokens, cached ones included. */
+	inputTokens: number;
+	/** The part of `inputTokens` read from the prompt cache. */
+	cachedInputTokens: number;
+	/** All output tokens, reasoning ones included. */
+	outputTokens: number;
+	/** The part of `outputTokens` spent on reasoning. */
+	reasoningTokens: number;
+	/** Built-in web search calls (`tool_usage.web_search.num_requests`). */
+	webSearchCalls: number;
 }
 
 /**

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import ConversationMeta from '#lib/components/ConversationMeta.svelte';
 	import Transcript from '#lib/components/Transcript.svelte';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
@@ -14,16 +15,6 @@
 	$effect(() => {
 		if (hook?.status === 'done' || hook?.status === 'error') void invalidate('app:conversation');
 	});
-
-	const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-	const duration = $derived(
-		c.endedAt ? `${Math.max(1, Math.round((c.endedAt - c.startedAt) / 60000))} min` : 'not ended'
-	);
-	const endText: Record<string, string> = {
-		stopped: 'Stopped',
-		dropped: 'Connection lost',
-		error: 'Ended with an error'
-	};
 </script>
 
 <svelte:head>
@@ -38,10 +29,7 @@
 			</p>
 		{/if}
 		<h1 class="mt-1 text-2xl font-semibold tracking-tight">{c.title?.trim() || 'Conversation'}</h1>
-		<p class="text-muted-foreground mt-1 mb-3 text-sm">
-			{format.format(c.startedAt)} · {duration}{#if c.endReason}
-				· {endText[c.endReason] ?? c.endReason}{/if} · read-only
-		</p>
+		<ConversationMeta conversation={c} />
 	</header>
 
 	{#if hook && hook.status !== 'idle'}

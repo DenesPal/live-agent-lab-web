@@ -14,6 +14,9 @@ describe('dispatcher', () => {
 		expect(d.dispatch(msg({ type: 'session.started', session: { id: 's1' } }))).toEqual([
 			{ type: 'started', sessionId: 's1' }
 		]);
+		expect(
+			d.dispatch(msg({ type: 'session.started', session: { id: 's2', model: 'gpt-live-1.1' } }))
+		).toEqual([{ type: 'started', sessionId: 's2', model: 'gpt-live-1.1' }]);
 	});
 
 	it('maps transcript deltas to speakers', () => {

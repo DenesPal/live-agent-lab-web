@@ -87,7 +87,14 @@ export function createDispatcher(logger: Logger): Dispatcher {
 			switch (type) {
 				case 'session.started': {
 					const session = isObject(ev.session) ? ev.session : undefined;
-					return [{ type: 'started', sessionId: str(session?.id) ?? str(ev.session_id) }];
+					const model = str(session?.model)?.trim();
+					return [
+						{
+							type: 'started',
+							sessionId: str(session?.id) ?? str(ev.session_id),
+							...(model && { model })
+						}
+					];
 				}
 				case 'session.input_transcript.delta':
 				case 'session.output_transcript.delta': {

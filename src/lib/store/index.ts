@@ -19,6 +19,7 @@ export {
 	type Settings,
 	type Speaker,
 	type ToolCall,
+	type TokenUsage,
 	type ToolCallStatus,
 	type Store,
 	type TranscriptFragment

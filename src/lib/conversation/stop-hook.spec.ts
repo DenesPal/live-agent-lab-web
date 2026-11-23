@@ -293,6 +293,46 @@ describe('runStopHook', () => {
 });
 
 describe('conversation titles', () => {
+	it('adds the summary call to the conversation cost, also when the reply is unusable (#88)', async () => {
+		const store = await seeded();
+		const reply = (text: string) => () =>
+			new Response(
+				JSON.stringify({
+					model: 'gpt-6-luna-2026-09-22',
+					usage: {
+						input_tokens: 2000,
+						input_tokens_details: { cached_tokens: 0 },
+						output_tokens: 300,
+						output_tokens_details: { reasoning_tokens: 100 }
+					},
+					output: [{ type: 'message', content: [{ type: 'output_text', text }] }]
+				}),
+				{ status: 200 }
+			);
+		await expect(
+			runStopHook(deps(store, api(reply('not json')).fetch), 'c1', project)
+		).rejects.toThrow(StopHookError);
+		const good = JSON.stringify({
+			summary: 'Launch Friday.',
+			title: '',
+			project_memory: '- uses SvelteKit\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		await runStopHook(deps(store, api(reply(good)).fetch), 'c1', project);
+		expect((await store.getConversation('c1'))?.summaryUsage).toEqual([
+			{
+				model: 'gpt-6-luna-2026-09-22',
+				requests: 2,
+				inputTokens: 4000,
+				cachedInputTokens: 0,
+				outputTokens: 600,
+				reasoningTokens: 200,
+				webSearchCalls: 0
+			}
+		]);
+	});
+
 	it('asks for a title in the schema', async () => {
 		const store = await seeded();
 		const a = api({
