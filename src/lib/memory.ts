@@ -353,6 +353,16 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 				.filter((f) => h.levels[f.start] === FENCE_OPEN && h.levels[f.end - 1] === FENCE_CLOSE)
 				.map((f) => [f.start, f])
 		);
+		const mineOf = (i: number) => ours.filter((o) => o.start <= i && i < o.end);
+		// The base line, changed meanwhile, that a new line rewords: the other writer's change
+		// wins over it (see below).
+		const rewordsChanged = (w: ReadonlySet<string>) => {
+			for (let j = h.start; j < h.end; j++) {
+				if (rewordScore(w, baseWords[j], isHeading(lb[j])) >= SAME_LINE && mineOf(j).length > 0)
+					return j;
+			}
+			return -1;
+		};
 		let blockEnd = 0;
 		h.lines.forEach((line, k) => {
 			const level = h.levels[k];
@@ -370,8 +380,25 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 						);
 					})
 				);
+				// A block that rewords a line changed meanwhile goes, as such a line would.
+				const reworded = lines
+					.filter(
+						(l, j) =>
+							h.levels[block.start + j] === FENCED &&
+							l.trim() &&
+							!baseSet.has(l) &&
+							!currentSet.has(l)
+					)
+					.map((l) => ({ line: l, w: words(l) }))
+					.map((f) => ({ ...f, changed: rewordsChanged(f.w) }))
+					.filter((f) => f.changed >= 0);
 				if (at >= 0) theirs.splice(at, lines.length);
-				else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
+				else if (reworded.length > 0) {
+					for (const f of reworded) {
+						const extra = new Set([...f.w].filter((w) => !baseWords[f.changed].has(w)));
+						dropped.push({ line: f.line, w: f.w, extra });
+					}
+				} else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
 			}
 			if (k < blockEnd) return;
 			const same =
@@ -394,7 +421,6 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		// Pair each new line with the base line it most likely rewords, best pairs first.
 		// An untouched base line takes one rewording; a line changed meanwhile may take
 		// several (a split), and all of them are dropped.
-		const mineOf = (i: number) => ours.filter((o) => o.start <= i && i < o.end);
 		const pairs: { n: number; i: number; score: number }[] = [];
 		fresh.forEach((f, n) => {
 			for (let i = h.start; i < h.end; i++) {

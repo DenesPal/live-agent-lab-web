@@ -719,6 +719,24 @@ describe('mergeMemory', () => {
 			).toBe('```\nx\nA\n```\n```\nanchor\n```\n');
 		});
 
+		it('drops a block that rewords a line the other writer changed, as it would a line', () => {
+			expect(
+				mergeMemory(
+					'~~~\n- launch on Friday\n~~~\n',
+					'~~~\n- launch on Monday\n~~~\n',
+					'```\n- launch on Friday at 5pm\n```\n'
+				)
+			).toBe('~~~\n- launch on Monday\n~~~\n');
+			// A block about something else stays whole.
+			expect(
+				mergeMemory(
+					'~~~\n- launch on Friday\n~~~\n',
+					'~~~\n- launch on Monday\n~~~\n',
+					'```\nnpm run build\n```\n'
+				)
+			).toBe('~~~\n- launch on Monday\n~~~\n```\nnpm run build\n```\n');
+		});
+
 		it('keeps a block both added in different places once, as a whole', () => {
 			const base = '## A\n- a\n## B\n- b\n';
 			expect(
