@@ -64,6 +64,7 @@
 	const TOUCH_MOMENTUM_MS = 1000;
 	/** Keys that scroll a focused region. */
 	const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+	const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 	/** Until when the reader's own input (not layout) can be moving the view. */
 	let intentUntil = 0;
 	let touching = false;
@@ -113,7 +114,9 @@
 
 	/** A wheel turn up unpins before its scroll event lands, so a delta can't snap it back. */
 	function onWheel(e: WheelEvent) {
-		noteIntent();
+		// Only a turn down is input towards the bottom; one up ends any resume window.
+		if (e.deltaY > 0) noteIntent();
+		else if (e.deltaY < 0) intentUntil = 0;
 		if (e.deltaY < 0 && container && container.scrollTop > 0) atBottom = false;
 	}
 
@@ -123,16 +126,29 @@
 		// Typing in a draft card's field moves its caret; Space on a button or link activates it.
 		if (target.closest('input, textarea, select, [contenteditable]')) return;
 		if (e.key === ' ' && target !== container) return;
-		noteIntent();
+		// Keys towards the top end a resume window instead of opening one.
+		if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) intentUntil = 0;
+		else noteIntent();
 	}
 
-	function onTouchStart() {
+	function onTouchStart(e: TouchEvent) {
 		touching = true;
+		// A touch ends on the node it started on: when that node leaves the page mid-gesture, the
+		// end never bubbles to the window, so listen on the node itself too.
+		const node = e.target;
+		if (node instanceof Node && node !== container) {
+			const end = (ev: Event) => {
+				node.removeEventListener('touchend', end);
+				node.removeEventListener('touchcancel', end);
+				onTouchEnd(ev as TouchEvent);
+			};
+			node.addEventListener('touchend', end);
+			node.addEventListener('touchcancel', end);
+		}
 	}
 
 	/**
-	 * Listened for on the window: when the touched node leaves the page mid-gesture (a card
-	 * re-rendering), its touchend never reaches the region. With two fingers, one lifting isn't the end.
+	 * Listened for on the window and on the touched node. With two fingers, one lifting isn't the end.
 	 */
 	function onTouchEnd(e: TouchEvent) {
 		if (e.touches.length > 0) return;

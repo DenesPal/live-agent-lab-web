@@ -249,9 +249,36 @@ describe('Transcript', () => {
 				vi.advanceTimersByTime(5000);
 				scroller.scrollTop = 300;
 				await fireEvent.scroll(scroller);
-				scroller.scrollTop = 585;
 				await grow('Hello there, friend, and more');
+				scroller.scrollTop = 785; // 15px from the bottom of the grown content
 				await fireEvent.scroll(scroller);
+				expect(jump()).not.toBeNull();
+			});
+
+			it('ends a touch whose node left the page before the finger lifted', async () => {
+				const { scroller, grow } = await liveTranscript();
+				const card = document.createElement('div');
+				scroller.append(card);
+				await fireEvent.touchStart(card);
+				card.remove(); // a card re-rendered: its touchend can't bubble to the window any more
+				await fireEvent.touchEnd(card);
+				vi.advanceTimersByTime(5000);
+				await readBackThenReturn(scroller, grow, async () => {});
+				expect(jump()).not.toBeNull();
+			});
+
+			it('does not resume on layout movement right after the reader scrolled up', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, () => fireEvent.wheel(scroller, { deltaY: -40 }));
+				expect(jump()).not.toBeNull();
+			});
+
+			it('does not resume on layout movement right after an up key', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					await fireEvent.keyDown(scroller, { key: 'PageDown' });
+					await fireEvent.keyDown(scroller, { key: 'PageUp' });
+				});
 				expect(jump()).not.toBeNull();
 			});
 
