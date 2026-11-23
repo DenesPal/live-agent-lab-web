@@ -45,7 +45,9 @@ Browser (SvelteKit SPA)
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list
   as the function tools. The GitHub token is sent in the session config.
 - **What leaves the browser** (requests go to the API base URL, default OpenAI; the
-  Settings Data card and the README say the same, #75): the API key on every
+  README lists it in full; the Settings Data card sums it up: stored only in this
+  browser, but OpenAI receives the key, the conversation and memory, and the GitHub
+  token when one is set, #75, #101): the API key on every
   request (`/v1/models`, `/v1/live/sessions`, `/v1/responses`); at Start, the
   session config with both prompts (standing and project instructions, repo
   names, global and project memory, the last recap) and, when the project
@@ -58,7 +60,7 @@ Browser (SvelteKit SPA)
   sends `store: false` (#79). The session's delegated responses are created by
   OpenAI with `store: true` and chained by `previous_response_id` (seen in the
   session log in `gpt-live-protocol.md`); the app doesn't control that, so the
-  Settings card and README say those replies are stored. OpenAI makes the
+  README says those replies are stored. OpenAI makes the
   GitHub MCP calls (`api.githubcopilot.com`) and web searches; the browser
   talks to nothing else.
 - The API base URL is a setting (default `https://api.openai.com`); it must be
