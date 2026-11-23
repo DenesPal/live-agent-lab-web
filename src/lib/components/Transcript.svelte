@@ -118,18 +118,26 @@
 	}
 
 	function onKeydown(e: KeyboardEvent) {
-		// Only keys pressed on the region itself scroll it (not typing in a draft card's field).
-		if (e.target === container && !e.altKey && !e.ctrlKey && !e.metaKey && SCROLL_KEYS.has(e.key))
-			noteIntent();
+		if (e.altKey || e.ctrlKey || e.metaKey || !SCROLL_KEYS.has(e.key)) return;
+		const target = e.target as HTMLElement;
+		// Typing in a draft card's field moves its caret; Space on a button or link activates it.
+		if (target.closest('input, textarea, select, [contenteditable]')) return;
+		if (e.key === ' ' && target !== container) return;
+		noteIntent();
 	}
 
 	function onTouchStart() {
 		touching = true;
 	}
 
-	function onTouchEnd() {
+	/**
+	 * Listened for on the window: when the touched node leaves the page mid-gesture (a card
+	 * re-rendering), its touchend never reaches the region. With two fingers, one lifting isn't the end.
+	 */
+	function onTouchEnd(e: TouchEvent) {
+		if (e.touches.length > 0) return;
+		if (touching) noteIntent(TOUCH_MOMENTUM_MS);
 		touching = false;
-		noteIntent(TOUCH_MOMENTUM_MS);
 	}
 
 	/** A press on the region itself, not on its text or cards, is on its scrollbar. */
@@ -143,6 +151,11 @@
 		if (!draggingScrollbar) return;
 		draggingScrollbar = false;
 		noteIntent();
+	}
+
+	/** Some browsers send no pointerup after a scrollbar drag: a move with no button down ends it. */
+	function onPointerMove(e: PointerEvent) {
+		if (draggingScrollbar && e.buttons === 0) onPointerUp();
 	}
 
 	/** The jump button disappears once clicked: keep keyboard focus in the transcript. */
@@ -197,7 +210,14 @@
 	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
-<svelte:window onpointerup={onPointerUp} onpointercancel={onPointerUp} />
+<svelte:window
+	onpointerup={onPointerUp}
+	onpointercancel={onPointerUp}
+	onpointermove={onPointerMove}
+	onblur={onPointerUp}
+	ontouchend={onTouchEnd}
+	ontouchcancel={onTouchEnd}
+/>
 
 <div class="relative flex min-h-0 flex-1 flex-col">
 	<!-- A scrolling region must be reachable with Tab so keyboard users can read back. -->
@@ -212,8 +232,6 @@
 		onwheel={onWheel}
 		onkeydown={onKeydown}
 		ontouchstart={onTouchStart}
-		ontouchend={onTouchEnd}
-		ontouchcancel={onTouchEnd}
 		onpointerdown={onPointerDown}
 		aria-live={live ? 'polite' : 'off'}
 	>

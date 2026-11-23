@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
 import Transcript from './Transcript.svelte';
 
@@ -169,6 +169,8 @@ describe('Transcript', () => {
 		});
 
 		describe('resuming at the bottom', () => {
+			// Input and the scroll it causes must land within the intent window, whatever the CI load.
+			beforeEach(() => vi.useFakeTimers({ toFake: ['performance'] }));
 			afterEach(() => vi.useRealTimers());
 
 			/** Reader scrolls up, then text arrives, then they scroll down to just above the bottom. */
@@ -204,7 +206,6 @@ describe('Transcript', () => {
 			});
 
 			it('follows again after a touch scroll, including its momentum', async () => {
-				vi.useFakeTimers({ toFake: ['performance'] });
 				const { scroller, grow } = await liveTranscript();
 				await readBackThenReturn(scroller, grow, async () => {
 					await fireEvent.touchStart(scroller);
@@ -216,15 +217,55 @@ describe('Transcript', () => {
 
 			it('follows again after dragging the scrollbar', async () => {
 				const { scroller, grow } = await liveTranscript();
+				try {
+					await readBackThenReturn(scroller, grow, async () => {
+						await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
+					});
+					expect(jump()).toBeNull();
+				} finally {
+					await fireEvent.pointerUp(window);
+				}
+			});
+
+			it('stops counting a scrollbar drag whose pointerup never came', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
+				await fireEvent.pointerMove(window, { buttons: 0 });
+				vi.advanceTimersByTime(5000);
+				await readBackThenReturn(scroller, grow, async () => {});
+				expect(jump()).not.toBeNull();
+			});
+
+			it('keeps a touch going while another finger is down, and ends it with a lost node', async () => {
+				const { scroller, grow } = await liveTranscript();
 				await readBackThenReturn(scroller, grow, async () => {
-					await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
+					await fireEvent.touchStart(scroller);
+					await fireEvent.touchEnd(window, { touches: [{ identifier: 2 }] });
+					vi.advanceTimersByTime(5000);
 				});
 				expect(jump()).toBeNull();
-				await fireEvent.pointerUp(window);
+				// The last finger lifts away from the region (its node left the page): still ends.
+				await fireEvent.touchEnd(window);
+				vi.advanceTimersByTime(5000);
+				scroller.scrollTop = 300;
+				await fireEvent.scroll(scroller);
+				scroller.scrollTop = 585;
+				await grow('Hello there, friend, and more');
+				await fireEvent.scroll(scroller);
+				expect(jump()).not.toBeNull();
+			});
+
+			it('counts a scroll key pressed on a focused link', async () => {
+				const { scroller, grow } = await liveTranscript();
+				const link = document.createElement('a');
+				scroller.append(link);
+				await readBackThenReturn(scroller, grow, () =>
+					fireEvent.keyDown(link, { key: 'PageDown' })
+				);
+				expect(jump()).toBeNull();
 			});
 
 			it('ignores a scroll that follows no input from the reader after growth', async () => {
-				vi.useFakeTimers({ toFake: ['performance'] });
 				const { scroller, grow } = await liveTranscript();
 				await readBackThenReturn(scroller, grow, async () => {
 					await fireEvent.wheel(scroller, { deltaY: 80 });
