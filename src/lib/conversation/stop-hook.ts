@@ -2,6 +2,7 @@
 // Responses API call writes a summary and the new memory documents, which are
 // applied automatically (docs/architecture.md §6).
 import { apiErrorMessage } from '#lib/live/index.ts';
+import { mergeMemory } from '#lib/memory.ts';
 import {
 	SUMMARY_INSTRUCTIONS,
 	SUMMARY_SCHEMA,
@@ -157,19 +158,6 @@ const lines = (text: string) =>
 		.map((l) => l.trimEnd())
 		.filter((l) => l.trim());
 
-/**
- * The hook rewrote memory from `base`. Lines another writer added since then
- * (a save_memory call that finished late, an edit in the memory view) are
- * kept by appending them, so the rewrite never silently drops them.
- */
-export function mergeMemory(base: string, current: string, proposed: string): string {
-	const before = new Set(lines(base));
-	const have = new Set(lines(proposed));
-	const added = lines(current).filter((l) => !before.has(l) && !have.has(l));
-	const out = [...lines(proposed), ...added].join('\n');
-	return out ? `${out}\n` : '';
-}
-
 const normalize = (text: string) => lines(text).join('\n');
 
 export async function runStopHook(
@@ -241,10 +229,13 @@ export async function runStopHook(
 	let projectMemoryChanged = false;
 	if (normalize(out.project_memory) !== normalize(projectDoc.body) && !(await gone())) {
 		if (plausibleRewrite(projectDoc.body, out.project_memory)) {
-			await deps.updateMemory(project.id, (current) =>
-				mergeMemory(projectDoc.body, current, out.project_memory)
-			);
-			projectMemoryChanged = true;
+			await deps.updateMemory(project.id, (current) => {
+				const merged = mergeMemory(projectDoc.body, current, out.project_memory);
+				// Edits meanwhile plus the rewrite's deletions must not add up to emptying it.
+				if (!merged.trim() && current.trim()) return current;
+				projectMemoryChanged = merged.trimEnd() !== current.trimEnd();
+				return merged;
+			});
 		}
 	}
 	let globalMemoryChanged = false;
@@ -256,10 +247,13 @@ export async function runStopHook(
 		!(await gone())
 	) {
 		if (plausibleRewrite(globalDoc.body, out.global_memory)) {
-			await deps.updateMemory(GLOBAL_MEMORY, (current) =>
-				mergeMemory(globalDoc.body, current, out.global_memory)
-			);
-			globalMemoryChanged = true;
+			await deps.updateMemory(GLOBAL_MEMORY, (current) => {
+				const merged = mergeMemory(globalDoc.body, current, out.global_memory);
+				// Edits meanwhile plus the rewrite's deletions must not add up to emptying it.
+				if (!merged.trim() && current.trim()) return current;
+				globalMemoryChanged = merged.trimEnd() !== current.trimEnd();
+				return merged;
+			});
 		}
 	}
 	return { summary, projectMemoryChanged, globalMemoryChanged };
