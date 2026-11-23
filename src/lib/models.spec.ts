@@ -90,6 +90,18 @@ describe('fetchModelIds', () => {
 	});
 });
 
+describe('fetchModelIds timeout', () => {
+	it('gives up on an endpoint that never answers', async () => {
+		const stall = (_url: string, init?: RequestInit) =>
+			new Promise<Response>((_resolve, reject) =>
+				init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+			);
+		await expect(
+			fetchModelIds({ fetch: stall, apiBase: 'https://x.test', apiKey: 'k', timeoutMs: 10 })
+		).rejects.toThrow('https://x.test did not answer in time.');
+	});
+});
+
 describe('model kinds', () => {
 	it('tells voice models from text models by the id', () => {
 		expect(isVoiceModel('gpt-live-1.1')).toBe(true);

@@ -135,6 +135,7 @@
 				<label for="reasoning-model">Reasoning (delegation) model</label>
 				<ModelSelect
 					id="reasoning-model"
+					label="Reasoning (delegation) model"
 					kind="text"
 					ids={models.ids}
 					bind:value={draft.reasoningModel}

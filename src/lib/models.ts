@@ -12,7 +12,11 @@ export interface FetchModelsDeps {
 	apiBase: string;
 	apiKey: string;
 	signal?: AbortSignal;
+	/** Gives up after this long, so a stalled endpoint can't leave the list loading forever. */
+	timeoutMs?: number;
 }
+
+export const MODELS_TIMEOUT_MS = 15_000;
 
 export class ModelsError extends Error {
 	override name = 'ModelsError';
@@ -33,18 +37,22 @@ export function parseModelList(json: unknown): string[] {
 
 /** Lists the models the key can use. Errors are ModelsError with secrets redacted. */
 export async function fetchModelIds(deps: FetchModelsDeps): Promise<string[]> {
+	const timeout = AbortSignal.timeout(deps.timeoutMs ?? MODELS_TIMEOUT_MS);
+	const signal = deps.signal ? AbortSignal.any([deps.signal, timeout]) : timeout;
 	let response: Response;
+	let body: string;
 	try {
 		response = await deps.fetch(`${deps.apiBase}/v1/models`, {
 			headers: { Authorization: `Bearer ${deps.apiKey}` },
-			signal: deps.signal
+			signal
 		});
+		body = await response.text();
 	} catch (e) {
+		if (timeout.aborted) throw new ModelsError(`${deps.apiBase} did not answer in time.`);
 		throw new ModelsError(
 			`Could not reach ${deps.apiBase}: ${redactText(e instanceof Error ? e.message : String(e))}`
 		);
 	}
-	const body = await response.text();
 	if (!response.ok) throw new ModelsError(apiErrorMessage(response.status, body).message);
 	let json: unknown;
 	try {

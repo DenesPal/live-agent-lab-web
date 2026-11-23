@@ -80,4 +80,26 @@ describe('ModelsState', () => {
 		expect(models.status).toBe('idle');
 		expect(models.ids).toEqual([]);
 	});
+
+	it('returns the request in flight for the same key, and forget() drops a late reply', async () => {
+		const f = fakeFetch();
+		f.hold();
+		const models = new ModelsState(f.fetch);
+		const first = models.load(saved);
+		let joined = false;
+		const again = models.load(saved).then(() => (joined = true));
+		await Promise.resolve();
+		expect(joined).toBe(false);
+		expect(f.urls).toHaveLength(1);
+		f.release(0);
+		await Promise.all([first, again]);
+		expect(models.status).toBe('ready');
+
+		const late = models.load(saved, true);
+		models.forget();
+		f.release(1, JSON.stringify({ data: [{ id: 'late' }] }));
+		await late;
+		expect(models.status).toBe('idle');
+		expect(models.ids).toEqual([]);
+	});
 });

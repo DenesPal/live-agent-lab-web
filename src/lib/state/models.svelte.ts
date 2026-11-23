@@ -21,6 +21,7 @@ export class ModelsState {
 	#for = '';
 	#request = 0;
 	#abort: AbortController | undefined;
+	#inflight: Promise<void> = Promise.resolve();
 	#fetch: Fetch;
 
 	constructor(fetchFn: Fetch = (input, init) => fetch(input, init)) {
@@ -40,16 +41,16 @@ export class ModelsState {
 		return untrack(() => this.#load(key, base, force));
 	}
 
-	async #load(key: string, base: string, force: boolean): Promise<void> {
+	#load(key: string, base: string, force: boolean): Promise<void> {
 		const openaiKey = key.trim();
 		const apiBase = base.trim().replace(/\/+$/, '');
-		if (!openaiKey) return this.#reset('');
+		if (!openaiKey) return Promise.resolve(this.#reset(''));
 		const problem = apiBaseProblem(apiBase);
 		// The key would be sent there: never call an unchecked base.
-		if (problem) return this.#reset(problem);
+		if (problem) return Promise.resolve(this.#reset(problem));
 
 		const target = `${apiBase}\n${openaiKey}`;
-		if (!force && target === this.#for && this.status !== 'error') return;
+		if (!force && target === this.#for && this.status !== 'error') return this.#inflight;
 
 		this.#abort?.abort();
 		const abort = new AbortController();
@@ -58,12 +59,22 @@ export class ModelsState {
 		this.#for = target;
 		this.status = 'loading';
 		this.error = '';
+		this.#inflight = this.#fetchList(request, apiBase, openaiKey, abort.signal);
+		return this.#inflight;
+	}
+
+	async #fetchList(
+		request: number,
+		apiBase: string,
+		openaiKey: string,
+		signal: AbortSignal
+	): Promise<void> {
 		try {
 			const ids = await fetchModelIds({
 				fetch: this.#fetch,
 				apiBase,
 				apiKey: openaiKey,
-				signal: abort.signal
+				signal
 			});
 			if (request !== this.#request) return;
 			this.ids = ids;
@@ -87,6 +98,7 @@ export class ModelsState {
 		this.#abort?.abort();
 		this.#abort = undefined;
 		this.#request++;
+		this.#inflight = Promise.resolve();
 		this.#for = '';
 		this.ids = [];
 		this.source = '';

@@ -21,9 +21,10 @@
 	$effect(() => {
 		void models.load(settings.current);
 	});
+	const base = (url: string) => url.trim().replace(/\/+$/, '');
 	const keyChanged = $derived(
 		draft.openaiKey.trim() !== settings.current.openaiKey.trim() ||
-			draft.apiBase.trim() !== settings.current.apiBase.trim()
+			base(draft.apiBase) !== base(settings.current.apiBase)
 	);
 
 	// A "Saved." message must not linger over new, unsaved edits.
@@ -144,6 +145,7 @@
 				<label for="voice-model">Voice model</label>
 				<ModelSelect
 					id="voice-model"
+					label="Voice model"
 					kind="voice"
 					ids={models.ids}
 					bind:value={draft.voiceModel}
@@ -154,6 +156,7 @@
 				<label for="reasoning-model">Reasoning (delegation) model</label>
 				<ModelSelect
 					id="reasoning-model"
+					label="Reasoning (delegation) model"
 					kind="text"
 					ids={models.ids}
 					bind:value={draft.reasoningModel}
@@ -164,6 +167,7 @@
 				<label for="summary-model">Text model for summaries</label>
 				<ModelSelect
 					id="summary-model"
+					label="Text model for summaries"
 					kind="text"
 					ids={models.ids}
 					bind:value={draft.summaryModel}
@@ -184,7 +188,7 @@
 				</small>
 				<button
 					type="button"
-					disabled={!draft.openaiKey.trim() || models.status === 'loading'}
+					disabled={!draft.openaiKey.trim()}
 					onclick={() => models.load(draft, true)}
 				>
 					{keyChanged ? 'Load models for this key' : 'Refresh models'}
