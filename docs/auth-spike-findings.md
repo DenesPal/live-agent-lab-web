@@ -14,10 +14,11 @@ voice. That official route does serve **text** on the ChatGPT plan:
 `/v1/models` and `/v1/responses` worked with its token (that the call
 counted against the plan is per OpenAI's docs; usage wasn't checked).
 
-Run on 2026-11-23 from the owner's machine in Docker, with the scripts in
-[`auth-spike/`](../auth-spike/README.md): 01–05 between 13:17 and 13:20 UTC (05
+Run on 2026-11-23 from the owner's machine in Docker, with the scripts
+described under [The scripts](#the-scripts): 01–05 between 13:17 and 13:20 UTC (05
 only records a skip), 06 at 14:15 UTC, 07 at 16:56 UTC (plan token) and
-17:06 UTC (API key, as the control). The ChatGPT account was on the **Plus** plan. Personal data (email, account, user and organization IDs,
+17:06 UTC (API key, as the control). The ChatGPT account was on the **Plus** plan.
+Personal data (email, account, user and organization IDs,
 tokens, request IDs) is left out of this page on purpose.
 
 ## Results per method
@@ -90,7 +91,7 @@ than a 401 or 403, which fits the community reports of HTTP 500s: the
 gateway lets the token in, the model backend refuses it. With zero tokens
 used, nothing should have been billed. The Codex-client tokens (02–04)
 weren't run through 07; they would also mean impersonating Codex (see the
-terms section of the [spike README](../auth-spike/README.md)), so they're
+[terms section](#terms-of-service)), so they're
 not worth pursuing either.
 
 ### Sign in with ChatGPT for third-party apps (05 and 06)
@@ -156,8 +157,162 @@ claims. With it:
    voice. Whether and how that fits this browser-only app is assessed in
    [architecture.md](architecture.md) under "Hybrid auth" (#62).
 
+## The scripts
+
+The spike was a folder of throwaway Python scripts, not app code. They were
+removed from the repo in #90; the last version is in commit
+[`cb0d562`](https://github.com/DenesPal/svelte-gpt-live/tree/cb0d5629c506cc997858ee0ce07bbc4a6ef2ea69/auth-spike)
+(the squash merge of PR #61). Each script got one credential by its own
+sign-in, then ran the same checks and printed PASS / WARN / FAIL with HTTP
+status codes and redacted error bodies. The sign-ins were done by hand.
+
+| Script                         | What it did                                                                                                                                                                                                                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `01_api_key.py`                | The control: a normal Platform API key from `$OPENAI_API_KEY` or a hidden prompt. If 01 fails, the payloads or the network are wrong and the other results mean nothing.                                                                                                                         |
+| `02_codex_cli_login.py`        | Reused the login the official Codex CLI already made (`~/.codex/auth.json`, read only, never refreshed). The least intrusive ChatGPT test, since Codex itself signs in. Also took a token file saved by 03 or 04 (`--auth-file`).                                                                   |
+| `03_chatgpt_browser_oauth.py`  | Browser "Sign in with ChatGPT" the way Codex CLI does it: OAuth authorization code with PKCE against `auth.openai.com`, Codex's public client ID, callback on `localhost:1455`. Identifies as Codex.                                                                                              |
+| `04_chatgpt_device_code.py`    | The same sign-in by device code, as `codex login --device-auth` does it (needs device code login switched on in ChatGPT → Settings → Security). Identifies as Codex.                                                                                                                              |
+| `05_siwc_registered_client.py` | Stub for Sign in with ChatGPT with the app's own registered client ID. Only recorded SKIP, because OpenAI gives those client IDs to select partners only.                                                                                                                                         |
+| `06_siwc_open_source_plan.py`  | OpenAI's documented "ChatGPT plan usage" route for open-source and local apps: dynamic client registration (`dynamic_agent_client`), scope `chatgpt.tokens.use.direct`, redirect to `127.0.0.1`. Ran the checks against the public API with the plan token.                                     |
+| `07_realtime_conversation.py`  | A real Realtime conversation over the WebSocket (`wss://api.openai.com/v1/realtime`): a typed turn and a spoken turn from a recorded `input.wav`, both answered in speech and saved as WAVs. Ran with a minted client secret and with the token itself. Plan token by default, `--credential api-key` for the control. |
+
+Shared modules: `common.py` (the checks, redaction, the redacted report in
+`results/`), `oauth_flows.py` (the Codex-client OAuth flows used by 03–06)
+and `siwc.py` (the 06 sign-in, reused by 07). 01–06 used only the Python
+standard library; 07 needed `websockets`. `aiortc` was optional, for a real
+WebRTC offer instead of a generated one.
+
+### What the checks did
+
+Every credential went through the same list, in this order:
+
+1. **Token claims**: the JWT decoded locally (issuer, audience, scopes,
+   expiry, plan type, masked account ID).
+2. **Public model list**: `GET https://api.openai.com/v1/models`.
+3. **ChatGPT backend model list** (Codex-client tokens only):
+   `GET https://chatgpt.com/backend-api/codex/models`.
+4. **Text control**: one tiny "Say OK" request, to
+   `chatgpt.com/backend-api/codex/responses` for 02–04 and to the public
+   `POST /v1/responses` for 06. A FAIL on the voice checks then couldn't be
+   blamed on a broken login.
+5. **Realtime**: `POST /v1/realtime/client_secrets`, then a WebRTC call at
+   `POST /v1/realtime/calls` with the minted key, because minting alone was
+   reported to pass for tokens that then fail.
+6. **GPT-Live session**: `POST /v1/live/sessions` with the payload from
+   [gpt-live-protocol.md](gpt-live-protocol.md). The session was never
+   connected and timed out by itself.
+7. For ChatGPT logins: **token exchange** of the id_token for a Platform API
+   key (what older Codex builds did).
+
+Reading a result: 2xx with a session ID, answer SDP or `response.completed`
+was PASS; 400/422 meant auth passed and the payload didn't; 401 token
+rejected; 403 authenticated but not allowed; 429 rate limit or no credit;
+500 is where community reports saw ChatGPT tokens end on realtime routes.
+
+### Safety
+
+Tokens were masked to a short prefix and suffix everywhere, including HTTP
+error bodies; identifiers (account ID, email) showed no characters at all.
+Request IDs, CF-Ray and organization headers weren't recorded. No token was
+written to disk unless `--save PATH` named a file outside the repo. Each run
+wrote a redacted report to `results/`, and `results/`, `*.wav`,
+`*auth*.json` and `*token*.json` were git-ignored. 06 kept its host ID and
+issued client ID (not secrets, but personal) in the Codex Docker volume.
+
+## Reproducing the spike
+
+Restore the scripts from history into the working tree. `auth-spike/` is
+git-ignored, so the copy stays out of commits:
+
+```sh
+git archive cb0d5629c506cc997858ee0ce07bbc4a6ef2ea69 auth-spike | tar -x
+```
+
+Then, from the repo folder, in Docker (Python 3.12, Codex CLI 0.171.0,
+`certifi` and `websockets`; nothing installed on the host):
+
+```sh
+docker build -t gpt-live-auth-spike auth-spike
+# add --build-arg WITH_AIORTC=1 for a real WebRTC offer (slower build)
+
+docker run --rm -it \
+  -p 127.0.0.1:1455:1455 \
+  -v "$PWD/auth-spike:/work/auth-spike" \
+  -v gpt-live-auth-spike-codex:/root/.codex \
+  -e OPENAI_API_KEY \
+  gpt-live-auth-spike
+```
+
+Port 1455 forwards the browser callback of 03 and 06 into the container.
+The named volume keeps the Codex login and any saved token file out of the
+repo; delete it afterwards with `docker volume rm gpt-live-auth-spike-codex`.
+Inside the container:
+
+```sh
+python3 01_api_key.py                  # control
+codex login --device-auth              # plain `codex login` can't be reached through the port
+python3 02_codex_cli_login.py
+python3 03_chatgpt_browser_oauth.py    # open the printed URL in your browser
+python3 04_chatgpt_device_code.py      # open the printed page, type the code
+python3 06_siwc_open_source_plan.py    # keep "Use your ChatGPT plan" on
+python3 07_realtime_conversation.py    # add --credential api-key for the control
+codex logout
+```
+
+Notes:
+
+- Every script takes `--help`. Useful options: `--no-session` skips the
+  session-creating checks (each GPT-Live session on an API key bills about
+  15 s up front), `--live-model` and `--realtime-model` pick models,
+  `--sdp-file` uses a real SDP offer if the generated one gets a 400.
+- For 07's spoken turn, record about five seconds on the host before
+  starting the container, for example
+  `ffmpeg -f avfoundation -i ":0" -t 6 -ac 1 -ar 24000 -c:a pcm_s16le auth-spike/input.wav`
+  on macOS (`-f pulse -i default` on Linux).
+- Without Docker: Python 3.9+, `pip install websockets` for 07, and the
+  Codex CLI for 02.
+- The app's access granted in 06 can be removed at
+  https://chatgpt.com/settings/usage.
+
+### Terms of service
+
+06's sign-in and its `/models` and `/responses` calls follow OpenAI's
+documented plan-usage route. Its Realtime and GPT-Live checks, and all of
+07, go beyond what those docs cover, which was the point of the test. 03
+and 04 sign in as Codex (its public client ID and `originator:
+codex_cli_rs`), as community tools such as openai-oauth do; acceptable for
+a one-off test on one's own account, not a sanctioned use, and never
+something to ship. The scripts also had an opt-in `--probe-backend` that
+posted to guessed `chatgpt.com/backend-api` URLs; it wasn't run.
+
 ## Sources
 
-The research behind the spike, with links, is in the
-[auth-spike README](../auth-spike/README.md#sources). The owner checked
-the SIWC partner restriction at https://developers.openai.com/siwc/request-client-id.
+The owner checked the SIWC partner restriction at
+https://developers.openai.com/siwc/request-client-id. The research behind
+the spike, read 2026-11-23:
+
+OpenAI:
+
+- Codex authentication: https://developers.openai.com/codex/auth (redirects to https://learn.chatgpt.com/docs/auth)
+- API credits for ChatGPT subscribers: https://developers.openai.com/api/docs/guides/chatgpt-api-credits
+- Sign in with ChatGPT, plan usage for open-source apps: https://developers.openai.com/siwc/token-sharing-open-source
+- Sign in with ChatGPT, Codex app-server (plan-authorized tokens, `/v1/responses`): https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server
+- Request a SIWC client ID: https://developers.openai.com/siwc/request-client-id
+- Connect to a gateway ("Voice sessions use a separate route"): https://learn.chatgpt.com/docs/enterprise/sign-in-with-chatgpt-through-a-gateway
+- ChatGPT / Codex voice (desktop app, plans): https://learn.chatgpt.com/codex/features/voice
+- Codex device auth PR #3531 (mirror): https://forge.lthn.ai/core/core-agent-ide/commit/079303091fc5e50c14180ff8922d95ac12a18e4e
+
+Third-party (unofficial, treat with care):
+
+- Codex CLI auth flows (client ID, port 1455, device code toggle): https://codex.danielvaughan.com/2026/04/01/codex-cli-authentication-flows-credential-management/
+- Codex subscription API (chatgpt.com/backend-api/codex, limits, policy warnings): https://codex.danielvaughan.com/2026/04/24/codex-subscription-api-programmatic-access-gpt-5-5-chatgpt-plan/
+- Codex realtime voice sessions: https://codex.danielvaughan.com/2026/03/31/codex-cli-realtime-sessions-voice-transcription/
+- Device code security notes: https://lucaberton.com/blog/codex-device-code-auth-chatgpt-security-2026/
+- Remote OAuth callback (scopes seen in callback): https://michaelbommarito.com/wiki/tools/openai-cli-remote-oauth/
+- Device code endpoints and refresh grant (Rust): https://docs.rs/shunt-proxy/latest/src/shunt/oauth.rs.html
+- Codex OAuth reimplementation: https://docs.rs/codex-oauth/0.1.1/src/codex_oauth/lib.rs.html
+- Realtime with ChatGPT OAuth, failed attempts: https://github.com/laiso/whistt/issues/1
+- ChatGPT OAuth realtime deprecated 2026-06-03: https://github.com/kirklandsig/AIReceptionist/blob/main/documentation/chatgpt-oauth-setup.md
+- Unofficial subscription voice server (`gpt-live-1-codex`): https://github.com/dmmeteo/codex-voice/blob/main/docs/api.md
+- openai-oauth (text and images only, legal notes): https://github.com/EvanZhouDev/openai-oauth/
+- codex-as-api: https://pypi.org/project/codex-as-api/
