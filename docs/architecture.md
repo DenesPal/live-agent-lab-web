@@ -115,8 +115,8 @@ storage interface so Google Drive or a backend can replace it later.
 
 | Entity | Fields (initial) |
 |---|---|
-| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage |
-| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, createdAt |
+| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage, webSearch |
+| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage |
 | `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
@@ -125,6 +125,22 @@ storage interface so Google Drive or a backend can replace it later.
 Project-level `reasoningModel` and `conversationLanguage` override the global
 defaults when set (`effectiveSettings()` in `src/lib/projects.ts`; blank means
 "use the global").
+Project-level `webSearch` (on, off, or unset = "use the global") overrides the
+global web search switch the same way (#52, see §8).
+
+Model dropdowns (#37): the voice, reasoning and summary models in global
+settings and the project's reasoning override are dropdowns of the models the
+saved key can use (`GET {apiBase}/v1/models`, `src/lib/models.ts`, state in
+`src/lib/state/models.svelte.ts`). The list lives in memory only and is fetched
+again per key and base, never before `apiBaseProblem()` passes, since the key
+is sent there. "Load models for this key" lists models for a typed, unsaved
+key at the saved API base, and is disabled while the base field has unsaved
+edits, so a key only goes to the saved address the field shows. The stored value stays a plain model id, so overrides behave as before
+(empty = global). Voice vs text models are guessed from the id (`live` /
+`realtime` tokens; embeddings, speech, image and moderation models are not
+text), but nothing is hidden: the rest sit under "Other models", "Other (type
+an id)…" accepts any id, a saved id the key doesn't list stays selectable, and
+when the list can't be fetched the fields fall back to text inputs.
 
 Projects (#11): schema v2 adds `projects` and a `projectId` index on
 conversations. A default project, **General** (id `default`), is created on
@@ -318,7 +334,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
-| `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives |
+| `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
 **No write gate in the PoC.** The model writes to GitHub directly via hosted
 MCP. Safety comes from scoping, three layers:
@@ -436,13 +452,18 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   tokens. A browser-side `fetch_page` function tool remains an option if the
   built-in reader turns out to miss pages (e.g. raw files on a host it
   can't open).
-- Always offered, in every project: no token or repos needed. Both prompts
+- Offered in every project by default: no token or repos needed. Both prompts
   name it (spike lesson); the backend is told to keep it to about one search
   and one or two pages, name the source site in a few words and not read
-  URLs aloud. ❗ There is no setting to turn it off yet: if the configured
-  reasoning model or the OpenAI project rejects `web_search`, every session
-  create fails. A setting to turn it off is #52 (kept out of #38 to avoid
-  clashing with the settings work in #37).
+  URLs aloud.
+- **Off switch (#52):** the global setting "Web search" (on by default) and a
+  per-project override (global / on / off) decide whether the tool goes into
+  the delegation (`hostedTools()` in `src/lib/tools/hosted.ts`, from the
+  effective settings). Off leaves out both the tool definition and its two
+  prompt hints, so neither model mentions it. Turn it off when the reasoning
+  model or the OpenAI project rejects `web_search` (every session create
+  fails otherwise) or to avoid its per-call cost. Settings saved before #52
+  have no value and get the default (on).
 - **Untrusted pages:** page text reaches a model that also holds private
   memory, private repo access and write tools (`issue_write`,
   `save_memory`), and can send data out by opening a URL. The backend prompt
@@ -519,6 +540,7 @@ Tooling choices (decided 2026-11-22, #4):
 | Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
 | IndexedDB wrapper | `idb` (added in #5) |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
+| Code review | CodeRabbit, configured in `.coderabbit.yaml` (#55): chill profile, path instructions from AGENTS.md and this doc. `docs/` is skipped in reviews for now (this doc is still read as a guideline for all files). Its ESLint tool is off (CodeRabbit runs it without `svelte-kit sync`, so `$app/tsconfig` is missing); Biome and oxc are off as duplicate linters without our config. CI's `npm run lint` is the linter of record, and CodeRabbit sees CI results through its github-checks tool |
 | Styling | Plain scoped Svelte CSS with CSS custom properties; no UI library |
 | UI language | English first; strings kept simple so a Hungarian UI can follow |
 | Docker (dev only) | `Dockerfile` + `compose.yaml` (project named after the folder) run `npm run dev` with the checkout bind-mounted for hot reload (#35). Vite on `0.0.0.0` in the container, published on `127.0.0.1:5173` (mic needs localhost or HTTPS). `node_modules` in a named volume, re-synced with `npm ci` when `package-lock.json`, Node version or CPU architecture changes; the entrypoint stops with reset instructions if the volume belongs to another UID. Container user UID/GID set by build args to match Linux hosts. Polling via `CHOKIDAR_USEPOLLING`. No production image: the build is static files for any static host. No secrets in image or Compose |

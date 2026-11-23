@@ -5,13 +5,77 @@ GPT-Live over WebRTC straight from the browser.
 
 ## Read first
 
-- `docs/handoff.md`: where things stand and why
 - `docs/architecture.md`: decisions (the source of truth for design)
 - `docs/gpt-live-protocol.md`: API calls and event shapes that worked
-- `docs/roadmap.md`: milestones → GitHub issues (#3 M1, #9 M2, #10 M3)
+- `docs/handoff.md` and `docs/roadmap.md`: where things stand, and milestones
+  → GitHub issues (#3 M1, #9 M2, #10 M3). Both are git-ignored working notes,
+  so a fresh clone won't have them; the GitHub issues are then the plan.
 
-Work from the GitHub issues, in roadmap order. One issue per branch and PR;
-reference the issue (`Closes #N`).
+**If you are a reviewer agent**, follow
+[`docs/review-guide.md`](docs/review-guide.md); the workflow below is for
+coding agents.
+
+## Workflow
+
+Several agents work on this repo at the same time, one issue each. This is
+the loop that works:
+
+1. **One issue, one branch, one PR.** Take issues in roadmap order unless
+   told otherwise. Read the issue and its comments first, and put
+   `Closes #N` in the PR body. Stay inside the issue's scope, since
+   other agents are editing other files in parallel. Anything else you find
+   goes into a new issue, not into your PR.
+2. **Start from the latest `main`.** Before you report the PR as ready,
+   merge `main` into your branch again if it moved, in the same push as
+   your CodeRabbit fixes (or in a push of its own if there are none). Don't
+   rebase or force-push a branch that already has a PR.
+3. **Verify locally before pushing.** `npm run check`, `npm run lint`,
+   `npm test` and `npm run build` must all pass. Browser-test UI changes on
+   the built app (`npm run build && npm run preview`), for example with
+   Playwright (not a project dependency; don't add it). Where api.openai.com
+   is unreachable (the Claude Code cloud sandbox blocks it), stub
+   `getUserMedia` and `RTCPeerConnection` and route `/v1/live/sessions` and
+   `/v1/responses` instead of calling the API.
+4. **Review before the first push.** Commit, then have a reviewer with a
+   fresh context review the branch's own changes
+   (`git fetch origin && git diff origin/main...HEAD`; three dots, so other
+   agents' merges into `main` don't show up as reverted). In Claude Code
+   that is an Opus subagent, elsewhere a new session on the strongest model
+   you have. Tell it to read `docs/review-guide.md`, and give it the diff,
+   the issue text and this file, not your own reasoning, so it isn't
+   anchored on it. Fix everything it finds; if you disagree with a finding,
+   say why in the PR. Then push once and open the PR.
+5. **Apply CodeRabbit's review in one push.** CodeRabbit reviews every push
+   automatically. It is rate-limited (about 10 reviews an hour across all
+   PRs on the current plan) and paid, so wait for its review, then fix all
+   its findings in a single push. Don't push small follow-ups one by one.
+   Comment `@coderabbitai review` only when a re-review is really needed.
+   `.coderabbit.yaml` excludes `docs/`, so a PR that only changes files
+   there gets no CodeRabbit review and doesn't wait for one.
+6. **Never merge.** Report the PR with the review outcome, CodeRabbit and CI
+   status, and what wasn't verified live (anything that needs a real key, a
+   microphone or api.openai.com). Only the owner, or a coordinating agent
+   the owner has told to merge, squash-merges.
+
+### Coordinating other agents
+
+When you hand issues to other agents instead of coding yourself:
+
+- File a GitHub issue for every significant change before work starts.
+- Plan parallel waves. Issues that touch the same files (for example
+  `src/lib/conversation/stop-hook.ts`, `src/lib/components/Sidebar.svelte`
+  or `src/lib/live/session.ts`) run one after another.
+- Give each agent one issue, the files it may touch, and what is already
+  decided, so it doesn't have to ask.
+- Merge only when the PR's own changes have had a fresh-context review,
+  CodeRabbit has reviewed them (unless the PR only touches `docs/`), CI is
+  green on the latest commit and the branch is up to date with `main`. A
+  merge of `main` without conflict edits needs neither review again, and
+  CodeRabbit fix commits need no new fresh-context review unless they
+  change behaviour. Otherwise send the PR back with what's missing.
+- After each wave, update `docs/handoff.md` (local and git-ignored; create
+  it if missing, never commit it) and collect open questions for the owner
+  into one message.
 
 ## Rules
 
@@ -28,6 +92,10 @@ reference the issue (`Closes #N`).
 - Prompt texts live in `src/lib/prompts/`, not inline in components.
 - Model names are settings, never hard-coded beyond defaults.
 - Never log API keys or tokens; redact them in debug output.
+- Never commit or print secrets, including in commit messages, PR text and
+  issue comments. Before pushing, check `git diff origin/main...HEAD` for
+  key prefixes (`sk-`, `gh[pousr]_`, `github_pat_`, as in
+  `src/lib/redact.ts`); obvious fakes in `*.spec.ts` are fine.
 - Unknown API events: log once in dev, never throw.
 - Keep `spike/` untouched and uncommitted.
 - When a decision changes, update `docs/architecture.md` in the same PR.
@@ -36,7 +104,8 @@ reference the issue (`Closes #N`).
 
 `npm run dev`, `npm run check`, `npm run lint`, `npm test`, `npm run build`
 (`npm run format` fixes formatting). Run check, lint and test before every
-commit; CI runs all five on every PR.
+commit, and build before every push; CI runs check, lint, test and build on
+every PR.
 
 Import project modules with `#lib/...` (SvelteKit 3 subpath imports) and the
 file extension (`#lib/store/index.ts`, `#lib/state/settings.svelte.ts`), not

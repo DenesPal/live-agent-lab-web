@@ -13,6 +13,11 @@ describe('normalizeSettings', () => {
 		expect(s.openaiKey).toBe('key');
 		expect(s.apiBase).toBe('https://example.test');
 	});
+
+	it('keeps the web search switch as it is', () => {
+		expect(normalizeSettings({ ...DEFAULT_SETTINGS, webSearch: false }).webSearch).toBe(false);
+		expect(normalizeSettings(DEFAULT_SETTINGS).webSearch).toBe(true);
+	});
 });
 
 describe('missingForSession', () => {

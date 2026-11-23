@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import { apiBaseProblem, normalizeSettings } from '#lib/settings.ts';
 	import { conversations } from '#lib/state/conversations.svelte.ts';
 	import { live } from '#lib/state/live.svelte.ts';
+	import { models } from '#lib/state/models.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { errorText, settings } from '#lib/state/settings.svelte.ts';
 	import type { Settings } from '#lib/store/index.ts';
@@ -14,6 +16,16 @@
 	let status = $state<{ kind: 'info' | 'error'; text: string }>({ kind: 'info', text: '' });
 
 	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(settings.current));
+
+	// The dropdowns list the models of the saved key; "Load models" tries the typed key at the
+	// saved API base, and is off while the base is edited: the key must not go to an address
+	// other than the one shown, nor to one that isn't saved yet.
+	$effect(() => {
+		void models.load(settings.current);
+	});
+	const base = (url: string) => url.trim().replace(/\/+$/, '');
+	const keyChanged = $derived(draft.openaiKey.trim() !== settings.current.openaiKey.trim());
+	const baseChanged = $derived(base(draft.apiBase) !== base(settings.current.apiBase));
 
 	// A "Saved." message must not linger over new, unsaved edits.
 	$effect(() => {
@@ -52,9 +64,11 @@
 		try {
 			live.cancelSummary();
 			await settings.clearAll();
+			models.forget();
+			// Drop the typed key at once, before anything else can await.
+			draft = snapshot();
 			live.reset();
 			await Promise.all([projects.refresh(), conversations.refresh()]);
-			draft = snapshot();
 			status = { kind: 'info', text: 'All data cleared.' };
 		} catch (e) {
 			status = { kind: 'error', text: `Could not clear: ${errorText(e)}` };
@@ -130,15 +144,60 @@
 			</p>
 			<div class="field">
 				<label for="voice-model">Voice model</label>
-				<input id="voice-model" bind:value={draft.voiceModel} spellcheck="false" />
+				<ModelSelect
+					id="voice-model"
+					label="Voice model"
+					kind="voice"
+					ids={models.ids}
+					bind:value={draft.voiceModel}
+					describedBy="models-status"
+				/>
 			</div>
 			<div class="field">
 				<label for="reasoning-model">Reasoning (delegation) model</label>
-				<input id="reasoning-model" bind:value={draft.reasoningModel} spellcheck="false" />
+				<ModelSelect
+					id="reasoning-model"
+					label="Reasoning (delegation) model"
+					kind="text"
+					ids={models.ids}
+					bind:value={draft.reasoningModel}
+					describedBy="models-status"
+				/>
 			</div>
 			<div class="field">
 				<label for="summary-model">Text model for summaries</label>
-				<input id="summary-model" bind:value={draft.summaryModel} spellcheck="false" />
+				<ModelSelect
+					id="summary-model"
+					label="Text model for summaries"
+					kind="text"
+					ids={models.ids}
+					bind:value={draft.summaryModel}
+					describedBy="models-status"
+				/>
+			</div>
+			<div class="models-status">
+				<small id="models-status" aria-live="polite">
+					{#if models.status === 'loading'}
+						Loading the models available to your key…
+					{:else if models.status === 'ready'}
+						{models.ids.length} models available to your key.
+					{:else if models.status === 'error'}
+						Could not list the models ({models.error}). Type the model ids instead.
+					{:else}
+						Enter your API key to choose from the models available to it.
+					{/if}
+					{#if baseChanged}
+						Save to list models from the new API base URL.
+					{/if}
+				</small>
+				<button
+					type="button"
+					disabled={!draft.openaiKey.trim() || baseChanged}
+					onclick={() =>
+						models.load({ openaiKey: draft.openaiKey, apiBase: settings.current.apiBase }, true)}
+				>
+					{keyChanged ? 'Load models for this key' : 'Refresh models'}
+				</button>
 			</div>
 			<div class="field">
 				<label for="voice">Voice</label>
@@ -159,6 +218,22 @@
 				/>
 				<small id="api-base-help">
 					Leave as https://api.openai.com unless you run a session endpoint.
+				</small>
+			</div>
+			<div class="field">
+				<label class="check">
+					<input
+						type="checkbox"
+						bind:checked={draft.webSearch}
+						aria-describedby="web-search-help"
+					/>
+					Web search
+				</label>
+				<small id="web-search-help">
+					Lets the colleague search the web and read pages (OpenAI's built-in tool). OpenAI bills
+					each search on top of tokens. Turn it off if your reasoning model or OpenAI project
+					doesn't support web search; otherwise conversations fail to start. Projects can override
+					this.
 				</small>
 			</div>
 		</section>
@@ -246,10 +321,26 @@
 		font-weight: 600;
 		margin-bottom: 0.25rem;
 	}
+	label.check {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
 	small {
 		display: block;
 		color: var(--fg-muted);
 		margin-top: 0.25rem;
+	}
+	.models-status {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.models-status small {
+		margin-top: 0;
+		flex: 1 1 16rem;
 	}
 	.secret {
 		display: flex;

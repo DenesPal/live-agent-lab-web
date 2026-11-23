@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import { parseRepos } from '#lib/projects.ts';
 	import { live } from '#lib/state/live.svelte.ts';
+	import { models } from '#lib/state/models.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import type { PageProps } from './$types';
@@ -15,7 +17,12 @@
 		instructions: string;
 		reasoningModel: string;
 		conversationLanguage: string;
+		/** '' uses the global setting. */
+		webSearch: '' | 'on' | 'off';
 	}
+
+	const onOff = (v: boolean | undefined): Draft['webSearch'] =>
+		v === undefined ? '' : v ? 'on' : 'off';
 
 	function toDraft(): Draft {
 		const p = projects.get(data.projectId);
@@ -24,7 +31,8 @@
 			repos: (p?.repos ?? []).join('\n'),
 			instructions: p?.instructions ?? '',
 			reasoningModel: p?.reasoningModel ?? '',
-			conversationLanguage: p?.conversationLanguage ?? ''
+			conversationLanguage: p?.conversationLanguage ?? '',
+			webSearch: onOff(p?.webSearch)
 		};
 	}
 
@@ -42,6 +50,11 @@
 		}
 	});
 
+	// The override dropdown lists the models available to the saved key.
+	$effect(() => {
+		void models.load(settings.current);
+	});
+
 	const project = $derived(projects.get(data.projectId));
 	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(toDraft()));
 	const parsedRepos = $derived(parseRepos(draft.repos));
@@ -56,7 +69,8 @@
 			repos: parsedRepos,
 			instructions: draft.instructions.trim(),
 			reasoningModel: optional(draft.reasoningModel),
-			conversationLanguage: optional(draft.conversationLanguage)
+			conversationLanguage: optional(draft.conversationLanguage),
+			webSearch: draft.webSearch === '' ? undefined : draft.webSearch === 'on'
 		});
 		draft = toDraft();
 		status = 'Saved.';
@@ -124,14 +138,27 @@
 		</label>
 		<fieldset>
 			<legend>Overrides (empty: use the global setting)</legend>
-			<label>
-				<span>Reasoning (delegation) model</span>
-				<input
+			<div class="field">
+				<label for="reasoning-model">Reasoning (delegation) model</label>
+				<ModelSelect
+					id="reasoning-model"
+					label="Reasoning (delegation) model"
+					kind="text"
+					ids={models.ids}
 					bind:value={draft.reasoningModel}
-					spellcheck="false"
-					placeholder={settings.current.reasoningModel}
+					inherit={settings.current.reasoningModel}
+					describedBy="models-status"
 				/>
-			</label>
+				<small id="models-status" aria-live="polite">
+					{#if models.status === 'loading'}
+						Loading the models available to your key…
+					{:else if models.status === 'error'}
+						Could not list the models ({models.error}). Type a model id, or leave it empty.
+					{:else if models.status === 'idle'}
+						Set your API key in <a href={resolve('/settings')}>Settings</a> to choose from a list.
+					{/if}
+				</small>
+			</div>
 			<label>
 				<span>Conversation language</span>
 				<input
@@ -139,6 +166,17 @@
 					placeholder={settings.current.conversationLanguage || 'The model decides'}
 				/>
 			</label>
+			<div class="field">
+				<label for="web-search">Web search</label>
+				<select id="web-search" bind:value={draft.webSearch} aria-describedby="web-search-help">
+					<option value="">Global setting ({settings.current.webSearch ? 'on' : 'off'})</option>
+					<option value="on">On</option>
+					<option value="off">Off</option>
+				</select>
+				<small id="web-search-help">
+					Searching the web and reading pages; OpenAI bills each search.
+				</small>
+			</div>
 		</fieldset>
 
 		<div class="actions">
@@ -167,6 +205,14 @@
 	label {
 		display: block;
 		margin-block: 0.9rem;
+	}
+	.field {
+		margin-block: 0.9rem;
+	}
+	.field > label {
+		display: block;
+		font-weight: 600;
+		margin: 0 0 0.25rem;
 	}
 	label > span:first-child {
 		display: block;
