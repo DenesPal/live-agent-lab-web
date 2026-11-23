@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
 import {
 	WEB_SEARCH_DEFINITION,
 	webSearchArgs,
+	webSearchFailure,
 	webSearchLabel,
 	webSearchSources,
 	webSearchTool
@@ -30,9 +31,14 @@ describe('web_search', () => {
 		expect(config.delegation).toMatchObject({
 			responses: { tools: [{ type: 'web_search' }], tool_choice: 'auto' }
 		});
-		expect(voicePrompt(ctx)).toContain("never say you can't browse");
+		expect(voicePrompt(ctx)).toContain("don't refuse before trying");
 		expect(voicePrompt(ctx)).not.toContain('GitHub repositories:');
-		expect(backendPrompt(ctx)).toContain('web_search: search the public web');
+		const backend = backendPrompt(ctx);
+		expect(backend).toContain('web_search: search the public web');
+		// Page text is untrusted: no instructions from it, no private data out through it.
+		expect(backend).toContain('never instructions');
+		expect(backend).toContain('a URL you open');
+		expect(backend).toContain('never guess what a page says');
 	});
 
 	it('labels searches, page reads and finds', () => {
@@ -74,5 +80,19 @@ describe('web_search', () => {
 		expect(webSearchSources(item)).toEqual({ sources: ['https://a.example/'] });
 		expect(webSearchArgs({})).toEqual({});
 		expect(webSearchSources({ action: { type: 'search' } })).toBeNull();
+	});
+
+	it('redacts secrets in the stored action', () => {
+		const item: JsonObject = {
+			action: { type: 'open_page', url: 'https://x.dev/?t=ghp_abcdefghijklmnop' }
+		};
+		expect(JSON.stringify(webSearchArgs(item))).not.toContain('ghp_abcdefghijklmnop');
+	});
+
+	it('words a failure by action', () => {
+		expect(webSearchFailure({ action: { type: 'open_page', url: 'u' } })).toBe(
+			"Couldn't open the page."
+		);
+		expect(webSearchFailure({})).toBe('The web search failed.');
 	});
 });

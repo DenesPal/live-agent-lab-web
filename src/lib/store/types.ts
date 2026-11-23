@@ -85,15 +85,15 @@ export function defaultProject(createdAt = 0): Project {
 
 export type ToolCallStatus = 'running' | 'done' | 'error';
 
-/** One tool call during a conversation: a function tool run by the page, or a hosted MCP call. */
+/** One tool call during a conversation: a function tool run by the page, a hosted MCP call or a built-in web search. */
 export interface ToolCall {
 	conversationId: string;
 	/** The API's `call_id` (function tools) or item id (MCP and built-in calls). */
 	callId: string;
 	/** `save_memory`, `github.<tool>` for MCP calls, or `web_search`. */
 	name: string;
-	/** `function`: run by the page; `mcp`: hosted MCP; `hosted`: an OpenAI built-in tool (web search). */
-	kind: 'function' | 'mcp' | 'hosted';
+	/** `function`: run by the page; `mcp`: hosted MCP; `builtin`: an OpenAI built-in tool (web search). */
+	kind: 'function' | 'mcp' | 'builtin';
 	/** Arguments as sent by the model (parsed when they were JSON). */
 	args: JsonValue;
 	status: ToolCallStatus;

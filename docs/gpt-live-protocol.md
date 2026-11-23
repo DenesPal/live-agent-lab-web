@@ -201,7 +201,10 @@ Audio never travels on the data channel (no `input_audio.append` /
   `done` = finished, `status` `completed` or `failed`, `action` =
   `{ type: 'search', query | queries, sources? }`, `{ type: 'open_page', url }`
   or `{ type: 'find_in_page', url, pattern }`. Shape from the Responses API
-  docs; not yet seen in a GPT-Live log. No result needs to be sent back. The
+  docs; not yet seen in a GPT-Live log. `sources` only comes with
+  `include: ['web_search_call.action.sources']` on the request, which the
+  app doesn't send (❓ whether delegation accepts `include`). No result needs
+  to be sent back. The
   real session log already shows `tool_usage.web_search.num_requests` on
   delegated responses.
 - 💎 `mcp_approval_request` only appears if `require_approval` isn't `never`;

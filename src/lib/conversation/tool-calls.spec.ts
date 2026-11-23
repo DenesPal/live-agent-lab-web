@@ -182,7 +182,7 @@ describe('ToolCallTracker answers', () => {
 		expect(t.tracker.list()[0]).toMatchObject({
 			callId: 'ws_1',
 			name: 'web_search',
-			kind: 'hosted',
+			kind: 'builtin',
 			status: 'running',
 			label: 'Searching the web…'
 		});
@@ -210,6 +210,20 @@ describe('ToolCallTracker answers', () => {
 		expect(t.sent).toEqual([]); // OpenAI runs it: nothing goes back
 	});
 
+	it('keeps the action from added when done arrives without one', () => {
+		const t = setup();
+		t.tracker.handle(
+			added({ type: 'web_search_call', id: 'ws_1', action: { type: 'search', query: 'x' } })
+		);
+		expect(t.tracker.list()[0]?.label).toBe('Searching the web for “x”…');
+		t.tracker.handle(done({ type: 'web_search_call', id: 'ws_1', status: 'completed' }));
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'done',
+			label: 'Searched the web for “x”',
+			args: { type: 'search', query: 'x' }
+		});
+	});
+
 	it('records failed web searches and ends running ones at session end', () => {
 		const t = setup();
 		t.tracker.handle(
@@ -223,7 +237,7 @@ describe('ToolCallTracker answers', () => {
 		expect(t.tracker.list()[0]).toMatchObject({
 			status: 'error',
 			label: 'Reading x.dev…',
-			error: 'The web search failed.'
+			error: "Couldn't open the page."
 		});
 		t.tracker.handle(added({ type: 'web_search_call', id: 'ws_2' }));
 		t.tracker.handle(added({ type: 'web_search_call' })); // no id: ignored

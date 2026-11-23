@@ -5,6 +5,7 @@
 import type { ToolSpec } from '#lib/prompts/assemble.ts';
 import { WEB_SEARCH } from '#lib/prompts/tools.ts';
 import type { JsonObject, JsonValue } from '#lib/live/index.ts';
+import { redactText } from '#lib/redact.ts';
 
 /** As in the OpenAI Playground example (docs/gpt-live-protocol.md §2). */
 export const WEB_SEARCH_DEFINITION = { type: 'web_search' } as const;
@@ -42,15 +43,44 @@ function site(url: string): string {
 	}
 }
 
-/** The item's `action` without the (possibly long) source list: what the model asked for. */
-export function webSearchArgs(item: JsonObject): JsonValue {
+/**
+ * The item's `action` without the (possibly long) source list: what the model
+ * asked for. Strings are redacted: a URL the user gave may carry a token, and
+ * args are stored and sent to the stop hook.
+ */
+export function webSearchArgs(item: JsonObject): JsonObject {
 	if (!isObject(item.action)) return {};
-	const action = { ...item.action };
-	delete action.sources;
+	const action: JsonObject = {};
+	for (const [key, value] of Object.entries(item.action)) {
+		if (key === 'sources') continue;
+		action[key] = redactJson(value);
+	}
 	return action;
 }
 
-/** Source URLs, when the API includes them (`action.sources`); otherwise null. */
+function redactJson(value: JsonValue): JsonValue {
+	if (typeof value === 'string') return redactText(value);
+	if (Array.isArray(value)) return value.map(redactJson);
+	if (isObject(value)) {
+		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactJson(v)]));
+	}
+	return value;
+}
+
+/** The error line when the API reports a failed call without a message. */
+export function webSearchFailure(item: JsonObject): string {
+	const type = isObject(item.action) ? item.action.type : undefined;
+	return type === 'open_page' || type === 'find_in_page'
+		? "Couldn't open the page."
+		: 'The web search failed.';
+}
+
+/**
+ * Source URLs, when the API includes them (`action.sources`); otherwise null.
+ * ❓ The Responses API only sends them when the request asks for
+ * `include: ['web_search_call.action.sources']`, which the delegation config
+ * doesn't send (unknown whether GPT-Live accepts it), so this is usually null.
+ */
 export function webSearchSources(item: JsonObject): JsonValue {
 	const action = isObject(item.action) ? item.action : undefined;
 	if (!action || !Array.isArray(action.sources)) return null;

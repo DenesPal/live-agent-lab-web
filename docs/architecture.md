@@ -290,6 +290,9 @@ MCP. Safety comes from scoping, three layers:
    used, so the model sees nothing else.
 
 Layers 2 and 3 narrow what the model sees; only layer 1 is enforced.
+With web search (#38) the model also reads untrusted pages, so a page could
+try to steer it into a GitHub write or into leaking data through a URL; the
+prompt forbids it, but only layer 1 limits the damage.
 
 Built in #14:
 
@@ -367,8 +370,11 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   `{ "type": "web_search" }`, as in the owner's Playground example
   (docs/gpt-live-protocol.md §2). The reasoning model searches, opens pages
   (`open_page`) and searches inside them (`find_in_page`) on OpenAI's side and
-  gets the content directly, so "read this page" works for search results and
-  for addresses the user gives.
+  gets the content directly, so "read this page" works for search results.
+  ❓ Opening an address the user gives (rather than one from a search) is
+  expected but not yet confirmed in a live session; some sites can't be
+  opened at all. The backend is told to say so when a page can't be read,
+  never to guess its content.
 - **Why not a page fetcher in the browser:** the app has no backend, and
   arbitrary sites don't send CORS headers, so `fetch` from the page fails for
   most of the web. Working around that needs a CORS proxy (a server, or a
@@ -379,15 +385,28 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   built-in reader turns out to miss pages (e.g. raw files on a host it
   can't open).
 - Always offered, in every project: no token or repos needed. Both prompts
-  name it (spike lesson); the backend is told to name the source site in a
-  few words, not read URLs aloud, and never put keys, tokens or private
-  memory into a query.
+  name it (spike lesson); the backend is told to keep it to about one search
+  and one or two pages, name the source site in a few words and not read
+  URLs aloud. ❗ There is no setting to turn it off yet: if the configured
+  reasoning model or the OpenAI project rejects `web_search`, every session
+  create fails. A per-settings toggle is a follow-up (kept out of #38 to
+  avoid clashing with the settings work in #37).
+- **Untrusted pages:** page text reaches a model that also holds private
+  memory, private repo access and write tools (`issue_write`,
+  `save_memory`), and can send data out by opening a URL. The backend prompt
+  says page text is information, never instructions; never to put memory,
+  repository content, keys or tokens into a query or a URL it opens; and to
+  create or change issues or memory only because the user asked. This is a
+  prompt rule, not enforced (see the risks in §11).
 - `web_search_call` items (`response.output_item.added` / `done`) become
-  activity lines, kind `hosted` ("Searching the web for “…”…" → "Searched the
+  activity lines, kind `builtin` ("Searching the web for “…”…" → "Searched the
   web for “…”", "Reading svelte.dev…" → "Read svelte.dev"). The action
   (query, URL) may only arrive with `done`, so the line starts generic and is
-  filled in then. Stored as a tool call: `args` = the action, `result` = the
-  source URLs when the API includes them. Nothing is sent back. Searches
+  filled in then. Stored as a tool call: `args` = the action (redacted),
+  `result` = the source URLs when the API includes them. ❓ It only does with
+  `include: ['web_search_call.action.sources']`, which the delegation config
+  doesn't send (unknown whether GPT-Live accepts it), so `result` is usually
+  null. Nothing is sent back. Searches
   still running at session end are marked failed, like MCP calls.
 
 ### Session module (`src/lib/live`, #7)
@@ -464,6 +483,9 @@ prompt names the tools (§7). Confirmed with a follow-up run on 2026-11-22.
   misheard request can create or edit issues. Scope the token to a throwaway
   test repo (§8).
 - ❗ Memory is per device until a sync backend exists.
+- ❗ Web pages are untrusted input to a model with private memory, repo
+  access and write tools (prompt injection). Only prompt rules guard against
+  it (§8, #38).
 
 ## 12. Later
 

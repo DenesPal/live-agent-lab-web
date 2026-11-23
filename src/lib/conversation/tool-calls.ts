@@ -1,7 +1,7 @@
 // Turns backend events into tool calls (docs/gpt-live-protocol.md §5): runs
 // function tools from the registry and sends their results back, and tracks
-// hosted MCP calls and built-in web searches, which OpenAI runs. Each call is an activity line in the
-// transcript and is stored with the conversation.
+// hosted MCP calls and built-in web searches, which OpenAI runs. Each call is
+// an activity line in the transcript and is stored with the conversation.
 import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
@@ -9,6 +9,7 @@ import type { ToolRegistry } from '#lib/tools/registry.ts';
 import {
 	WEB_SEARCH_NAME,
 	webSearchArgs,
+	webSearchFailure,
 	webSearchLabel,
 	webSearchSources
 } from '#lib/tools/web-search.ts';
@@ -27,6 +28,8 @@ export interface ToolCallDeps {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const isObject = (v: JsonValue | undefined): v is JsonObject =>
+	typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Arguments arrive as a JSON string; keep the raw text when it isn't JSON. */
 function parseArgs(raw: unknown): { args: JsonValue; ok: boolean } {
@@ -101,7 +104,7 @@ export class ToolCallTracker {
 	}
 
 	/** At session end: calls still running will never report back (or are given up on). */
-	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp', 'hosted']): void {
+	endRunning(reason: string, kinds: readonly ToolCall['kind'][] = ['mcp', 'builtin']): void {
 		for (const call of this.calls.values()) {
 			if (call.status === 'running' && kinds.includes(call.kind)) {
 				this.update(call.callId, { status: 'error', error: reason, endMs: this.deps.sinceStart() });
@@ -225,28 +228,31 @@ export class ToolCallTracker {
 			this.add({
 				callId: id,
 				name: WEB_SEARCH_NAME,
-				kind: 'hosted',
+				kind: 'builtin',
 				args: webSearchArgs(item),
 				label: webSearchLabel(item, false)
 			});
 		if (!done || call.status !== 'running') return;
-		// The action (query, URL) may only be filled in on `done`.
-		const args = webSearchArgs(item);
-		const known = typeof args === 'object' && args !== null && Object.keys(args).length > 0;
-		const fields = { ...(known ? { args } : {}), endMs: this.deps.sinceStart() };
+		// The action (query, URL) may arrive with `added`, with `done`, or both: keep what's known.
+		const fresh = webSearchArgs(item);
+		const args = isObject(fresh) && Object.keys(fresh).length > 0 ? fresh : call.args;
+		const merged: JsonObject = { ...item, action: args };
+		const endMs = this.deps.sinceStart();
 		const message = errorOf(item.error);
 		if (message || item.status === 'failed') {
 			this.update(id, {
-				...fields,
+				args,
+				endMs,
 				status: 'error',
-				label: webSearchLabel(item, false),
-				error: message ?? 'The web search failed.'
+				label: webSearchLabel(merged, false),
+				error: message ?? webSearchFailure(merged)
 			});
 		} else {
 			this.update(id, {
-				...fields,
+				args,
+				endMs,
 				status: 'done',
-				label: webSearchLabel(item, true),
+				label: webSearchLabel(merged, true),
 				result: webSearchSources(item)
 			});
 		}
