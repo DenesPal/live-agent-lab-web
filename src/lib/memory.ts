@@ -670,6 +670,26 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// the rewrite's own unclosed block at the end. Only the opening fence goes: what the block
 	// held stays as it is, and is not scanned again.
 	const rest = out.filter((_, i) => !drop.has(i));
+	// A fence line of the rewrite that is not paired with another of its own can change which
+	// fences of the other writer open and close a block. Then drop those lone fence lines, so
+	// the other writer's code blocks stay as they were.
+	const roles = headingLevels(rest.map((o) => o.text));
+	if (
+		rest.some((o, i) => !o.rewrite && isFence(o.level) && isFence(roles[i]) && o.level !== roles[i])
+	) {
+		const paired = new Set<number>();
+		for (const f of fencedBlocks(
+			rest.map((o) => o.text),
+			roles
+		)) {
+			if (roles[f.end - 1] === FENCE_CLOSE && rest[f.start].rewrite && rest[f.end - 1].rewrite) {
+				paired.add(f.start).add(f.end - 1);
+			}
+		}
+		for (let i = rest.length - 1; i >= 0; i--) {
+			if (rest[i].rewrite && isFence(rest[i].level) && !paired.has(i)) rest.splice(i, 1);
+		}
+	}
 	const pBlocks = fencedBlocks(p, lp);
 	const pLast = pBlocks[pBlocks.length - 1];
 	const pOpener = pLast && lp[pLast.end - 1] !== FENCE_CLOSE ? p[pLast.start] : null;

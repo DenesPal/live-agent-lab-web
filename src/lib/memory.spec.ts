@@ -815,6 +815,23 @@ describe('mergeMemory', () => {
 			).toBe('- a\n```ts\nx\nanchor\n```ts\ny\n');
 		});
 
+		it("keeps the other writer's block when the rewrite fences slightly different lines", () => {
+			const merge = mergeMemory;
+			// One block on each side, with different bounds.
+			expect(merge('a\nb\n', '```\na\nb\n```\n', '```\na\n```\nb\n')).toBe('```\na\nb\n```\n');
+			expect(merge('a\nb\n', '```\na\nb\n```\n', 'a\n```\nb\n```\n')).toBe('```\na\nb\n```\n');
+			expect(merge('a\nb\nc\n', '```\na\nb\n```\nc\n', 'a\n```\nb\nc\n```\n')).toBe(
+				'```\na\nb\n```\nc\n'
+			);
+			expect(
+				merge(
+					'x\n# run\nmake\ny\n',
+					'x\n```sh\n# run\nmake\n```\ny\n',
+					'x\n```sh\n# run\n```\nmake\ny\n'
+				)
+			).toBe('x\n```sh\n# run\nmake\n```\ny\n');
+		});
+
 		it('keeps a block the other writer left open', () => {
 			expect(mergeMemory('- a\n', '- a\n```\nx\n', '- a\n- b\n')).toBe('- a\n- b\n```\nx\n');
 		});
