@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	import { untrack } from 'svelte';
 	import { linkSources } from '#lib/tools/web-search.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import DraftCard from './DraftCard.svelte';
 
 	let {
@@ -45,15 +48,47 @@
 	);
 
 	let container: HTMLElement | undefined = $state();
+	/** The view is at (or within a few pixels of) the bottom: new text keeps it there. */
+	let atBottom = $state(true);
+	/** Slack for fractional scroll positions and zoom rounding. */
+	const BOTTOM_SLACK_PX = 24;
 
-	// Follow the conversation while it's live.
+	function measure() {
+		if (!container) return;
+		atBottom =
+			container.scrollHeight - container.scrollTop - container.clientHeight <= BOTTOM_SLACK_PX;
+	}
+
+	function toBottom() {
+		if (!container) return;
+		container.scrollTop = container.scrollHeight;
+		atBottom = true;
+	}
+
+	/** After the content or the view changed size: stay pinned to the bottom, or re-check. */
+	function settle() {
+		if (live && atBottom) toBottom();
+		else measure();
+	}
+
+	// Follow the conversation while it's live, unless the reader has scrolled up to read back.
 	$effect(() => {
-		if (!live || !container) return;
+		if (!container) return;
 		// Any growth, including an earlier utterance still streaming or a call finishing.
 		void fragments.reduce((n, f) => n + f.text.length, 0);
 		void toolCalls.map((c) => c.status).join();
 		void drafts.map((d) => d.status).join();
-		container.scrollTop = container.scrollHeight;
+		void live;
+		// Only content (or live) changes re-run this; scrolling back down must not.
+		untrack(settle);
+	});
+
+	// A taller or shorter view (window resize, panels above opening) moves the bottom edge.
+	$effect(() => {
+		if (!container || typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(() => untrack(settle));
+		observer.observe(container);
+		return () => observer.disconnect();
 	});
 
 	const label = (speaker: TranscriptFragment['speaker']) =>
@@ -63,59 +98,78 @@
 	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
-<div class="flex-1 overflow-y-auto py-4" bind:this={container} aria-live={live ? 'polite' : 'off'}>
-	{#each entries as entry (entry.key)}
-		{#if entry.kind === 'utterance'}
-			<p class={['mb-4 max-w-184', entry.fragment.speaker]}>
-				<span
-					class={[
-						'block text-xs font-semibold tracking-wide uppercase',
-						entry.fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
-					]}
-				>
-					{label(entry.fragment.speaker)}
-				</span>
-				<span class="text">{entry.fragment.text}</span>
-			</p>
-		{:else if entry.kind === 'draft'}
-			<DraftCard draft={entry.draft} />
-		{:else}
-			<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
-			{@const links = entry.call.kind === 'builtin' ? linkSources(entry.call.result) : []}
-			<p
-				class={[
-					'activity mb-4 max-w-184 border-l-2 pl-2.5 text-sm',
-					entry.call.status,
-					entry.call.status === 'error'
-						? 'border-destructive text-destructive'
-						: 'text-muted-foreground'
-				]}
-				title={entry.call.name}
-			>
-				<span aria-hidden="true">{icon[entry.call.status]}</span>
-				{#if entry.call.status === 'error'}
-					{entry.call.label.replace(/…$/, '')}: {entry.call.error ?? 'failed'}
-				{:else}
-					{entry.call.label}{#if links.length > 0}:{/if}
-				{/if}
-				{#each links as source, i (source.url)}
-					{#if i > 0}{SEPARATOR}{/if}
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external web page -->
-					<a href={source.url} target="_blank" rel="noopener noreferrer" title={source.url}>
-						{source.label}
-					</a>
-				{/each}
-			</p>
-		{/if}
-	{:else}
-		<p class="empty text-muted-foreground">
-			{#if !live}
-				No transcript.
-			{:else if muted}
-				Microphone muted. Press Unmute to talk.
+<div class="relative flex min-h-0 flex-1 flex-col">
+	<div
+		class="flex-1 overflow-y-auto py-4"
+		bind:this={container}
+		onscroll={measure}
+		aria-live={live ? 'polite' : 'off'}
+	>
+		{#each entries as entry (entry.key)}
+			{#if entry.kind === 'utterance'}
+				<p class={['mb-4 max-w-184', entry.fragment.speaker]}>
+					<span
+						class={[
+							'block text-xs font-semibold tracking-wide uppercase',
+							entry.fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
+						]}
+					>
+						{label(entry.fragment.speaker)}
+					</span>
+					<span class="text">{entry.fragment.text}</span>
+				</p>
+			{:else if entry.kind === 'draft'}
+				<DraftCard draft={entry.draft} />
 			{:else}
-				Listening… say something.
+				<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
+				{@const links = entry.call.kind === 'builtin' ? linkSources(entry.call.result) : []}
+				<p
+					class={[
+						'activity mb-4 max-w-184 border-l-2 pl-2.5 text-sm',
+						entry.call.status,
+						entry.call.status === 'error'
+							? 'border-destructive text-destructive'
+							: 'text-muted-foreground'
+					]}
+					title={entry.call.name}
+				>
+					<span aria-hidden="true">{icon[entry.call.status]}</span>
+					{#if entry.call.status === 'error'}
+						{entry.call.label.replace(/…$/, '')}: {entry.call.error ?? 'failed'}
+					{:else}
+						{entry.call.label}{#if links.length > 0}:{/if}
+					{/if}
+					{#each links as source, i (source.url)}
+						{#if i > 0}{SEPARATOR}{/if}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external web page -->
+						<a href={source.url} target="_blank" rel="noopener noreferrer" title={source.url}>
+							{source.label}
+						</a>
+					{/each}
+				</p>
 			{/if}
-		</p>
-	{/each}
+		{:else}
+			<p class="empty text-muted-foreground">
+				{#if !live}
+					No transcript.
+				{:else if muted}
+					Microphone muted. Press Unmute to talk.
+				{:else}
+					Listening… say something.
+				{/if}
+			</p>
+		{/each}
+	</div>
+	{#if !atBottom}
+		<Button
+			variant="outline"
+			size="icon"
+			class="absolute right-3 bottom-3 rounded-full shadow-md"
+			aria-label="Jump to latest"
+			title="Jump to latest"
+			onclick={toBottom}
+		>
+			<ArrowDownIcon aria-hidden="true" />
+		</Button>
+	{/if}
 </div>
