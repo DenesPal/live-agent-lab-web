@@ -229,10 +229,11 @@ export async function runStopHook(
 	let projectMemoryChanged = false;
 	if (normalize(out.project_memory) !== normalize(projectDoc.body) && !(await gone())) {
 		if (plausibleRewrite(projectDoc.body, out.project_memory)) {
-			await deps.updateMemory(project.id, (current) =>
-				mergeMemory(projectDoc.body, current, out.project_memory)
-			);
-			projectMemoryChanged = true;
+			await deps.updateMemory(project.id, (current) => {
+				const merged = mergeMemory(projectDoc.body, current, out.project_memory);
+				projectMemoryChanged = normalize(merged) !== normalize(current);
+				return merged;
+			});
 		}
 	}
 	let globalMemoryChanged = false;
@@ -244,10 +245,11 @@ export async function runStopHook(
 		!(await gone())
 	) {
 		if (plausibleRewrite(globalDoc.body, out.global_memory)) {
-			await deps.updateMemory(GLOBAL_MEMORY, (current) =>
-				mergeMemory(globalDoc.body, current, out.global_memory)
-			);
-			globalMemoryChanged = true;
+			await deps.updateMemory(GLOBAL_MEMORY, (current) => {
+				const merged = mergeMemory(globalDoc.body, current, out.global_memory);
+				globalMemoryChanged = normalize(merged) !== normalize(current);
+				return merged;
+			});
 		}
 	}
 	return { summary, projectMemoryChanged, globalMemoryChanged };

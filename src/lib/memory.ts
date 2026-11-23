@@ -99,60 +99,107 @@ const finish = (out: readonly string[]): string => {
 	return text ? `${text}\n` : '';
 };
 
+/** Splits each changed range into one-line replacements, then the lines added or removed beyond them. */
+function lineByLine(hunks: readonly Hunk[]): Hunk[] {
+	const out: Hunk[] = [];
+	for (const h of hunks) {
+		const n = h.end - h.start;
+		const k = Math.min(n, h.lines.length);
+		for (let i = 0; i < k; i++)
+			out.push({ start: h.start + i, end: h.start + i + 1, lines: [h.lines[i]] });
+		for (let i = k; i < n; i++) out.push({ start: h.start + i, end: h.start + i + 1, lines: [] });
+		if (h.lines.length > k) out.push({ start: h.end, end: h.end, lines: h.lines.slice(k) });
+	}
+	return out;
+}
+
+const counts = (lines: readonly string[]) => {
+	const m = new Map<string, number>();
+	for (const l of lines) m.set(l, (m.get(l) ?? 0) + 1);
+	return m;
+};
+
 /**
  * Three-way merge of a memory document (#34). The stop hook rewrote `base`
  * into `proposed` while another writer (the memory view, a late
- * `save_memory`) turned `base` into `current`. The other writer's changes
- * always stay: its edits, deletions and additions. The rewrite's changes are
- * applied where they touch only lines nobody else changed; a rewrite of a line
- * that was also edited or deleted meanwhile is dropped. New lines from the
- * rewrite are always kept, and a line both added is kept once.
+ * `save_memory`) turned `base` into `current`.
+ *
+ * - The other writer's changes stay: its edits, deletions and additions.
+ * - The rewrite's changes apply line by line where they touch lines nobody
+ *   else changed. Where both changed the same line, the change made
+ *   meanwhile wins (the rewrite's version of it is dropped).
+ * - Lines the rewrite added beyond the lines it replaced are kept.
+ * - A line is never brought back after it was edited or deleted meanwhile,
+ *   even when the rewrite moved it, and a line both added appears once.
  */
 export function mergeMemory(base: string, current: string, proposed: string): string {
 	const b = docLines(base);
 	const c = docLines(current);
 	const p = docLines(proposed);
-	const baseSet = new Set(b);
-	// Lines the other writer added: already in the result, so the rewrite doesn't add them twice.
-	const addedMeanwhile = new Set(c.filter((l) => l.trim() && !baseSet.has(l)));
-	const fresh = (l: string) => !addedMeanwhile.has(l);
 
 	const ours = diffLines(b, c);
-	const theirs = diffLines(b, p);
-	if (!ours || !theirs) {
+	const diffed = diffLines(b, p);
+	if (!ours || !diffed) {
 		// Too large to diff: keep the current document and append the rewrite's new lines.
-		return finish([...c, ...p.filter((l) => l.trim() && !baseSet.has(l) && fresh(l))]);
+		const known = new Set([...b, ...c]);
+		return finish([...c, ...p.filter((l) => l.trim() && !known.has(l))]);
 	}
 
 	const kept: Hunk[] = [];
-	for (const h of theirs) {
-		const lines = h.lines.filter(fresh);
+	for (const h of lineByLine(diffed)) {
 		if (h.start === h.end) {
-			// A pure addition never undoes anything; inside a range edited meanwhile it goes after it.
+			// An addition never undoes anything; inside a range changed meanwhile it goes after it.
 			const inside = ours.find((o) => o.start < h.start && h.start < o.end);
 			const at = inside ? inside.end : h.start;
-			// Both added at the same spot: a line they both added is kept once.
-			const same = ours.find((o) => o.start === at && o.end === at);
-			const add = same ? lines.filter((l) => !same.lines.includes(l)) : lines;
-			if (add.length > 0) kept.push({ start: at, end: at, lines: add });
+			kept.push({ start: at, end: at, lines: h.lines });
 		} else if (!ours.some((o) => o.start < h.end && h.start < o.end)) {
-			kept.push({ ...h, lines });
+			kept.push(h);
 		}
 	}
 
 	// At one position: additions before a replaced range, the rewrite's before the other writer's.
 	const order = (h: Hunk, side: number) => [h.start, h.start === h.end ? 0 : 1, side];
 	const all = [
-		...kept.map((h) => ({ h, key: order(h, 0) })),
-		...ours.map((h) => ({ h, key: order(h, 1) }))
+		...kept.map((h) => ({ h, rewrite: true, key: order(h, 0) })),
+		...ours.map((h) => ({ h, rewrite: false, key: order(h, 1) }))
 	].sort((x, y) => x.key[0] - y.key[0] || x.key[1] - y.key[1] || x.key[2] - y.key[2]);
 
-	const out: string[] = [];
+	const out: { text: string; rewrite: boolean }[] = [];
+	const keep = (lines: readonly string[], rewrite: boolean) => {
+		for (const text of lines) out.push({ text, rewrite });
+	};
 	let pos = 0;
-	for (const { h } of all) {
-		out.push(...b.slice(pos, h.start), ...h.lines);
+	for (const { h, rewrite } of all) {
+		keep(b.slice(pos, h.start), false);
+		keep(h.lines, rewrite);
 		pos = Math.max(pos, h.end);
 	}
-	out.push(...b.slice(pos));
-	return finish(out);
+	keep(b.slice(pos), false);
+
+	// A move is a deletion plus an addition, so one half can land without the
+	// other. Each line may appear as often as the side that changed its count
+	// wants: the other writer's count if it changed it, else the rewrite's.
+	// Extra copies go, the rewrite's first.
+	const nb = counts(b);
+	const nc = counts(c);
+	const np = counts(p);
+	const have = counts(out.map((o) => o.text));
+	const extra = new Map<string, number>();
+	for (const [text, n] of have) {
+		const before = nb.get(text) ?? 0;
+		const mine = nc.get(text) ?? 0;
+		const target = mine !== before ? mine : (np.get(text) ?? 0);
+		if (n > target) extra.set(text, n - target);
+	}
+	const drop = new Set<number>();
+	for (const rewriteFirst of [true, false]) {
+		for (let i = out.length - 1; i >= 0; i--) {
+			const left = extra.get(out[i].text) ?? 0;
+			if (left > 0 && out[i].rewrite === rewriteFirst && !drop.has(i)) {
+				drop.add(i);
+				extra.set(out[i].text, left - 1);
+			}
+		}
+	}
+	return finish(out.filter((_, i) => !drop.has(i)).map((o) => o.text));
 }

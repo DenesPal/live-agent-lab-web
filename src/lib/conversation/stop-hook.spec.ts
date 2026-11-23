@@ -184,6 +184,25 @@ describe('runStopHook', () => {
 		);
 	});
 
+	it('reports no memory change when the only change was to a line edited meanwhile', async () => {
+		const store = await seeded();
+		const a = api({
+			summary: 's',
+			project_memory: '- uses SvelteKit 2\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		const d = deps(store, a.fetch);
+		const fetchFn = d.fetch;
+		d.fetch = async (...args: Parameters<typeof fetch>) => {
+			await store.saveMemory({ scope: 'p1', body: '- uses SvelteKit 5\n', updatedAt: 2 });
+			return fetchFn(...args);
+		};
+		const result = await runStopHook(d, 'c1', project);
+		expect(result.projectMemoryChanged).toBe(false);
+		expect((await store.getMemory('p1')).body).toBe('- uses SvelteKit 5\n');
+	});
+
 	it('reports API errors without touching anything', async () => {
 		const store = await seeded();
 		const a = api(() => new Response('{"error":{"message":"model not found"}}', { status: 404 }));

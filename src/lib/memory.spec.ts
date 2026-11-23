@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { appendNote, estimateTokens, MEMORY_TOKEN_BUDGET, mergeMemory, overBudget } from './memory';
+import {
+	appendNote,
+	estimateTokens,
+	MEMORY_TOKEN_BUDGET,
+	mergeMemory,
+	overBudget
+} from '#lib/memory.ts';
 
 describe('estimateTokens', () => {
 	it('is zero for blank text and about chars/4 otherwise', () => {
@@ -90,6 +96,33 @@ describe('mergeMemory', () => {
 		expect(mergeMemory(doc, doc.replace('two people', 'three people'), `${doc}- IndexedDB\n`)).toBe(
 			'# Team\n\n- three people\n\n# Stack\n\n- SvelteKit\n- IndexedDB\n'
 		);
+	});
+
+	it('does not bring back a line edited meanwhile when the rewrite moved it', () => {
+		expect(mergeMemory(base, '- a\n- b\n- C\n- d\n', '- c\n- a\n- b\n- d\n')).toBe(
+			'- a\n- b\n- C\n- d\n'
+		);
+	});
+
+	it('keeps a moved line once when its old spot was changed meanwhile', () => {
+		const b6 = '- b0\n- b1\n- b2\n- b3\n- b4\n- b5\n';
+		const out = mergeMemory(
+			b6,
+			'- e120\n- b2\n- b3\n- b4\n- b5\n',
+			'- b2\n- b0\n- b3\n- e121\n- b5\n'
+		);
+		expect(out.split('\n').filter((l) => l === '- b2')).toHaveLength(1);
+		expect(out).toContain('- e120');
+		expect(out).toContain('- e121');
+		expect(out).not.toContain('- b0');
+		expect(out).not.toContain('- b1');
+	});
+
+	it('keeps new lines and nearby rewordings when one line in the block was edited meanwhile', () => {
+		const five = '- a\n- b\n- c\n- d\n- e\n';
+		expect(
+			mergeMemory(five, '- a\n- b\n- C2\n- d\n- e\n', '- a\n- B\n- C\n- D\n- new fact\n- e\n')
+		).toBe('- a\n- B\n- C2\n- D\n- new fact\n- e\n');
 	});
 
 	it('falls back to appending new lines for documents too large to diff', () => {
