@@ -755,6 +755,17 @@ describe('mergeMemory', () => {
 				)
 			).toBe('## A\n- a\n```\nx\n```\n## B\n- b\n```\ny\n```\n');
 		});
+
+		it('keeps a baseline fact the rewrite moved into a block it loses', () => {
+			const base = '~~~\n- launch on Friday\n~~~\n\n## Notes\n- nightly backups\n';
+			const current = '~~~\n- launch on Monday\n~~~\n\n## Notes\n- nightly backups\n';
+			const proposed = '```\n- launch on Friday at 5pm\n- nightly backups\n```\n\n## Notes\n';
+			const out = mergeMemory(base, current, proposed);
+			expect(out).toContain('- launch on Monday');
+			expect(out).toContain('- nightly backups');
+			expect(out).not.toContain('5pm');
+			expect(out.match(/^(```|~~~)/gm)?.length).toBe(2);
+		});
 	});
 
 	it('falls back to appending new lines for documents too large to diff', () => {

@@ -364,11 +364,11 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			return -1;
 		};
 		let blockEnd = 0;
+		const goes = new Set<number>(); // lines of a rejected block that are dropped
 		h.lines.forEach((line, k) => {
 			const level = h.levels[k];
 			const block = blocks.get(k);
 			if (block) {
-				blockEnd = block.end;
 				const lines = h.lines.slice(block.start, block.end);
 				const at = theirs.findIndex((t, i) =>
 					lines.every((l, j) => {
@@ -381,26 +381,37 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 					})
 				);
 				// A block that rewords a line changed meanwhile goes, as such a line would.
+				// Its fences and rewordings go; its other lines are handled one by one below, so
+				// a line it moved into the block is not lost with it.
 				const reworded = lines
+					.map((l, j) => ({ line: l, j, w: words(l) }))
 					.filter(
-						(l, j) =>
+						({ line: l, j }) =>
 							h.levels[block.start + j] === FENCED &&
 							l.trim() &&
 							!baseSet.has(l) &&
 							!currentSet.has(l)
 					)
-					.map((l) => ({ line: l, w: words(l) }))
 					.map((f) => ({ ...f, changed: rewordsChanged(f.w) }))
 					.filter((f) => f.changed >= 0);
-				if (at >= 0) theirs.splice(at, lines.length);
-				else if (reworded.length > 0) {
+				if (at >= 0) {
+					theirs.splice(at, lines.length);
+					blockEnd = block.end;
+				} else if (reworded.length > 0) {
+					for (let j = block.start; j < block.end; j++) {
+						if (h.levels[j] !== FENCED) goes.add(j);
+					}
 					for (const f of reworded) {
+						goes.add(block.start + f.j);
 						const extra = new Set([...f.w].filter((w) => !baseWords[f.changed].has(w)));
 						dropped.push({ line: f.line, w: f.w, extra });
 					}
-				} else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
+				} else {
+					lines.forEach((l, j) => add(l, h.levels[block.start + j]));
+					blockEnd = block.end;
+				}
 			}
-			if (k < blockEnd) return;
+			if (k < blockEnd || goes.has(k)) return;
 			const same =
 				level === FENCE_OPEN || level === FENCE_CLOSE
 					? -1
