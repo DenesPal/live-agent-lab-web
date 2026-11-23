@@ -38,14 +38,15 @@ Codex OAuth client, so they yield the same kind of token:
 - `GET /v1/models`: **403**, `Missing scopes: api.model.read`. The token is
   not a general API credential.
 - `GET chatgpt.com/backend-api/codex/models`: **200**. This is the Codex
-  backend that the subscription does pay for. It listed only Codex coding
-  models (e.g. `gpt-6.2-sol`), nothing for voice.
+  backend that the subscription does pay for. The script cut the list off
+  at 500 KB (a bug), so only its first entry was recorded, a coding model
+  (`gpt-6.2-sol`). Whether it lists anything for voice wasn't captured.
 - The text control call to the Codex backend failed with 400
-  `model_not_found` because the script fell back to `gpt-5.5`, which the
-  subscription no longer offers. That's a script bug (fixed in the same PR:
-  the model list was cut off at 500 KB, so no listed model was picked). It
-  says nothing about auth: the model-list call already proved the backend
-  accepts the token.
+  `model_not_found`: because of the same bug, the script fell back to
+  `gpt-5.5`, which the subscription no longer offers. Both bugs are fixed in
+  the same PR but weren't re-run against the real server. They say nothing
+  about auth: the 200 on the model list already shows the backend accepts
+  the token.
 - Token exchange of the id_token for a Platform API key (what older Codex
   builds did): **401** `Invalid ID token: missing organization_id`. That
   path is gone, or needs an API organization picked at login, which the

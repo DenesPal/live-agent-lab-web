@@ -45,9 +45,10 @@ def main() -> None:
     tokens = data.get("tokens") or {}
     api_key = data.get("OPENAI_API_KEY")
     common.register_secret(api_key)
-    for v in tokens.values():
+    for k, v in tokens.items():
         if isinstance(v, str):
-            common.register_secret(v)
+            # *_token values are secrets; the rest (account_id, owner ids) are identifiers.
+            (common.register_secret if k.endswith("token") else common.register_id)(v)
 
     report.add(
         "Read Codex auth file",

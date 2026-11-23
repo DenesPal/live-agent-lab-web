@@ -5,8 +5,10 @@ Standard library only. Every script in this folder obtains one credential
 methods are judged by the same tests.
 
 Secrets: every token we see is registered with `register_secret()` and masked
-in all output (`redact()`), including HTTP error bodies. Nothing is written to
-disk unless you pass `--save PATH`, and that path must be outside the repo.
+in all output (`redact()`), including HTTP error bodies. Identifiers (account
+IDs) are registered with `register_id()` and shown as their length only. No
+tokens are written to disk unless you pass `--save PATH`, and that path must
+be outside the repo. Each run writes a redacted report to results/.
 """
 
 from __future__ import annotations
@@ -69,11 +71,12 @@ INTERESTING_MODEL = re.compile(r"live|realtime|audio|voice|transcri|tts|whisper|
 # ---------------------------------------------------------------------------
 
 _known_secrets: set[str] = set()
+_known_ids: set[str] = set()
 
 _SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_\-]{12,}"),  # API keys
     re.compile(r"ek_[A-Za-z0-9_\-]{12,}"),  # ephemeral realtime keys
-    re.compile(r"rt_[A-Za-z0-9_\-.]{12,}"),  # refresh tokens
+    re.compile(r"\b(?:rt|ac)[._][A-Za-z0-9_\-.]{12,}"),  # refresh tokens, auth codes
     re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*"),  # JWTs
 ]
 
@@ -82,6 +85,17 @@ def register_secret(value: Optional[str]) -> None:
     """Remember a secret so `redact()` hides it wherever it appears."""
     if value and len(value) >= 8:
         _known_secrets.add(value)
+
+
+def register_id(value: Optional[str]) -> None:
+    """Remember an identifier (account ID etc.) so `redact()` hides it fully."""
+    if value and len(value) >= 6:
+        _known_ids.add(value)
+
+
+def mask_id(value: Optional[str]) -> str:
+    """Identifiers show no characters at all, only that they exist."""
+    return f"<{len(value)} chars>" if value else "<none>"
 
 
 def mask(value: Optional[str]) -> str:
@@ -97,6 +111,8 @@ def redact(text: str) -> str:
     """Mask every known secret and anything that looks like a token."""
     if not text:
         return text
+    for s in sorted(_known_ids, key=len, reverse=True):
+        text = text.replace(s, mask_id(s))
     for s in sorted(_known_secrets, key=len, reverse=True):
         text = text.replace(s, mask(s))
     for pattern in _SECRET_PATTERNS:
@@ -105,10 +121,7 @@ def redact(text: str) -> str:
 
 
 def mask_email(email: Optional[str]) -> str:
-    if not email or "@" not in email:
-        return mask(email)
-    user, domain = email.split("@", 1)
-    return f"{user[:2]}…@{domain}"
+    return "(present)" if email else "(none)"
 
 
 # ---------------------------------------------------------------------------
@@ -205,10 +218,12 @@ class HttpResult:
         parsed = self.json()
         if parsed is not None:
             body = json.dumps(parsed, indent=2, ensure_ascii=False)
+        # Redact before cutting, so a cut can't leave half a token unmasked.
+        body = redact(body)
         if len(body) > limit:
             body = body[:limit] + f"\n… ({len(self.body)} bytes total)"
-        ids = [f"{k}: {v}" for k, v in self.headers.items() if k.lower() in ("x-request-id", "openai-organization", "cf-ray")]
-        return "\n".join(ids + [body]) if ids else body
+        # Request IDs and org headers are left out on purpose: they identify the account.
+        return body
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -269,11 +284,11 @@ class Credential:
     account_id: Optional[str] = None
 
     def __post_init__(self) -> None:
-        for s in (self.token, self.id_token, self.refresh_token, self.account_id):
+        for s in (self.token, self.id_token, self.refresh_token):
             register_secret(s)
         if self.kind == "chatgpt_oauth" and not self.account_id:
             self.account_id = account_id_from_tokens(self.id_token, self.token)
-            register_secret(self.account_id)
+        register_id(self.account_id)
 
     def auth_headers(self) -> dict[str, str]:
         h = {"Authorization": f"Bearer {self.token}"}
@@ -384,6 +399,7 @@ def save_tokens(path_str: Optional[str], tokens: dict[str, Any], account_id: Opt
         "last_refresh": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)  # also tighten a file that already existed
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     print(f"Tokens saved to {path} (mode 0600). Re-check later with 02_codex_cli_login.py --auth-file {path}")
@@ -540,7 +556,7 @@ def check_token_claims(cred: Credential, report: Report) -> None:
             f"exp: {exp_txt}",
             f"email: {mask_email(claims.get('email') or profile.get('email'))}",
             f"chatgpt_plan_type: {auth.get('chatgpt_plan_type', '(none)')}",
-            f"chatgpt_account_id: {mask(auth.get('chatgpt_account_id'))}",
+            f"chatgpt_account_id: {mask_id(auth.get('chatgpt_account_id'))}",
             f"auth claim keys: {', '.join(sorted(auth.keys())) or '(none)'}",
         ]
         orgs = auth.get("organizations")
@@ -714,13 +730,13 @@ def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespa
             r = http("POST", url, headers=cred.auth_headers(), json_body=body, timeout=45)
             data = r.json() if r.ok else None
             if r.ok and data:
-                sid = (data.get("session") or {}).get("id", "?")
+                has_id = bool((data.get("session") or {}).get("id"))
                 answer = (data.get("transport") or {}).get("sdp", "")
                 report.add(
                     name,
                     "PASS",
                     r.status,
-                    f"session id {sid}; answer SDP {len(answer)} bytes. The session was never connected "
+                    f"session created (id {'returned' if has_id else 'missing'}, not recorded); answer SDP {len(answer)} bytes. The session was never connected "
                     "and will time out on its own (with an API key, ~15 s are billed up front and credited later).",
                 )
                 break  # one passing model per URL is enough

@@ -4,8 +4,9 @@
 This is OpenAI's sanctioned route for third-party apps to use a person's
 ChatGPT plan ("ChatGPT plan usage" in the SIWC docs). It needs a client ID
 from https://developers.openai.com/siwc/request-client-id, so it only runs
-once you have one. As of 2026-11-23 that page says SIWC "is currently offered
-to a select group of commercial partners", so for this project it stays a stub. The docs only promise /v1/responses for these tokens; the
+once you have one. As of 2026-11-23 that page says SIWC "is currently
+offered to a select group of commercial partners", so for this project it
+stays a stub. The docs only promise /v1/responses for these tokens; the
 open question for us is whether /v1/live/sessions accepts them too.
 
 Pass the values OpenAI gives you on registration:

@@ -223,12 +223,16 @@ Two ways to look, both on your machine (untested suggestions):
 
 ## Safety
 
-- Tokens are never printed in full. Every token, code, verifier and account
-  ID the scripts see is masked everywhere, including inside HTTP error
-  bodies and the `results/` files.
-- Nothing is written to disk unless you pass `--save PATH`, and the scripts
-  refuse a path inside the repo. `.gitignore` also blocks `*auth*.json`,
-  `*token*.json` and `results/`.
+- Tokens are never printed in full. Tokens, codes and verifiers are masked
+  to a short prefix and suffix; identifiers such as the ChatGPT account ID
+  and the email show no characters at all. This applies everywhere,
+  including inside HTTP error bodies and the `results/` files. Request IDs,
+  CF-Ray and organization headers are not recorded, and a created session's
+  ID isn't either.
+- No tokens are written to disk unless you pass `--save PATH`, and the
+  scripts refuse a path inside the repo. Each run does write a redacted
+  report to `results/`. `.gitignore` blocks `*auth*.json`, `*token*.json`
+  and `results/`.
 - 02 only reads `~/.codex/auth.json`. It never refreshes or rewrites it, so it
   can't break your Codex login.
 - 03 and 04 create a separate login session from Codex's, with its own
@@ -257,30 +261,23 @@ Two ways to look, both on your machine (untested suggestions):
 - None of the ChatGPT paths come with an SLA, and OpenAI can change or block
   them at any time.
 
-## Not tested
+## What has been tested
 
-The cloud sandbox where these were written can't reach api.openai.com,
-auth.openai.com or chatgpt.com. So:
-
-- All scripts compile, `--help` works, and each flow (API key, Codex auth
-  file, browser PKCE with a real localhost callback, device code with
-  pending polls, token save/reload) ran end to end against a **local mock
-  server**. Masking was checked on the output and the results files.
-- The Docker image built (Python 3.12, Node 22, codex-cli 0.171.0), and
-  `codex login --device-auth` exists in that version. In the container, the
-  03 browser callback came through the published port 1455 from the host,
-  and the token save/reload into the Codex volume worked, again against the
-  mock. `codex login --device-auth` itself was not run.
-- **Nothing has touched the real OpenAI servers.** These details come from
-  third-party write-ups and reimplementations, not from OpenAI's docs, and
-  may be wrong or out of date: the authorize parameters
-  (`id_token_add_organizations`, `codex_cli_simplified_flow`, `originator`),
-  the device-code endpoints and verification page (sources disagree between
-  `/codex/device` and `/device`; the script prints both), the token-exchange
-  grant, the `chatgpt.com/backend-api/codex/models` query and response shape,
-  and `gpt-live-1-codex`.
-- Whether the server accepts the generated SDP offer is unknown. Use aiortc
-  or `--sdp-file` if it returns 400.
+- **Real run, 2026-11-23**, on the owner's machine in Docker (results in
+  [docs/auth-spike-findings.md](../docs/auth-spike-findings.md)). It
+  confirmed the browser PKCE flow with the Codex parameters, the device-code
+  endpoints and poll fields, the `chatgpt.com/backend-api/codex/models`
+  route, and that the generated aiortc SDP offer is accepted (201 with an
+  answer). The token-exchange grant is rejected (`missing organization_id`).
+- That run exposed two bugs, fixed afterwards and checked only against the
+  mock: the Codex model list (about 0.5 MB) was cut off at 500 KB, and the
+  text control then fell back to a model the plan doesn't offer.
+- Before that, every flow ran end to end against a **local mock server**,
+  including the Docker image (Python 3.12, Node 22, codex-cli 0.171.0) with
+  the 03 browser callback coming through the published port 1455.
+- Not tested: an actually connected session (media), `--probe-backend` and
+  `--extra-live-url`, and the stdlib (non-aiortc) SDP offer against the real
+  server.
 
 ## Sources
 

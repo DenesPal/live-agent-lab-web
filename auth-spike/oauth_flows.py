@@ -7,6 +7,7 @@ README's sources. Every value can be overridden from the command line.
 
 from __future__ import annotations
 
+import html
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import secrets
 import threading
@@ -69,7 +70,7 @@ def browser_pkce_login(
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             msg = "Login received. You can close this tab and go back to the terminal." if ok else (
-                f"Login failed: {q.get('error', '?')} {q.get('error_description', '')}"
+                f"Login failed: {html.escape(q.get('error', '?'))} {html.escape(q.get('error_description', ''))}"
             )
             self.wfile.write(f"<!doctype html><title>auth spike</title><p>{msg}</p>".encode())
             got.set()
@@ -178,7 +179,7 @@ def device_code_login(
         interval = max(1.0, float(data.get("interval", 5)))
     except (TypeError, ValueError):
         interval = 5.0
-    common.register_secret(device_auth_id)
+    common.register_id(device_auth_id)
     verify = data.get("verification_uri_complete") or data.get("verification_uri") or verification_url
     report.add(
         "Request a device user code",
@@ -213,6 +214,9 @@ def device_code_login(
             continue
         if r.ok:
             poll = r.json()
+            if not isinstance(poll, dict):
+                report.add("Poll for device authorization", "FAIL", r.status, "2xx but not a JSON object:\n" + r.excerpt())
+                return None
             break
         if r.status == 429:
             interval += 5
