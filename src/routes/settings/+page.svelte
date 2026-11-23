@@ -321,7 +321,8 @@
 					<strong>Issues: read and write</strong>, <strong>Contents: read-only</strong> and Metadata:
 					read-only (automatic); everything else none. There is no confirmation step: the model creates
 					and edits issues directly, so the token's scope is the safety limit. Project boards are out
-					of reach.
+					of reach. GitHub calls run on OpenAI's side: when a project lists repositories, the token is
+					sent to OpenAI at each Start, so OpenAI can call GitHub for you.
 				</small>
 			</Card.Content>
 		</Card.Root>
@@ -338,10 +339,18 @@
 		<Card.Header>
 			<Card.Title class="text-base"><h2>Data</h2></Card.Title>
 			<Card.Description>
-				Everything (settings, keys, conversations) lives only in this browser.
+				Settings, keys, conversations and memory are stored only in this browser.
 			</Card.Description>
 		</Card.Header>
-		<Card.Content>
+		<Card.Content class="grid justify-items-start gap-4">
+			<small class="text-muted-foreground">
+				While you use the app, OpenAI (or the API base URL you set) receives your OpenAI key with
+				each request; at Start, the prompts with your instructions, memory and the last
+				conversation's summary; then your voice; and after a conversation, its transcript and your
+				memory, to write the summary and update the memory. When the GitHub tools are on, your
+				GitHub token goes with the prompts at Start. Web searches and GitHub calls run on OpenAI's
+				side.
+			</small>
 			<Button variant="destructive" onclick={clearAll}>
 				<Trash2Icon aria-hidden="true" />
 				Clear all data

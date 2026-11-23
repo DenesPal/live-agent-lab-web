@@ -12,6 +12,14 @@ agents: [AGENTS.md](AGENTS.md).
 > ⚠️ Your OpenAI key is stored in this browser. Use a separate OpenAI project
 > with a spend cap, and never share the key.
 
+Stored only in the browser doesn't mean nothing leaves it. OpenAI (or the API
+base URL set in Settings) receives your OpenAI key with each request; at Start,
+the prompts with your instructions, memory and the last conversation's
+summary; then your voice; and after a conversation, its transcript and your
+memory, to write the summary and update the memory. When the GitHub tools are
+on, your GitHub token goes with the prompts at Start, because OpenAI makes the
+GitHub calls. Web searches also run on OpenAI's side.
+
 ## Requirements
 
 - Node.js 22.17 or newer, npm.
@@ -21,8 +29,9 @@ agents: [AGENTS.md](AGENTS.md).
 ## Set up your keys
 
 The app needs an OpenAI API key; a GitHub token is optional. You paste both in
-**Settings** (the link at the bottom of the sidebar), and they stay in this
-browser. Screens change often, so each step links the official docs (checked
+**Settings** (the link at the bottom of the sidebar), and they're stored in
+this browser. The OpenAI key goes to OpenAI with each request; the GitHub token
+goes to OpenAI at Start (see below). Screens change often, so each step links the official docs (checked
 2026-11-23).
 
 ### 1. OpenAI API key
@@ -113,6 +122,10 @@ through OpenAI with your token
   (`github_pat_…`), then **Save**. Then, in a project's settings, list
   **GitHub repositories** as `owner/name`, one per line. The GitHub tools only
   switch on when both are set.
+- **What OpenAI gets.** GitHub calls run on OpenAI's side, so when the tools
+  are on, the app sends the token to OpenAI in the session setup at each
+  Start, and OpenAI calls GitHub's MCP server with it. That's another reason
+  to keep the token fine-grained and limited to the repos you list.
 
 ## Develop
 
