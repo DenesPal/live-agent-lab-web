@@ -793,6 +793,21 @@ describe('mergeMemory', () => {
 			}
 		});
 
+		it("keeps the rewrite's own unclosed block, and only that one", () => {
+			// An earlier block with the same opening fence loses its close; it is not the final one.
+			expect(
+				mergeMemory(
+					'## Build\nmake\n```sh\nnpm test\n```\n## Notes\n- n\n',
+					'## Build\nmake\nnpm test\n## Notes\n- n\n',
+					'## Build\n```sh\nmake\nnpm run lint\n```\n## Notes\n- n\n```sh\nx\n'
+				)
+			).toBe('## Build\nmake\nnpm test\nnpm run lint\n## Notes\n- n\n```sh\nx\n');
+			// The other writer's line inside the rewrite's final unclosed block does not undo it.
+			expect(mergeMemory('- a\nanchor\n', '- a\nx\nanchor\n', '- a\n```ts\nanchor\ny\n')).toBe(
+				'- a\n```ts\nx\nanchor\ny\n'
+			);
+		});
+
 		it('keeps a block the other writer left open', () => {
 			expect(mergeMemory('- a\n', '- a\n```\nx\n', '- a\n- b\n')).toBe('- a\n- b\n```\nx\n');
 		});
