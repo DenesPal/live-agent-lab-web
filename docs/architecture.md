@@ -360,7 +360,16 @@ Built in #17 (issue draft cards):
   href as is.
 - The convention (draft first, read the titles back, create after a yes) is
   in the prompts and in the tool's result text; it is not enforced.
-- Bodies are shown as written (pre-wrapped text), not rendered as HTML.
+- Bodies render as GitHub-flavoured markdown (#32) through
+  `renderMarkdown` in `src/lib/markdown.ts` (`marked`, GFM, single line
+  breaks kept). The renderer never emits raw HTML from its input instead of
+  sanitising afterwards (no DOMPurify, no DOM needed in tests): HTML blocks
+  and tags show as escaped text, all text is escaped by our own renderer
+  (marked leaves text after an inline `<code>`, `<kbd>`, `<pre>` or
+  `<script>` tag unescaped), links keep only absolute http(s) URLs and
+  open in a new tab with `rel="noopener noreferrer"` (other schemes and
+  relative links keep their text, no link), and images render as links so
+  model output never loads remote images.
 - Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
