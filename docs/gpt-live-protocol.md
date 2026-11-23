@@ -68,6 +68,41 @@ const session = {
 💎 `session.update` with changes under `session.delegation.responses` updates
 these mid-session; the delegation mode itself can't change.
 
+### OpenAI Playground example
+
+```json
+{
+  "model": "gpt-live-1.1",
+  "instructions": "You are a friendly assistant.",
+  "wake_policy": {
+    "type": "speech",
+    "vad_threshold": 0.5
+  },
+  "idle_timeout_s": 5,
+  "audio": {
+    "output": {
+      "voice": "willow"
+    }
+  },
+  "delegation": {
+    "type": "responses",
+    "responses": {
+      "parallel_tool_calls": false,
+      "model": "gpt-6.2-sol",
+      "instructions": "Reasoning prompt.",
+      "reasoning": {
+        "effort": "low"
+      },
+      "tools": [
+        {
+          "type": "web_search"
+        }
+      ]
+    }
+  }
+}
+```
+
 ### Function tool (✅)
 
 ```ts
