@@ -1,6 +1,8 @@
+import type { JsonValue } from '#lib/store/index.ts';
 import { describe, expect, it } from 'vitest';
 import { assembleSessionConfig, type PromptContext } from '#lib/prompts/assemble.ts';
 import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
+import { ToolError } from './registry';
 import { END_SESSION_DEFINITION, endSessionTool } from './end-session';
 
 describe('end_session', () => {
@@ -27,6 +29,19 @@ describe('end_session', () => {
 // What the models are told, because recognising the intention is theirs (#115):
 // the voice prompt names the tool with several phrasings and with the look-alikes
 // that must not end the session.
+describe('end_session arguments', () => {
+	it('ends only for an empty object', async () => {
+		let ended = 0;
+		const tool = endSessionTool({ end: () => ended++ });
+		for (const bad of [{ unexpected: true }, null, 'x', [], 3] satisfies JsonValue[]) {
+			expect(() => tool.run(bad)).toThrow(ToolError);
+		}
+		expect(ended).toBe(0);
+		await tool.run({});
+		expect(ended).toBe(1);
+	});
+});
+
 describe('end_session prompts', () => {
 	const ctx: PromptContext = {
 		settings: DEFAULT_SETTINGS,
