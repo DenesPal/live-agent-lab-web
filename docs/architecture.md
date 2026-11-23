@@ -460,6 +460,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
 | `show_issue` | browser (function tool) | shows a card for one existing issue the model read (#81) |
+| `end_session` | browser (function tool) | the user wants to leave: closes the session after the goodbye (#115) |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
 | `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
@@ -501,6 +502,21 @@ Built in #14:
   are sent only while the session is live). At the end the recorder waits up
   to 5 s for local tools, then marks what's left as failed; startup repair
   does the same for calls left running by a reload.
+- **end_session** (#115) ends the conversation by voice. Recognising the
+  intention is the models' job, not a phrase list: the voice prompt names the
+  tool with several phrasings ("end the session", "stop listening", "we're
+  done, bye", Hungarian too) and the look-alikes that must not end it ("stop"
+  while talking, "close issue 12", "that's all for this issue"); both prompts
+  say to ask when unsure. The tool takes no arguments and is always offered.
+  The page answers the call, the backend says a short goodbye, and the
+  recorder then closes like Stop (`conversation/farewell.ts`): after the next
+  response has started and finished and the assistant's words (the first ones
+  too) have been quiet for 3 s, or after 20 s at the latest. Once called, the
+  next response counts as the goodbye: a user who changes their mind has to
+  reconnect (accepted; both prompts say to ask first when unsure). The conversation is kept and the
+  stop hook runs as usual. The timings and the event order (❓
+  `response.created`, then done, after the result) are not pinned against the
+  live API yet.
 - An activity line closes the open utterances, so words after a tool call
   start a new utterance and the line sits between them.
 
