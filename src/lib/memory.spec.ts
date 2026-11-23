@@ -473,6 +473,104 @@ describe('mergeMemory', () => {
 		).toBe('# P\n\n- a\n\nUser para\n\n## New\n\n- n\n');
 	});
 
+	it('does not split a rewrite insertion at a # line inside a code block (#65)', () => {
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n- a2\n',
+				'## A\n- a1\n- a3\n```sh\n# install\nnpm i\n```\n'
+			)
+		).toBe('## A\n- a1\n- a3\n```sh\n# install\nnpm i\n```\n- a2\n');
+		// A real heading after the block still starts a new section.
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n- a2\n',
+				'## A\n- a1\n- a3\n```\n# x\n```\n## B\n- b1\n'
+			)
+		).toBe('## A\n- a1\n- a3\n```\n# x\n```\n- a2\n## B\n- b1\n');
+	});
+
+	it('does not split lines added meanwhile at a # line inside a code block (#65)', () => {
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n```\n# x\n```\n', '## A\n- a1\n## B\n- b1\n')
+		).toBe('## A\n- a1\n- a2\n```\n# x\n```\n## B\n- b1\n');
+	});
+
+	it('keeps a code block both writers added once, # lines included (#65)', () => {
+		expect(
+			mergeMemory(
+				'## A\n- a1\n## C\n- c\n',
+				'## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n',
+				'## A\n- a1\n## C\n- c\n```\n# run\nmake\n```\n'
+			)
+		).toBe('## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n');
+		// Also when a heading elsewhere has the same text as the # line.
+		expect(
+			mergeMemory(
+				'# run\n## A\n- a1\n## C\n- c\n',
+				'# run\n## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n',
+				'# run\n## A\n- a1\n## C\n- c\n```\n# run\nmake\n```\n'
+			)
+		).toBe('# run\n## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n');
+		// A heading both added still repeats next to a plain line with its text.
+		expect(
+			mergeMemory(
+				'## A\n```\n### x\n```\n',
+				'## A\n```\n### x\n```\n## B\n### x\n- b\n',
+				'## A\n```\n### x\n```\n## C\n### x\n- c\n'
+			)
+		).toBe('## A\n```\n### x\n```\n## C\n### x\n- c\n## B\n### x\n- b\n');
+	});
+
+	it('drops a moved heading, not a code line with its text, when the move is blocked (#65)', () => {
+		const base = '# run\n- r\n## A\n- a\n## B\n- b1\n- b2\n- b3\n';
+		const current = base.replace('- r\n', '- r2\n');
+		const kept = '# run\n- r2\n## A\n- a\n';
+		expect(
+			mergeMemory(
+				base,
+				current,
+				'## A\n- a\n```\n# run\nmake\n```\n## B\n- b1\n- b2\n- b3\n# run\n- r\n'
+			)
+		).toBe(`${kept}\`\`\`\n# run\nmake\n\`\`\`\n## B\n- b1\n- b2\n- b3\n`);
+		expect(
+			mergeMemory(
+				base,
+				current,
+				'## A\n- a\n## B\n- b1\n- b2\n- b3\n# run\n- r\n```\n# run\nmake\n```\n'
+			)
+		).toBe(`${kept}## B\n- b1\n- b2\n- b3\n\`\`\`\n# run\nmake\n\`\`\`\n`);
+	});
+
+	it('treats a # line in a code block as a plain line when pairing rewordings (#65)', () => {
+		// The rewrite's longer wording of a line edited meanwhile is dropped, as for any plain line.
+		expect(
+			mergeMemory(
+				'## A\n- x\n```\n# install all deps\n```\n',
+				'## A\n- x\n```\n# install all deps first\n```\n',
+				'## A\n- x\n```\n# install all deps with npm ci then run tests\n```\n'
+			)
+		).toBe('## A\n- x\n```\n# install all deps first\n```\n');
+	});
+
+	it('finds code blocks the way markdown does (#65)', () => {
+		const merge = (insert: string) =>
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n', `## A\n- a1\n- a3\n${insert}`);
+		// Tildes, and a fence closed only by a run of the same character at least as long.
+		expect(merge('~~~~\n# x\n~~~\n```\n## y\n~~~~\n')).toBe(
+			'## A\n- a1\n- a3\n~~~~\n# x\n~~~\n```\n## y\n~~~~\n- a2\n'
+		);
+		// An unclosed fence runs to the end.
+		expect(merge('```\n# x\n')).toBe('## A\n- a1\n- a3\n```\n# x\n- a2\n');
+		// Backticks with a backtick after them are inline code, not a fence.
+		expect(merge('``` see `x`\n## B\n- b1\n')).toBe(
+			'## A\n- a1\n- a3\n``` see `x`\n- a2\n## B\n- b1\n'
+		);
+		// Four spaces of indent make an indented code block, not a fence.
+		expect(merge('    ```\n## B\n- b1\n')).toBe('## A\n- a1\n- a3\n    ```\n- a2\n## B\n- b1\n');
+	});
+
 	it('falls back to appending new lines for documents too large to diff', () => {
 		const big = Array.from({ length: 2100 }, (_, i) => `- line ${i}`).join('\n');
 		const current = big.replace('- line 0\n', '- line zero\n').replace('- line 9\n', '');

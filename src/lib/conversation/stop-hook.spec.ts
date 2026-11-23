@@ -80,6 +80,7 @@ describe('runStopHook', () => {
 		const [req] = a.requests;
 		expect(req.url).toBe('https://api.test/v1/responses');
 		expect(req.body.model).toBe('summary-model');
+		expect(req.body.store).toBe(false);
 		expect(req.body.text).toMatchObject({
 			format: { type: 'json_schema', name: 'conversation_summary', strict: true }
 		});
