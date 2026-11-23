@@ -118,6 +118,21 @@ function similarity(x: ReadonlySet<string>, y: ReadonlySet<string>): number {
 /** Lines at least this similar (word overlap) are taken as two wordings of one line. */
 const SAME_LINE = 0.5;
 
+/** A line holding at least this share of a base line's words (two or more) also rewords it. */
+const COVERS = 0.75;
+
+const isHeading = (line: string) => /^#{1,6}\s/.test(line);
+
+/** How likely `line` (its words) rewords the base line `bw`: word overlap, or covering most of it. */
+function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading: boolean): number {
+	const score = similarity(line, bw);
+	if (heading || bw.size < 2) return score;
+	let both = 0;
+	for (const w of bw) if (line.has(w)) both++;
+	const cover = both / bw.size;
+	return cover >= COVERS ? Math.max(score, cover) : score;
+}
+
 /**
  * Three-way merge of a memory document (#34). The stop hook rewrote `base`
  * into `proposed` while another writer (the memory view, a late
@@ -130,12 +145,14 @@ const SAME_LINE = 0.5;
  *   of that stretch stays and none of the rewrite's deletions there apply.
  *   A rewrite line already in either document counts as a move. Each other
  *   new line is paired by word overlap with the base line it most likely
- *   rewords: a rewording of an untouched line replaces it, a rewording of a
- *   line deleted meanwhile is dropped, a rewording of a line edited meanwhile
- *   is dropped unless it has words neither version has (then it is added),
- *   and anything else is added after the stretch.
+ *   rewords: a rewording of an untouched line replaces it, a rewording (or
+ *   split) of a line deleted meanwhile is dropped, a rewording of a line
+ *   edited meanwhile is dropped if it brings back the words the edit removed
+ *   (it contradicts the edit) or adds no words neither version has, and is
+ *   added otherwise (a new fact). Anything else is added after the stretch.
  * - A line moved by the rewrite appears once, and not at all if it was
- *   edited or deleted meanwhile. A line both added appears once.
+ *   edited or deleted meanwhile. A line both added appears once, except a
+ *   heading, which can repeat across sections.
  *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
@@ -163,6 +180,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const baseSet = new Set(b);
 	const currentSet = new Set(c);
 	const baseWords = b.map(words);
+	const nb = counts(b);
+	const nc = counts(c);
+	const np = counts(p);
 	// An addition inside a range changed meanwhile goes after that range.
 	const after = (at: number) => ours.find((o) => o.start < at && at < o.end)?.end ?? at;
 
@@ -226,10 +246,13 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			else fresh.push({ line, w: words(line) });
 		}
 		// Pair each new line with the base line it most likely rewords, best pairs first.
+		// An untouched base line takes one rewording; a line changed meanwhile may take
+		// several (a split), and each is judged against the change.
+		const mineOf = (i: number) => ours.filter((o) => o.start <= i && i < o.end);
 		const pairs: { n: number; i: number; score: number }[] = [];
 		fresh.forEach((f, n) => {
 			for (let i = h.start; i < h.end; i++) {
-				const score = similarity(f.w, baseWords[i]);
+				const score = rewordScore(f.w, baseWords[i], isHeading(b[i]));
 				if (score >= SAME_LINE) pairs.push({ n, i, score });
 			}
 		});
@@ -239,23 +262,30 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		for (const { n, i } of pairs) {
 			if (pairedLine.has(n) || usedBase.has(i)) continue;
 			pairedLine.set(n, i);
-			usedBase.add(i);
+			if (mineOf(i).length === 0) usedBase.add(i);
 		}
 		fresh.forEach((f, n) => {
 			const i = pairedLine.get(n);
 			if (i === undefined) return void added.push(f.line);
-			const mine = ours.filter((o) => o.start <= i && i < o.end);
+			const mine = mineOf(i);
 			if (mine.length === 0) {
 				kept.push({ start: i, end: i + 1, lines: [f.line] }); // rewords an untouched line
 				return;
 			}
-			const version = mine.map((o) => versionsOf(o).get(i)).find((v) => v !== undefined);
-			const versions = version === undefined ? [] : [words(version)];
-			// Deleted meanwhile: the rewording goes too. Edited meanwhile: the edit wins, unless
-			// the rewording carries words neither version has (a new fact), which is then added.
-			if (versions.length === 0) return;
-			const known = new Set([...baseWords[i], ...versions.flatMap((w) => [...w])]);
-			if ([...f.w].some((w) => !known.has(w))) added.push(f.line);
+			// The other writer's version of this line: its counterpart in the change, or the
+			// line itself when it was only moved (still there as often as before).
+			const version =
+				mine.map((o) => versionsOf(o).get(i)).find((v) => v !== undefined) ??
+				((nc.get(b[i]) ?? 0) >= (nb.get(b[i]) ?? 0) ? b[i] : undefined);
+			// Deleted meanwhile: the rewording goes too.
+			if (version === undefined) return;
+			// Edited meanwhile: the edit wins. A rewording that brings back words the edit
+			// removed contradicts it and goes; one that only adds words neither version has
+			// (a new fact) is added.
+			const vw = words(version);
+			const removed = [...baseWords[i]].filter((w) => !vw.has(w));
+			if (removed.length > 0 && removed.every((w) => f.w.has(w))) return;
+			if ([...f.w].some((w) => !baseWords[i].has(w) && !vw.has(w))) added.push(f.line);
 		});
 		if (added.length > 0) {
 			const at = after(h.end);
@@ -284,18 +314,17 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 
 	// A move is a deletion plus an addition, and only one half may have
 	// applied. Each line may appear as often as both sides' changes to its
-	// count allow (copies both added count once); extra copies the rewrite
-	// put in are dropped. Blank lines are left alone.
-	const nb = counts(b);
-	const nc = counts(c);
-	const np = counts(p);
+	// count allow (copies both added count once, except headings, which
+	// repeat across sections); extra copies the rewrite put in are dropped.
+	// Blank lines are left alone.
 	const extra = new Map<string, number>();
 	for (const [text, n] of counts(out.map((o) => o.text))) {
 		if (!text.trim()) continue;
 		const before = nb.get(text) ?? 0;
 		const dc = (nc.get(text) ?? 0) - before;
 		const dp = (np.get(text) ?? 0) - before;
-		const target = Math.max(0, before + dc + dp - (dc > 0 && dp > 0 ? Math.min(dc, dp) : 0));
+		const both = dc > 0 && dp > 0 && !isHeading(text) ? Math.min(dc, dp) : 0;
+		const target = Math.max(0, before + dc + dp - both);
 		if (n > target) extra.set(text, n - target);
 	}
 	const drop = new Set<number>();

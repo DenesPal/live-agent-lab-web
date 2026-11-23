@@ -231,16 +231,23 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   the lines. Where both changed the same stretch, the version made meanwhile
   stays and the rewrite's deletions there don't apply. A rewrite line already
   in either document counts as a move. Each other new line there is paired by
-  word overlap with the base line it most likely rewords (best pairs first):
+  word overlap with the base line it most likely rewords (best pairs first;
+  a line holding at least 3/4 of a base line's words also counts):
   - a rewording of an untouched line replaces it;
-  - a rewording of a line deleted meanwhile is dropped;
-  - a rewording of a line edited meanwhile is dropped, unless it has words
-    neither version has (a new fact), in which case it is added after the
-    edit;
+  - a rewording of a line deleted meanwhile is dropped, and so is every part
+    of a split of it;
+  - a rewording of a line edited meanwhile is dropped if it brings back the
+    words the edit removed (it contradicts the edit: "Tuesday" after the user
+    wrote "Wednesday"). Otherwise it is added after the edit when it has words
+    neither version has (a new fact), and dropped when it has none. A line
+    only moved meanwhile counts as edited into itself;
   - anything else is added after the stretch.
 
-  A moved line appears once (not at all if it was edited or deleted
-  meanwhile), and a line both added appears once. Known limit: a line the
+  When undoing the other writer's change and losing a rewrite's fact are the
+  only two choices, the other writer wins: a stale fact next to a correction
+  would read as the correction undone. A moved line appears once (not at all
+  if it was edited or deleted meanwhile), and a line both added appears once,
+  except headings, which repeat across sections. Known limit: a line the
   rewrite both moved and reworded counts as new, so after an edit meanwhile
   both wordings can appear; duplicates are preferred over losing a fact. If
   edits meanwhile plus the rewrite would empty a document, the current text
