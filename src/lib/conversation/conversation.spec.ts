@@ -662,3 +662,53 @@ describe('adoptOrphans', () => {
 		expect(await store.listConversations()).toEqual([]);
 	});
 });
+
+describe('ConversationRecorder: mute', () => {
+	it('mutes and unmutes the mic while live and reports it in snapshots', async () => {
+		const t = await live();
+		t.recorder.setMuted(true);
+		expect(t.last().muted).toBe(true);
+		expect(t.env.track.enabled).toBe(false);
+		t.recorder.setMuted(false);
+		expect(t.last().muted).toBe(false);
+		expect(t.env.track.enabled).toBe(true);
+	});
+
+	it('applies a mute pressed before the session existed', async () => {
+		const t = setup();
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const getMemory = t.store.getMemory.bind(t.store);
+		t.store.getMemory = async (scope) => {
+			await gate;
+			return getMemory(scope);
+		};
+		const starting = t.recorder.start(settings, project);
+		await Promise.resolve();
+		expect(t.last().status).toBe('connecting');
+		t.recorder.setMuted(true);
+		expect(t.last().muted).toBe(true);
+		release();
+		await starting;
+		expect(t.env.track.enabled).toBe(false);
+	});
+
+	it('ignores mute when not connecting or live', async () => {
+		const t = setup();
+		t.recorder.setMuted(true);
+		expect(t.snapshots).toEqual([]);
+		const l = await live();
+		const stopping = l.recorder.stop();
+		expect(l.last().status).toBe('closing');
+		const closingCount = l.snapshots.length;
+		l.recorder.setMuted(true);
+		expect(l.snapshots).toHaveLength(closingCount);
+		expect(l.env.track.enabled).toBe(true);
+		l.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(l.last().status).toBe('ended');
+		const count = l.snapshots.length;
+		l.recorder.setMuted(true);
+		expect(l.snapshots).toHaveLength(count);
+	});
+});

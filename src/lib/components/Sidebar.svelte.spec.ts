@@ -11,7 +11,7 @@ interface FakeState {
 	live: {
 		active: boolean;
 		projectId: string | undefined;
-		snapshot: { conversation?: { id: string } };
+		snapshot: { conversation?: { id: string }; muted?: boolean };
 		reset: () => void;
 	};
 	page: { params: Record<string, string> };
@@ -156,5 +156,13 @@ describe('Sidebar conversation histories', () => {
 
 		await fireEvent.click(toggle('Alpha'));
 		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('marks the live conversation as muted while the mic is muted', () => {
+		state.live.active = true;
+		state.live.snapshot = { conversation: { id: 'c2' }, muted: true };
+		render(Sidebar);
+
+		expect(screen.getByRole('link', { name: /live \(muted\)/ })).toBeTruthy();
 	});
 });

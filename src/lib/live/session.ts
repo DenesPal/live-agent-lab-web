@@ -48,6 +48,7 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 	let state: LiveState = 'idle';
 	let sessionId: string | undefined;
 	let mic: MediaStream | undefined;
+	let muted = false;
 	let pc: PeerConnectionLike | undefined;
 	let dc: DataChannelLike | undefined;
 	let disconnectTimer: unknown;
@@ -196,6 +197,8 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			mic = stream;
 			const track = stream.getAudioTracks()[0];
 			if (!track) throw new LiveError('No microphone track.', undefined, 'microphone');
+			// Muted before the mic arrived (e.g. during the permission prompt): start silent.
+			track.enabled = !muted;
 
 			const peer = deps.createPeerConnection();
 			pc = peer;
@@ -313,6 +316,9 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 		get sessionId() {
 			return sessionId;
 		},
+		get muted() {
+			return muted;
+		},
 		on(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -336,6 +342,10 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			});
 			// Appending the item alone doesn't resume the backend; response.create does.
 			return ok && send({ type: 'response.create' });
+		},
+		setMuted(value: boolean) {
+			muted = value;
+			mic?.getAudioTracks().forEach((t) => (t.enabled = !value));
 		},
 		close
 	};
