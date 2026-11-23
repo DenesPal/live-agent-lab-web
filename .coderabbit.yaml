@@ -104,5 +104,8 @@ reviews:
 knowledge_base:
   code_guidelines:
     enabled: true
+    # A plain pattern only applies to files in its own directory (docs/),
+    # so apply the architecture doc to every file.
     filePatterns:
-      - 'docs/architecture.md'
+      - files: 'docs/architecture.md'
+        applyTo: '**'
