@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
+	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -111,10 +112,13 @@
 </svelte:head>
 
 <main class="mx-auto w-full max-w-160 px-4 pt-6 pb-16">
-	<p>
-		<a href={resolve('/p/[projectId]', { projectId: data.projectId })}>← {project?.name}</a>
-	</p>
-	<h1 class="mt-2 mb-6 text-2xl font-semibold tracking-tight">Project settings</h1>
+	<ProjectNav
+		projectId={data.projectId}
+		name={project?.name}
+		current="settings"
+		live={live.active && live.projectId === data.projectId}
+	/>
+	<h1 class="mt-4 mb-6 text-2xl font-semibold tracking-tight">Project settings</h1>
 
 	<form onsubmit={save} class="grid gap-6">
 		<Card.Root>
