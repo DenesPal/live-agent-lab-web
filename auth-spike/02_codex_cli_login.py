@@ -83,19 +83,17 @@ def main() -> None:
     if access:
         claims = common.decode_jwt(access) or {}
         exp = claims.get("exp")
-        if isinstance(exp, (int, float)):
-            import time
+        import time
 
-            if exp < time.time():
-                report.add(
-                    "Access token still valid",
-                    "FAIL",
-                    None,
-                    "Expired. Run any `codex` command once so Codex refreshes it, then rerun this script.",
-                )
-                report.finish()
-                return
-        common.run_oauth_checks(tokens, common.CODEX_CLIENT_ID, report, opts, "ChatGPT login via Codex CLI")
+        if isinstance(exp, (int, float)) and exp < time.time():
+            report.add(
+                "Access token still valid",
+                "FAIL",
+                None,
+                "Expired. Run any `codex` command once so Codex refreshes it, then rerun this script.",
+            )
+        else:
+            common.run_oauth_checks(tokens, common.CODEX_CLIENT_ID, report, opts, "ChatGPT login via Codex CLI")
 
     if api_key:
         # Older Codex versions stored an API key obtained by token exchange here.

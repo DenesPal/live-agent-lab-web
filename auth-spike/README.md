@@ -7,9 +7,11 @@ error bodies. You do the sign-in by hand; the scripts do the rest.
 The question: can we create a GPT-Live (or Realtime) session with a ChatGPT
 Plus/Pro login instead of a paid API key?
 
-**Results (2026-11-23): not for voice.** GPT-Live refused every ChatGPT
-login (403 for the Codex-client tokens, 401 for the official plan route in
-06). The official plan route does serve text through `/v1/responses`. See
+**Results (2026-11-23):** GPT-Live refused every ChatGPT login (403 for
+the Codex-client tokens, 401 for the official plan route in 06). The
+Realtime API answered an SDP offer for those tokens, but whether audio flows
+and who pays is unverified; 07 tests it. The official plan route does serve
+text through `/v1/responses`. See
 [docs/auth-spike-findings.md](../docs/auth-spike-findings.md).
 
 ## What the research says before running anything
@@ -42,9 +44,11 @@ Read on 2026-11-23. Sources are at the bottom.
 - **The legitimate money-saver is API credits, not OAuth.** "API credits for
   ChatGPT subscribers" gives **Pro** ($100–$500/month) and **Business**
   ($20 or $100 per seat, capped at $500 per workspace) subscribers monthly API
-  credits that cover GPT-Live and the Realtime API. You still use a normal
-  project API key, so `01_api_key.py` is the test, and the app needs no
-  change. Plus, Go and Free plans are not eligible.
+  credits that cover GPT-Live and the Realtime API. The credits don't apply
+  on their own: claim the benefit and link it to an API organization first,
+  and use a project API key from that organization. You still use a normal
+  key, so `01_api_key.py` is the test, and the app needs no change. Plus, Go
+  and Free plans are not eligible.
 
 So expect: 01 passes, 02–04 pass the login and the text control, then fail
 on GPT-Live. If any 02–06 GPT-Live check passes, that's the finding.
@@ -153,8 +157,11 @@ python3 01_api_key.py --help     # every script takes the same check options
 | 6   | `06_siwc_open_source_plan.py`  | SIWC "ChatGPT plan usage" for open-source apps (own dynamic client) | sign in in the browser, keep "Use your ChatGPT plan" on                    |
 | 7   | `07_realtime_conversation.py`  | Same sign-in as 06 (or `--credential api-key`)                      | optional: record `input.wav` first; listen to the saved replies            |
 
-Start with 01: if it fails, the payloads or network are wrong and the rest
-tells you nothing. Then 02, the safest ChatGPT test, since the official
+Start with 01. If it fails with a network error or a 400 about the request,
+the payloads or network are wrong, and the later live checks would fail the
+same way. If it fails only on billing or credit (for example 429
+`insufficient_quota`), the key's organization has no funds; the ChatGPT
+logins use other credentials, so 02–06 still tell you something. Then 02, the safest ChatGPT test, since the official
 client does the login. Run 03 and 04 only if you want to see the raw flows
 (for example, which scopes the token gets). 03 and 04 duplicate 02's result
 when everything behaves. 06 shows what OpenAI's sanctioned plan route for

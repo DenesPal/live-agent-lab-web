@@ -903,7 +903,7 @@ def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespa
                     "PASS",
                     r.status,
                     f"session created (id {'returned' if has_id else 'missing'}, not recorded); answer SDP {len(answer)} bytes. The session was never connected "
-                    "and will time out on its own (with an API key, ~15 s are billed up front and credited later).",
+                    "and will time out on its own (with an API key, expect an initialization charge of about 15 s).",
                 )
                 break  # one passing model per URL is enough
             if r.ok:
