@@ -160,8 +160,9 @@ python3 01_api_key.py --help     # every script takes the same check options
 Start with 01. If it fails with a network error or a 400 about the request,
 the payloads or network are wrong, and the later live checks would fail the
 same way. If it fails only on billing or credit (for example 429
-`insufficient_quota`), the key's organization has no funds; the ChatGPT
-logins use other credentials, so 02–06 still tell you something. Then 02, the safest ChatGPT test, since the official
+`insufficient_quota`), the organization is out of credit or has hit an
+organization or project spending limit (check the error message and the
+limits page before adding credit); the ChatGPT logins use other credentials, so 02–06 still tell you something. Then 02, the safest ChatGPT test, since the official
 client does the login. Run 03 and 04 only if you want to see the raw flows
 (for example, which scopes the token gets). 03 and 04 duplicate 02's result
 when everything behaves. 06 shows what OpenAI's sanctioned plan route for
@@ -217,7 +218,9 @@ has; rebuild the image if you built it before 07 existed.
 Useful options (01–06):
 
 - `--no-session`: skip the checks that create sessions. With an API key, each
-  created GPT-Live session bills about 15 s up front (credited later).
+  created GPT-Live session bills about 15 s up front. That charge is offset
+  against the session's duration only once it runs, and these probes never
+  start one.
 - `--live-model NAME` (repeatable): GPT-Live models to try. Default
   `gpt-live-1.1`, plus `gpt-live-1-codex` for ChatGPT tokens.
 - `--realtime-model NAME`: default `gpt-realtime`.
