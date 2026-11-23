@@ -62,6 +62,8 @@ document.addEventListener('click', (e) => e.preventDefault());
 const history = (name: string) => screen.queryByRole('list', { name: `Conversations in ${name}` });
 const toggle = (name: string) =>
 	screen.getByRole('button', { name: new RegExp(`conversations in ${name}$`, 'i') });
+const newConversation = (name: string) =>
+	screen.getByRole('link', { name: `New conversation in ${name}` });
 
 describe('Sidebar conversation histories', () => {
 	it('collapses every project history by default', () => {
@@ -78,8 +80,13 @@ describe('Sidebar conversation histories', () => {
 	it('keeps the New conversation links visible while collapsed', () => {
 		render(Sidebar);
 
-		const links = screen.getAllByRole('link', { name: 'New conversation' });
+		const links = screen.getAllByRole('link', { name: /^New conversation in / });
+		expect(links.map((a) => a.getAttribute('aria-label'))).toEqual([
+			'New conversation in Alpha',
+			'New conversation in Beta'
+		]);
 		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/p/a', '/p/b']);
+		expect(links.every((a) => a.getAttribute('title') === 'New conversation')).toBe(true);
 	});
 
 	it('toggles one project history open and closed with its triangle', async () => {
@@ -119,6 +126,25 @@ describe('Sidebar conversation histories', () => {
 		expect((toggle('Alpha') as HTMLButtonElement).disabled).toBe(false);
 	});
 
+	it('puts New conversation first among the icons in the project header', () => {
+		render(Sidebar);
+
+		const header = newConversation('Alpha').parentElement;
+		expect(header).not.toBeNull();
+		const controls = Array.from(header?.children ?? []).map(
+			(el) => el.getAttribute('aria-label') ?? el.textContent?.trim()
+		);
+		expect(controls).toEqual([
+			'Show conversations in Alpha',
+			'Alpha',
+			'New conversation in Alpha',
+			'Memory for Alpha',
+			'Settings for Alpha'
+		]);
+		// The old row beneath the header is gone.
+		expect(screen.queryByText('New conversation')).toBeNull();
+	});
+
 	it("keeps New conversation behaviour: resets that project's live view and closes the menu", async () => {
 		const reset = vi.fn();
 		const onnavigate = vi.fn();
@@ -126,7 +152,8 @@ describe('Sidebar conversation histories', () => {
 		state.live.reset = reset;
 		render(Sidebar, { onnavigate });
 
-		const [alpha, beta] = screen.getAllByRole('link', { name: 'New conversation' });
+		const alpha = newConversation('Alpha');
+		const beta = newConversation('Beta');
 		await fireEvent.click(beta);
 		expect(reset).not.toHaveBeenCalled();
 		expect(onnavigate).toHaveBeenCalledTimes(1);

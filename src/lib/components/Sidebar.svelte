@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import MessageSquarePlusIcon from '@lucide/svelte/icons/message-square-plus';
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -101,6 +102,16 @@
 					>
 						{project.name}
 					</a>
+					<!-- First and tinted, so it stands out from Memory and Settings. -->
+					<a
+						class="text-primary bg-primary/10 hover:bg-primary/20 flex size-7 items-center justify-center rounded-md"
+						href={resolve('/p/[projectId]', { projectId: project.id })}
+						title="New conversation"
+						aria-label="New conversation in {project.name}"
+						onclick={() => newConversation(project.id)}
+					>
+						<MessageSquarePlusIcon class="size-4" aria-hidden="true" />
+					</a>
 					<a
 						class="text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent flex size-7 items-center justify-center rounded-md"
 						href={resolve('/p/[projectId]/memory', { projectId: project.id })}
@@ -120,21 +131,9 @@
 						<SettingsIcon class="size-4" aria-hidden="true" />
 					</a>
 				</div>
-				<ul class="mt-0.5 pl-3">
-					<li>
-						<a
-							class="text-primary hover:bg-sidebar-accent flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm no-underline"
-							href={resolve('/p/[projectId]', { projectId: project.id })}
-							onclick={() => newConversation(project.id)}
-						>
-							<PlusIcon class="size-3.5" aria-hidden="true" />
-							New conversation
-						</a>
-					</li>
-				</ul>
 				<ul
 					id="history-{project.id}"
-					class="pl-3"
+					class="mt-0.5 pl-3"
 					aria-label="Conversations in {project.name}"
 					hidden={!open}
 				>
