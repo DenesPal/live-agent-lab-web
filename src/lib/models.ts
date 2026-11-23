@@ -44,6 +44,8 @@ export async function fetchModelIds(deps: FetchModelsDeps): Promise<string[]> {
 	try {
 		response = await deps.fetch(`${deps.apiBase}/v1/models`, {
 			headers: { Authorization: `Bearer ${deps.apiKey}` },
+			// "Refresh models" must reach the endpoint, not the HTTP cache.
+			cache: 'no-store',
 			signal
 		});
 		body = await response.text();

@@ -35,7 +35,9 @@ describe('ModelsState', () => {
 
 		await models.load(saved);
 		expect(f.urls).toHaveLength(1);
-		await models.load(saved, true);
+		const refresh = models.load(saved, true);
+		expect(models.ids).toEqual(['gpt-6-luna', 'gpt-live-1.1']); // same key: kept while refreshing
+		await refresh;
 		expect(f.urls).toHaveLength(2);
 		await models.load({ ...saved, openaiKey: 'key-2' });
 		expect(f.urls).toHaveLength(3);
@@ -70,6 +72,7 @@ describe('ModelsState', () => {
 		const first = models.load(saved);
 		const second = models.load({ ...saved, openaiKey: 'key-2' });
 		expect(models.status).toBe('loading');
+		expect(models.ids).toEqual([]);
 		f.release(1, JSON.stringify({ data: [{ id: 'new' }] }));
 		await second;
 		f.release(0, JSON.stringify({ data: [{ id: 'stale' }] }));

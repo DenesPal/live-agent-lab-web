@@ -56,6 +56,11 @@ export class ModelsState {
 		const abort = new AbortController();
 		this.#abort = abort;
 		const request = ++this.#request;
+		// Another key's models must not be offered (and saved) for this one while it loads.
+		if (target !== this.#for) {
+			this.ids = [];
+			this.source = '';
+		}
 		this.#for = target;
 		this.status = 'loading';
 		this.error = '';

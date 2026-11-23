@@ -64,6 +64,7 @@ describe('fetchModelIds', () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0].url).toBe('https://api.openai.com/v1/models');
 		expect(calls[0].init?.method).toBeUndefined();
+		expect(calls[0].init?.cache).toBe('no-store');
 		expect(new Headers(calls[0].init?.headers).get('Authorization')).toBe(`Bearer ${fakeKey}`);
 	});
 
@@ -94,7 +95,7 @@ describe('fetchModelIds timeout', () => {
 	it('gives up on an endpoint that never answers', async () => {
 		const stall = (_url: string, init?: RequestInit) =>
 			new Promise<Response>((_resolve, reject) =>
-				init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+				init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
 			);
 		await expect(
 			fetchModelIds({ fetch: stall, apiBase: 'https://x.test', apiKey: 'k', timeoutMs: 10 })
