@@ -123,6 +123,21 @@ const COVERS = 0.75;
 
 const isHeading = (line: string) => /^#{1,6}\s/.test(line);
 
+/** Words that flip a line's meaning when an edit adds them (English and Hungarian). */
+const NEGATIONS = new Set([
+	'not',
+	'no',
+	'never',
+	'don',
+	'dont',
+	'doesn',
+	'won',
+	'nem',
+	'ne',
+	'soha',
+	'sose'
+]);
+
 /** How likely `line` (its words) rewords the base line `bw`: word overlap, or covering most of it. */
 function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading: boolean): number {
 	const score = similarity(line, bw);
@@ -285,6 +300,8 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			// that only adds words neither version has (a new fact) is added.
 			const vw = words(version);
 			if ([...baseWords[i]].some((w) => !vw.has(w) && !currentWords.has(w) && f.w.has(w))) return;
+			// An edit that negates the line ("Do not deploy on Friday") overrules any rewording of it.
+			if ([...vw].some((w) => NEGATIONS.has(w) && !baseWords[i].has(w) && !f.w.has(w))) return;
 			if ([...f.w].some((w) => !baseWords[i].has(w) && !vw.has(w))) added.push(f.line);
 		});
 		if (added.length > 0) {
@@ -294,7 +311,16 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	}
 
 	// At one position: additions before a replaced range, the rewrite's before the other writer's.
-	const order = (h: Hunk, side: number) => [h.start, h.start === h.end ? 0 : 1, side];
+	// A new section from the rewrite goes after lines the other writer added to the section above.
+	const startsSection = (h: Hunk) => isHeading(h.lines.find((l) => l.trim()) ?? '');
+	const continuesSection = new Set(
+		ours.filter((o) => o.start === o.end && !startsSection(o)).map((o) => o.start)
+	);
+	const order = (h: Hunk, side: number) => {
+		const insertion = h.start === h.end;
+		const late = side === 0 && insertion && startsSection(h) && continuesSection.has(h.start);
+		return [h.start, insertion ? 0 : 1, late ? 2 : side];
+	};
 	const all = [
 		...kept.map((h) => ({ h, rewrite: true, key: order(h, 0) })),
 		...ours.map((h) => ({ h, rewrite: false, key: order(h, 1) }))

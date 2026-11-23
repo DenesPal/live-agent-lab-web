@@ -233,6 +233,22 @@ describe('mergeMemory', () => {
 		).toBe('- launch on Monday next week\n');
 	});
 
+	it('does not keep a rewording of a line negated meanwhile', () => {
+		expect(
+			mergeMemory(
+				'- Deploy on Friday\n- b\n',
+				'- Do not deploy on Friday\n- b\n',
+				'- Deploy on Friday at 5pm\n- b\n'
+			)
+		).toBe('- Do not deploy on Friday\n- b\n');
+	});
+
+	it('keeps a line added meanwhile in its section when the rewrite starts a new one there', () => {
+		expect(mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n', '## A\n- a1\n## B\n- b1\n')).toBe(
+			'## A\n- a1\n- a2\n## B\n- b1\n'
+		);
+	});
+
 	it('takes a long edit made meanwhile as the new version of its line', () => {
 		expect(
 			mergeMemory(
@@ -335,7 +351,7 @@ describe('mergeMemory', () => {
 		);
 		expect(
 			mergeMemory('# P\n\n- a\n', '# P\n\n- a\n\nUser para\n', '# P\n\n- a\n\n## New\n\n- n\n')
-		).toBe('# P\n\n- a\n\n## New\n\n- n\n\nUser para\n');
+		).toBe('# P\n\n- a\n\nUser para\n\n## New\n\n- n\n');
 	});
 
 	it('falls back to appending new lines for documents too large to diff', () => {
