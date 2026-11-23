@@ -110,6 +110,21 @@ ChatGPT/Claude-like layout:
   sent over the data channel. Every conversation starts unmuted.
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
+- **Cost** (#88): the read-only view's header ends with the conversation's
+  estimated cost (`≈ $0.54`); clicking it opens a breakdown (voice minutes
+  active/standby, reasoning and summary tokens per model with % cached and
+  reasoning tokens, web searches) and says it's an estimate from list prices
+  as of the table's date. The API reports usage, never a price, so the
+  dollars come from a price table in `src/lib/pricing.ts`, the one place to
+  update when prices or models change. A model missing from it is shown as
+  "not priced" and the total gets a `+`, never $0. Usage is saved as it
+  arrives (`usage` from GPT-Live in seconds; `backendUsage` from each
+  delegated `response.completed`, per model; `summaryUsage` from the stop
+  hook's reply, also when it turns out unusable), so the cost survives a
+  reload. The model names in the table are prices, not choices: models stay
+  settings. Conversations from before #88 are priced by voice time with the
+  default voice model, and say that tokens weren't recorded. Protocol details:
+  gpt-live-protocol.md §9.
 
 Built in #8: routes for the new or live conversation, `/c/[id]` (read-only
 past conversation) and `/settings` (project routes in §5). A live session survives navigating
@@ -142,7 +157,7 @@ storage interface so Google Drive or a backend can replace it later.
 | `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage, webSearch |
 | `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
-| `conversation` | id, projectId, startedAt, endedAt, summary, usage |
+| `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage |
 | `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
 | `issueDraft` | id, conversationId, repo, title, body, status, githubNumber? |
 

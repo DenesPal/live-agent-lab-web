@@ -170,7 +170,7 @@ guess the repository.
 | `session.output_transcript.delta` | assistant speech text | ✅ |
 | `session.usage.updated` (name as logged) | usage during the session | ✅ seen; ❓ exact name, check the log |
 | `response.event` | envelope for backend events, see §5 | ✅ |
-| `session.closed` | final usage | ✅ |
+| `session.closed` | final usage (seconds, §9) | ✅ |
 | `error` | errors | 💎 |
 
 ❓ The delta text field: the spike read `ev.delta ?? ev.text ?? ev.content`.
@@ -261,6 +261,35 @@ const r = await fetch(`${apiBase}/v1/models`, { headers: { Authorization: `Beare
 `/v1/responses` does, and that GPT-Live models (`gpt-live-…`) appear in it.
 Both are unverified: if either is wrong, the settings fall back to typing the
 model id.
+
+## 9. Usage and cost (#88)
+
+No call returns a price. The app estimates a conversation's cost from usage
+and a price table (`src/lib/pricing.ts`, dated; update it there). Checked
+2026-11-23.
+
+- ✅ **Voice:** `session.usage.updated` (about once a minute, cumulative) and
+  `session.closed` carry `usage` in **seconds**, not tokens. Real sessions
+  send `{ "active_seconds": 30, "paused_seconds": 0, "seconds": 30 }`;
+  Microsoft's GPT-Live reference shows only `{ "seconds": 128 }` (then all of
+  it counts as active). 💎 `gpt-live-1.1` (and `gpt-live-1`) cost $0.05 per
+  active minute and $0.02 per standby (paused) minute, billed per second. The
+  15 s billed at session creation is credited back later.
+- ❓ **Delegated reasoning:** billed separately at the reasoning model's token
+  rates. The token counts come in the `response.completed` (or
+  `response.incomplete` / `response.failed`) event inside `response.event`,
+  as the Responses API `usage`: `input_tokens`,
+  `input_tokens_details.cached_tokens`, `output_tokens`,
+  `output_tokens_details.reasoning_tokens`. ✅ `response.created` already
+  shows `"usage": null` and `tool_usage.web_search.num_requests`, but a
+  completed delegated response with usage filled in hasn't been logged yet.
+  The app counts each response id once.
+- 💎 **Web search:** $10 per 1,000 calls; the pages read are billed as input
+  tokens of the reasoning model.
+- ✅ **Stop hook:** the `/v1/responses` reply carries the same `usage` object.
+
+Not modelled: long-context rates (over 272K input tokens per request),
+cache-write surcharges, Batch/Flex/priority tiers.
 
 ## Logs of a real session from the browser's console
 

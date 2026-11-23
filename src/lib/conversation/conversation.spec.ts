@@ -525,6 +525,91 @@ describe('ConversationRecorder', () => {
 		expect((await t.store.listConversations())[0].usage).toEqual({ total_tokens: 7 });
 	});
 
+	it('records the voice model and saves usage as it arrives (#88)', async () => {
+		const t = await live();
+		expect(await t.store.getConversation('conv_1')).toMatchObject({
+			voiceModel: settings.voiceModel,
+			backendUsage: []
+		});
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		t.dc().receive({
+			type: 'session.usage.updated',
+			usage: { active_seconds: 60, paused_seconds: 0, seconds: 60 }
+		});
+		const done = (id: string, model?: string) => ({
+			type: 'response.event',
+			delegation_id: 'item_1',
+			event: {
+				type: 'response.completed',
+				response: {
+					id,
+					...(model && { model }),
+					usage: {
+						input_tokens: 1000,
+						input_tokens_details: { cached_tokens: 800 },
+						output_tokens: 50,
+						output_tokens_details: { reasoning_tokens: 20 }
+					},
+					tool_usage: { web_search: { num_requests: 1 } }
+				}
+			}
+		});
+		t.dc().receive(done('resp_1', 'gpt-6.1-terra'));
+		// The same response reported twice counts once.
+		t.dc().receive(done('resp_1', 'gpt-6.1-terra'));
+		// Without a model in the reply, the reasoning setting names it.
+		t.dc().receive(done('resp_2'));
+		// Events that don't end a response are ignored.
+		t.dc().receive({
+			type: 'response.event',
+			event: { type: 'response.created', response: { id: 'resp_3', usage: null } }
+		});
+		// Saved before the end, so a closed tab keeps it.
+		await Promise.resolve();
+		await new Promise((r) => setTimeout(r, 0));
+		const during = await t.store.getConversation('conv_1');
+		expect(during?.usage).toEqual({ active_seconds: 60, paused_seconds: 0, seconds: 60 });
+		expect(during?.backendUsage?.map((u) => [u.model, u.requests])).toEqual([
+			['gpt-6.1-terra', 1],
+			[settings.reasoningModel, 1]
+		]);
+
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed', usage: { active_seconds: 90, seconds: 90 } });
+		await stopping;
+		const saved = await t.store.getConversation('conv_1');
+		expect(saved?.usage).toEqual({ active_seconds: 90, seconds: 90 });
+		expect(saved?.backendUsage).toEqual([
+			{
+				model: 'gpt-6.1-terra',
+				requests: 1,
+				inputTokens: 1000,
+				cachedInputTokens: 800,
+				outputTokens: 50,
+				reasoningTokens: 20,
+				webSearchCalls: 1
+			},
+			{
+				model: settings.reasoningModel,
+				requests: 1,
+				inputTokens: 1000,
+				cachedInputTokens: 800,
+				outputTokens: 50,
+				reasoningTokens: 20,
+				webSearchCalls: 1
+			}
+		]);
+	});
+
+	it('does not bring back a conversation deleted while usage arrives (#88)', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		await t.store.deleteConversation('conv_1');
+		t.dc().receive({ type: 'session.usage.updated', usage: { seconds: 5 } });
+		await new Promise((r) => setTimeout(r, 0));
+		expect(await t.store.getConversation('conv_1')).toBeUndefined();
+	});
+
 	it('can only start once', async () => {
 		const t = await live();
 		await expect(t.recorder.start(settings, project)).rejects.toThrow(/already started/);

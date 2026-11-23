@@ -10,6 +10,7 @@ import {
 	transcriptText
 } from '#lib/prompts/summary.ts';
 import { redactText } from '#lib/redact.ts';
+import { addUsage, responseUsage } from '#lib/usage.ts';
 import {
 	GLOBAL_MEMORY,
 	type MemoryScope,
@@ -224,6 +225,31 @@ const lines = (text: string) =>
 
 const normalize = (text: string) => lines(text).join('\n');
 
+/**
+ * Adds a summary reply's token usage to the conversation, for the cost
+ * estimate (#88). Only the stop hook writes `summaryUsage`, one run at a time
+ * per conversation, so read-then-patch is safe. Best effort: the cost is
+ * informational and must not fail the summary.
+ */
+async function recordSummaryUsage(
+	store: Store,
+	conversationId: string,
+	reply: unknown,
+	model: string
+): Promise<void> {
+	const used = responseUsage(reply, model);
+	if (!used) return;
+	try {
+		const current = await store.getConversation(conversationId);
+		if (!current) return;
+		await store.updateConversation(conversationId, {
+			summaryUsage: addUsage(current.summaryUsage, used)
+		});
+	} catch {
+		// Leave the cost without this call rather than lose the summary.
+	}
+}
+
 export async function runStopHook(
 	deps: StopHookDeps,
 	conversationId: string,
@@ -282,6 +308,8 @@ export async function runStopHook(
 	} catch {
 		throw new StopHookError('The Responses API returned something other than JSON.');
 	}
+	// Billed even when the reply turns out unusable, so count it first (#88).
+	await recordSummaryUsage(store, conversationId, json, deps.model);
 	const problem = replyProblem(json);
 	if (problem) throw new StopHookError(problem);
 	const out = parseSummary(responseText(json));
