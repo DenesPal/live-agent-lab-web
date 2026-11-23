@@ -505,6 +505,42 @@ describe('mergeMemory', () => {
 				'## A\n- a1\n## C\n- c\n```\n# run\nmake\n```\n'
 			)
 		).toBe('## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n');
+		// Also when a heading elsewhere has the same text as the # line.
+		expect(
+			mergeMemory(
+				'# run\n## A\n- a1\n## C\n- c\n',
+				'# run\n## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n',
+				'# run\n## A\n- a1\n## C\n- c\n```\n# run\nmake\n```\n'
+			)
+		).toBe('# run\n## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n');
+		// A heading both added still repeats next to a plain line with its text.
+		expect(
+			mergeMemory(
+				'## A\n```\n### x\n```\n',
+				'## A\n```\n### x\n```\n## B\n### x\n- b\n',
+				'## A\n```\n### x\n```\n## C\n### x\n- c\n'
+			)
+		).toBe('## A\n```\n### x\n```\n## C\n### x\n- c\n## B\n### x\n- b\n');
+	});
+
+	it('drops a moved heading, not a code line with its text, when the move is blocked (#65)', () => {
+		const base = '# run\n- r\n## A\n- a\n## B\n- b1\n- b2\n- b3\n';
+		const current = base.replace('- r\n', '- r2\n');
+		const kept = '# run\n- r2\n## A\n- a\n';
+		expect(
+			mergeMemory(
+				base,
+				current,
+				'## A\n- a\n```\n# run\nmake\n```\n## B\n- b1\n- b2\n- b3\n# run\n- r\n'
+			)
+		).toBe(`${kept}\`\`\`\n# run\nmake\n\`\`\`\n## B\n- b1\n- b2\n- b3\n`);
+		expect(
+			mergeMemory(
+				base,
+				current,
+				'## A\n- a\n## B\n- b1\n- b2\n- b3\n# run\n- r\n```\n# run\nmake\n```\n'
+			)
+		).toBe(`${kept}## B\n- b1\n- b2\n- b3\n\`\`\`\n# run\nmake\n\`\`\`\n`);
 	});
 
 	it('treats a # line in a code block as a plain line when pairing rewordings (#65)', () => {

@@ -214,8 +214,10 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	if (same(b, p) || same(c, p)) return finish(c);
 
 	const lb = headingLevels(b);
-	const ours = diffLines(b, c, headingLevels(c));
-	const theirs = diffLines(b, p, headingLevels(p));
+	const lc = headingLevels(c);
+	const lp = headingLevels(p);
+	const ours = diffLines(b, c, lc);
+	const theirs = diffLines(b, p, lp);
 	if (!ours || !theirs) {
 		// Too large to diff: keep the current document and append the rewrite's new lines.
 		const known = new Set([...b, ...c]);
@@ -417,24 +419,40 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	// applied. Each line may appear as often as both sides' changes to its
 	// count allow (copies both added count once, except headings, which
 	// repeat across sections); extra copies the rewrite put in are dropped.
-	// Blank lines are left alone.
-	const headings = new Set(out.filter((o) => isHeading(o.level)).map((o) => o.text));
-	const extra = new Map<string, number>();
+	// Headings and other lines with the same text are counted apart. Blank
+	// lines are left alone.
+	const plain = (lines: readonly string[], levels: readonly number[]) =>
+		counts(lines.filter((_, i) => !isHeading(levels[i])));
+	const [pb, pc, pp] = [plain(b, lb), plain(c, lc), plain(p, lp)];
+	const outHeadings = counts(out.filter((o) => isHeading(o.level)).map((o) => o.text));
+	// Per text: extra heading copies, extra other copies, and any rest, which only a line
+	// fenced or unfenced between the documents can leave. When a kind's extra copies aren't
+	// the rewrite's, they stay: a duplicate is better than dropping another line instead.
+	const extra = new Map<string, { heading: number; plain: number; rest: number }>();
 	for (const [text, n] of counts(out.map((o) => o.text))) {
 		if (!text.trim()) continue;
-		const before = nb.get(text) ?? 0;
-		const dc = (nc.get(text) ?? 0) - before;
-		const dp = (np.get(text) ?? 0) - before;
-		const both = dc > 0 && dp > 0 && !headings.has(text) ? Math.min(dc, dp) : 0;
-		const target = Math.max(0, before + dc + dp - both);
-		if (n > target) extra.set(text, n - target);
+		const [b0, c0, p0] = [nb, nc, np].map((m) => m.get(text) ?? 0);
+		const [pb0, pc0, pp0] = [pb, pc, pp].map((m) => m.get(text) ?? 0);
+		const both = pc0 > pb0 && pp0 > pb0 ? Math.min(pc0 - pb0, pp0 - pb0) : 0;
+		const headingTarget = Math.max(0, c0 - pc0 + (p0 - pp0) - (b0 - pb0));
+		const plainTarget = Math.max(0, pc0 + pp0 - pb0 - both);
+		const excess = n - Math.max(0, c0 + p0 - b0 - both);
+		if (excess <= 0) continue;
+		const outHeading = outHeadings.get(text) ?? 0;
+		const heading = Math.min(excess, Math.max(0, outHeading - headingTarget));
+		const plainExtra = Math.min(excess - heading, Math.max(0, n - outHeading - plainTarget));
+		extra.set(text, { heading, plain: plainExtra, rest: excess - heading - plainExtra });
 	}
 	const drop = new Set<number>();
-	for (let i = out.length - 1; i >= 0; i--) {
-		const left = extra.get(out[i].text) ?? 0;
-		if (left > 0 && out[i].rewrite) {
-			drop.add(i);
-			extra.set(out[i].text, left - 1);
+	for (const pass of ['by kind', 'rest'] as const) {
+		for (let i = out.length - 1; i >= 0; i--) {
+			const e = extra.get(out[i].text);
+			if (!e || !out[i].rewrite || drop.has(i)) continue;
+			const key = pass === 'rest' ? 'rest' : isHeading(out[i].level) ? 'heading' : 'plain';
+			if (e[key] > 0) {
+				drop.add(i);
+				e[key]--;
+			}
 		}
 	}
 	return finish(out.filter((_, i) => !drop.has(i)).map((o) => o.text));
