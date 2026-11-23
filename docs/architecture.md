@@ -389,8 +389,8 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   and one or two pages, name the source site in a few words and not read
   URLs aloud. ❗ There is no setting to turn it off yet: if the configured
   reasoning model or the OpenAI project rejects `web_search`, every session
-  create fails. A per-settings toggle is a follow-up (kept out of #38 to
-  avoid clashing with the settings work in #37).
+  create fails. A setting to turn it off is #52 (kept out of #38 to avoid
+  clashing with the settings work in #37).
 - **Untrusted pages:** page text reaches a model that also holds private
   memory, private repo access and write tools (`issue_write`,
   `save_memory`), and can send data out by opening a URL. The backend prompt
