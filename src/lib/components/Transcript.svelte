@@ -68,9 +68,11 @@
 
 	function onScroll() {
 		if (!container) return;
-		const top = container.scrollTop;
 		const height = container.scrollHeight;
 		const view = container.clientHeight;
+		// Safari reports positions past either end while bouncing (overscroll); clamp them, or the
+		// bounce back from below the bottom reads as the reader scrolling up.
+		const top = Math.min(Math.max(container.scrollTop, 0), Math.max(0, height - view));
 		const gap = fromBottom(container);
 		// Any move up by the reader leaves the bottom, even a pixel, so the next words don't snap it
 		// back. A taller view or shorter content also moves the position up (clamped to the new

@@ -31,15 +31,18 @@ function said(text: string, seq = 0): TranscriptFragment {
 /** jsdom has no layout: give the scroller a 100px view over `height()` px of content. */
 function fakeGeometry(el: HTMLElement, height: () => number, view: () => number = () => 100) {
 	let top = 0;
+	let bounce: number | undefined;
 	Object.defineProperties(el, {
 		clientHeight: { configurable: true, get: view },
 		scrollHeight: { configurable: true, get: height },
 		scrollTop: {
 			configurable: true,
-			get: () => Math.max(0, Math.min(top, height() - view())),
+			get: () => bounce ?? Math.max(0, Math.min(top, height() - view())),
 			set: (v: number) => (top = Math.max(0, Math.min(v, height() - view())))
 		}
 	});
+	/** Safari's overscroll: report a position past the end, as during a bounce (undefined ends it). */
+	return (v: number | undefined) => (bounce = v);
 }
 
 describe('Transcript', () => {
@@ -94,7 +97,7 @@ describe('Transcript', () => {
 			let viewHeight = 100;
 			const view = render(Transcript, { fragments: [said('Hello')], live: true });
 			const scroller = view.container.querySelector<HTMLElement>('[aria-live]')!;
-			fakeGeometry(
+			const bounce = fakeGeometry(
 				scroller,
 				() => height,
 				() => viewHeight
@@ -104,6 +107,7 @@ describe('Transcript', () => {
 			return {
 				...view,
 				scroller,
+				bounce,
 				/** Content height changes from layout alone, e.g. text wrapping in a narrower window. */
 				reflow: (h: number) => (height = h),
 				/** The view gets taller or shorter, e.g. a panel above closes or opens. */
@@ -211,6 +215,17 @@ describe('Transcript', () => {
 			expect(jump()).toBeNull();
 			await grow('Hello there, friend');
 			expect(scroller.scrollTop).toBe(550);
+		});
+
+		it('keeps following through an overscroll bounce at the bottom', async () => {
+			const { scroller, bounce, grow } = await liveTranscript();
+			for (const top of [420, 410, undefined]) {
+				bounce(top);
+				await fireEvent.scroll(scroller);
+			}
+			expect(jump()).toBeNull();
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(600);
 		});
 
 		it('stays unpinned on a sideways scroll near the bottom', async () => {
