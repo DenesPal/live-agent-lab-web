@@ -197,7 +197,15 @@
 	 * Touch momentum only counts towards the bottom: after a flick up it can't re-pin.
 	 */
 	function onTouchEnd(e: TouchEvent) {
-		if (e.touches.length > 0) return;
+		const rest = [...e.touches];
+		if (rest.length > 0) {
+			// The tracked finger lifted: hand over to a finger still down, keeping the direction.
+			if (!rest.some((t) => t.identifier === touchId)) {
+				touchId = rest[0].identifier;
+				touchY = rest[0].clientY;
+			}
+			return;
+		}
 		if (touching && !touchTowardsTop) noteIntent(TOUCH_MOMENTUM_MS);
 		touching = false;
 	}

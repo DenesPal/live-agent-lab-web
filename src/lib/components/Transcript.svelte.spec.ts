@@ -313,6 +313,24 @@ describe('Transcript', () => {
 				expect(jump()).not.toBeNull();
 			});
 
+			it('follows the remaining finger after the tracked one lifts', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					const both = [
+						{ identifier: 1, clientY: 100 },
+						{ identifier: 2, clientY: 100 }
+					];
+					await fireEvent.touchStart(scroller, { touches: [both[0]] });
+					await fireEvent.touchStart(scroller, { touches: both });
+					// The first finger lifts; the second now moves up the screen (content down).
+					await fireEvent.touchEnd(scroller, { touches: [both[1]] });
+					await fireEvent.touchMove(scroller, { touches: [{ identifier: 2, clientY: 40 }] });
+					await fireEvent.touchEnd(scroller);
+					vi.advanceTimersByTime(300);
+				});
+				expect(jump()).toBeNull();
+			});
+
 			it('does not resume right after a scrollbar drag up', async () => {
 				const { scroller, grow } = await liveTranscript();
 				await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
