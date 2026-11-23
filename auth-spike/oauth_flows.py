@@ -8,13 +8,13 @@ README's sources. Every value can be overridden from the command line.
 from __future__ import annotations
 
 import html
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import secrets
 import threading
 import time
 import urllib.parse
 import webbrowser
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import common
 from common import Report, http, mask  # noqa: F401 - `http` is the urllib helper
@@ -39,10 +39,15 @@ def browser_pkce_login(
     timeout_s: int = 300,
     redirect_host: str = "localhost",
     token_extra: Optional[dict[str, str]] = None,
+    expected_client_id: Optional[str] = None,
+    on_client_id: Optional[Callable[[str], None]] = None,
 ) -> Optional[dict[str, Any]]:
     """Returns the token response. If the callback carried a `client_id`
     (dynamic client registration), it is used for the code exchange and
-    returned as tokens["_issued_client_id"]."""
+    returned as tokens["_issued_client_id"]. With `expected_client_id` (a
+    returning sign-in), a different issued ID stops the login before the
+    exchange. `on_client_id` gets an accepted issued ID before the exchange,
+    so it can be saved even if the exchange then fails."""
     verifier, challenge = common.make_pkce()
     state = secrets.token_urlsafe(32)
     redirect_uri = f"http://{redirect_host}:{port}{callback_path}"
@@ -60,8 +65,28 @@ def browser_pkce_login(
 
     result: dict[str, str] = {}
     got = threading.Event()
+    lock = threading.Lock()
+
+    def accept(q: dict[str, str]) -> str:
+        """Take a callback only if it belongs to this attempt and is complete.
+        Returns "ok", "error" (matching OAuth error) or a reason it was ignored."""
+        if q.get("state") != state:
+            return "ignored: state does not match this login attempt (an older tab?)"
+        if "error" in q:
+            kind = "error"
+        elif q.get("code"):
+            kind = "ok"
+        else:
+            return "ignored: neither a code nor an error"
+        with lock:
+            if not got.is_set():
+                result.update(q)
+                got.set()
+        return kind
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # an idle pre-opened browser connection can't hold the server
+
         def do_GET(self) -> None:  # noqa: N802 - stdlib name
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path != callback_path:
@@ -69,22 +94,23 @@ def browser_pkce_login(
                 self.end_headers()
                 return
             q = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
-            result.update(q)
-            ok = "code" in q
-            self.send_response(200)
+            outcome = accept(q)
+            self.send_response(200 if outcome in ("ok", "error") else 400)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            msg = "Login received. You can close this tab and go back to the terminal." if ok else (
-                f"Login failed: {html.escape(q.get('error', '?'))} {html.escape(q.get('error_description', ''))}"
-            )
+            if outcome == "ok":
+                msg = "Login received. You can close this tab and go back to the terminal."
+            elif outcome == "error":
+                msg = f"Login failed: {html.escape(q.get('error', '?'))} {html.escape(q.get('error_description', ''))}"
+            else:
+                msg = html.escape(f"Callback {outcome}. The terminal is still waiting.")
             self.wfile.write(f"<!doctype html><title>auth spike</title><p>{msg}</p>".encode())
-            got.set()
 
         def log_message(self, *args: Any) -> None:  # keep codes out of the terminal
             pass
 
     try:
-        server = HTTPServer((common.BIND_HOST, port), Handler)
+        server = ThreadingHTTPServer((common.BIND_HOST, port), Handler)
     except OSError as e:
         report.add(
             "Start localhost callback server",
@@ -94,6 +120,8 @@ def browser_pkce_login(
             "a different port only works if the OAuth client allows that redirect URI.",
         )
         return None
+    server.daemon_threads = True
+    server.block_on_close = False  # don't wait for idle handler threads on close
     threading.Thread(target=server.serve_forever, daemon=True).start()
     report.add("Start localhost callback server", "PASS", None, f"listening on {redirect_uri}")
 
@@ -105,24 +133,25 @@ def browser_pkce_login(
     print(f"Waiting up to {timeout_s // 60} min for the redirect to {redirect_uri} …")
     print("(If the browser ends on an error page instead, paste that page's full URL here and press Enter.)")
 
-    pasted: dict[str, str] = {}
-
     def read_paste() -> None:
-        try:
-            line = input().strip()
-        except EOFError:
-            return
-        if line:
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(line).query)
-            pasted.update({k: v[0] for k, v in q.items()})
-            got.set()
+        while not got.is_set():
+            try:
+                line = input().strip()
+            except EOFError:
+                return
+            if not line:
+                continue
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(line).query).items()}
+            outcome = accept(q)
+            if outcome not in ("ok", "error"):
+                print(f"Pasted URL {outcome}. Paste the URL from this attempt's redirect.")
 
     threading.Thread(target=read_paste, daemon=True).start()
     got.wait(timeout_s)
     server.shutdown()
-    result = result or pasted
+    server.server_close()
 
-    if not result:
+    if not got.is_set():
         report.add("Receive authorization code", "FAIL", None, "Timed out with no redirect.")
         return None
     if "error" in result:
@@ -133,12 +162,19 @@ def browser_pkce_login(
             f"error={result.get('error')} {result.get('error_description', '')}",
         )
         return None
-    if result.get("state") != state:
-        report.add("Receive authorization code", "FAIL", None, "state mismatch, refusing the code")
-        return None
     common.register_secret(result.get("code"))
     issued = result.get("client_id")
     common.register_id(issued)
+    if issued and expected_client_id and issued != expected_client_id:
+        report.add(
+            "Receive authorization code",
+            "FAIL",
+            None,
+            "the redirect returned a different client_id than the saved one; code not exchanged",
+        )
+        return None
+    if issued and on_client_id:
+        on_client_id(issued)
     report.add(
         "Receive authorization code",
         "PASS",
@@ -214,15 +250,22 @@ def device_code_login(
     print("=" * 60)
     print(f"Polling every {interval:g} s for up to {timeout_s // 60} min. Ctrl-C to stop.\n")
 
-    deadline = time.time() + timeout_s
+    deadline = time.monotonic() + timeout_s
     poll: Optional[dict[str, Any]] = None
     last_status: Optional[int] = None
-    while time.time() < deadline:
-        time.sleep(interval)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(interval, remaining))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         r = http(
             "POST",
             f"{issuer}/api/accounts/deviceauth/token",
             json_body={"device_auth_id": device_auth_id, "user_code": user_code},
+            timeout=min(30.0, remaining),
         )
         if r.status in (403, 404):  # still pending
             if r.status != last_status:

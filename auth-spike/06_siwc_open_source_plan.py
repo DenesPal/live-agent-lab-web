@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import sys
 import uuid
 from pathlib import Path
 
@@ -49,9 +50,15 @@ def _shown(path: Path) -> str:
 
 
 def load_state() -> dict[str, str]:
-    if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    return {}
+    if not STATE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        sys.exit(f"{_shown(STATE_FILE)} is unreadable. Delete it to start a new registration.")
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
 
 def save_state(state: dict[str, str]) -> None:
@@ -86,6 +93,16 @@ def main() -> None:
     extra = {"resource": RESOURCE, "nonce": nonce, "ext_agent_host_id": host_id}
     if not saved_client:
         extra["agent_name_hint"] = opts.app_name
+    issued: list[str] = []
+
+    def keep_client_id(client_id: str) -> None:
+        """Save a newly issued client ID before the exchange, so a failed exchange doesn't lose it."""
+        issued.append(client_id)
+        if client_id != state.get("client_id"):
+            state["client_id"] = client_id
+            save_state(state)
+            report.info("Saved issued client_id", f"{common.mask_id(client_id)} in {_shown(STATE_FILE)}")
+
     tokens = oauth_flows.browser_pkce_login(
         report=report,
         client_id=saved_client or "dynamic_agent_client",
@@ -98,6 +115,8 @@ def main() -> None:
         open_browser=not opts.no_browser,
         redirect_host="127.0.0.1",  # the docs require 127.0.0.1; "localhost" is rejected
         token_extra={"resource": RESOURCE},
+        expected_client_id=saved_client,
+        on_client_id=keep_client_id,
     )
     if not tokens:
         if saved_client:
@@ -105,14 +124,8 @@ def main() -> None:
         report.finish()
         return
 
-    issued = tokens.pop("_issued_client_id", None)
-    if issued and issued != saved_client:
-        if saved_client:
-            report.add("Client ID unchanged on re-authorization", "FAIL", None, "the redirect returned a different client_id")
-        state["client_id"] = issued
-        save_state(state)
-        report.info("Saved issued client_id", f"{common.mask_id(issued)} in {_shown(STATE_FILE)}")
-    elif not issued and not saved_client:
+    tokens.pop("_issued_client_id", None)
+    if not issued and not saved_client:
         report.add("Dynamic registration returned a client_id", "WARN", None, "the redirect had no client_id parameter")
 
     granted = str(tokens.get("scope", ""))

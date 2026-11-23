@@ -75,7 +75,7 @@ docker run --rm -it \
 
 What each flag is for:
 
-- `-p 127.0.0.1:1455:1455`: the browser login in 03 (and 05) redirects your
+- `-p 127.0.0.1:1455:1455`: the browser login in 03 (and 06) redirects your
   normal browser to `http://localhost:1455/auth/callback`. This forwards it
   into the container, reachable from your machine only. The image sets
   `SPIKE_BIND_HOST=0.0.0.0` so the callback server can receive it.
@@ -140,14 +140,14 @@ python3 01_api_key.py --help     # every script takes the same check options
 
 ## Run order
 
-| #   | Script                         | Sign-in                                                             | You do                                                                          |
-| --- | ------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1   | `01_api_key.py`                | Platform API key (control)                                          | `export OPENAI_API_KEY=…` or paste at the hidden prompt                         |
-| 2   | `02_codex_cli_login.py`        | Reuses the official Codex CLI login                                 | `codex login` (or `codex login --device-auth`) first                            |
-| 3   | `03_chatgpt_browser_oauth.py`  | Browser "Sign in with ChatGPT", OAuth + PKCE, Codex client          | sign in in the browser tab it opens                                             |
-| 4   | `04_chatgpt_device_code.py`    | Device code, Codex client                                           | open the page it prints, type the code                                          |
-| 5   | `05_siwc_registered_client.py` | SIWC with your own client ID                                        | not available: OpenAI offers SIWC client IDs only to select commercial partners |
-| 6   | `06_siwc_open_source_plan.py`  | SIWC "ChatGPT plan usage" for open-source apps (own dynamic client) | sign in in the browser, keep "Use your ChatGPT plan" on                         |
+| #   | Script                         | Sign-in                                                             | You do                                                                     |
+| --- | ------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 1   | `01_api_key.py`                | Platform API key (control)                                          | `export OPENAI_API_KEY=…` or paste at the hidden prompt                    |
+| 2   | `02_codex_cli_login.py`        | Reuses the official Codex CLI login                                 | `codex login` (or `codex login --device-auth`) first                       |
+| 3   | `03_chatgpt_browser_oauth.py`  | Browser "Sign in with ChatGPT", OAuth + PKCE, Codex client          | sign in in the browser tab it opens                                        |
+| 4   | `04_chatgpt_device_code.py`    | Device code, Codex client                                           | open the page it prints, type the code                                     |
+| 5   | `05_siwc_registered_client.py` | SIWC with your own client ID                                        | stub, records SKIP: OpenAI offers these client IDs only to select partners |
+| 6   | `06_siwc_open_source_plan.py`  | SIWC "ChatGPT plan usage" for open-source apps (own dynamic client) | sign in in the browser, keep "Use your ChatGPT plan" on                    |
 
 Start with 01: if it fails, the payloads or network are wrong and the rest
 tells you nothing. Then 02, the safest ChatGPT test, since the official
@@ -174,9 +174,11 @@ Useful options (all scripts):
   in the browser (`pc.localDescription.sdp`), if the server rejects the
   generated one with a 400.
 - `--extra-live-url URL` (repeatable): also POST the GPT-Live payload there.
+  Only `https://` URLs (or `http://` to localhost) are used; requests never
+  follow redirects, so a token can't be forwarded to another host.
 - `--probe-backend`: also POST to two _guessed_ chatgpt.com URLs. Off by
   default; see the terms section.
-- `--save PATH` (03, 04, 05): keep the tokens in a 0600 file outside the repo,
+- `--save PATH` (03, 04): keep the tokens in a 0600 file outside the repo,
   so `02_codex_cli_login.py --auth-file PATH` can re-run the checks without
   logging in again.
 
@@ -188,11 +190,13 @@ Every credential gets the same list, in this order:
    issuer, audience, scopes, expiry, plan type and masked account ID.
 2. **Public model list**: `GET https://api.openai.com/v1/models`. Lists the
    live/realtime/audio models and whether the requested live model is there.
-3. **ChatGPT backend model list** (ChatGPT tokens only):
+3. **ChatGPT backend model list** (Codex-client tokens, 02–04, only):
    `GET https://chatgpt.com/backend-api/codex/models`.
-4. **Text control** (ChatGPT tokens only): one tiny "Say OK" request to
-   `POST https://chatgpt.com/backend-api/codex/responses`. It uses a sliver
-   of your Codex quota. `--skip-responses` turns it off.
+4. **Text control**: one tiny "Say OK" request. For 02–04 it goes to
+   `POST https://chatgpt.com/backend-api/codex/responses`; for 06 to the
+   public `POST https://api.openai.com/v1/responses` that OpenAI documents
+   for plan tokens. It uses a sliver of your plan quota. `--skip-responses`
+   turns it off.
 5. **Realtime client secret**: `POST /v1/realtime/client_secrets`. If one is
    minted, it then opens a WebRTC call with it at `POST /v1/realtime/calls`,
    because minting alone has been seen to pass with tokens that then fail.
@@ -207,7 +211,9 @@ Every credential gets the same list, in this order:
 
 How to read a result:
 
-- `PASS`: the call returned 2xx.
+- `PASS`: the call returned 2xx and the response confirms it: a session id
+  or answer SDP for sessions, a `response.completed` event for the text
+  check. A 2xx without that is a `WARN`.
 - `WARN` with 400/422: the request got past authentication into validation,
   so auth is probably fine and the payload or SDP isn't. Try `--sdp-file`.
 - `FAIL` 401: token rejected. 403: authenticated but not allowed (scope,
@@ -268,8 +274,9 @@ Two ways to look, both on your machine (untested suggestions):
   Codex's client ID, or the undocumented `chatgpt.com/backend-api` routes,
   from a web app for other people is impersonating another client, and
   pooling or sharing ChatGPT accounts is called out as likely to break the
-  usage policies. The sanctioned route for a third-party app is SIWC with its
-  own registered client (05).
+  usage policies. The sanctioned routes for a third-party app are SIWC with
+  its own registered client (05, partners only) and, for open-source and
+  local apps, the dynamic registration that 06 tests.
 - **`--probe-backend` posts to guessed, undocumented ChatGPT URLs.** That's
   probing a private API. It's opt-in for that reason.
 - None of the ChatGPT paths come with an SLA, and OpenAI can change or block

@@ -23,6 +23,7 @@ import re
 import secrets
 import ssl
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -237,6 +238,30 @@ def _ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def check_url(url: str) -> Optional[str]:
+    """Credentials only go over https; plain http only to loopback (local mocks)."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme == "https" and parsed.hostname:
+        return None
+    if parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS:
+        return None
+    return f"refused {parsed.scheme or '(no scheme)'}://{parsed.hostname or '?'}: only https, or http to localhost"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow redirects: urllib would resend Authorization to the new origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=_ssl_context()))
+
+
 def http(
     method: str,
     url: str,
@@ -248,6 +273,9 @@ def http(
     timeout: float = 30,
     max_body: int = 500_000,
 ) -> HttpResult:
+    refused = check_url(url)
+    if refused:
+        return HttpResult(None, {}, "", error=refused)
     hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     hdrs.update(headers or {})
     body: Optional[bytes] = data
@@ -259,12 +287,19 @@ def http(
         hdrs["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+        with _opener().open(req, timeout=timeout) as resp:  # noqa: S310 - scheme checked above
             raw = resp.read(max_body)
             return HttpResult(resp.status, dict(resp.headers.items()), raw.decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
-        raw = e.read(max_body) if e.fp else b""
-        return HttpResult(e.code, dict(e.headers.items()) if e.headers else {}, raw.decode("utf-8", "replace"))
+        # 3xx lands here too, since redirects are not followed.
+        hdr = dict(e.headers.items()) if e.headers else {}
+        try:
+            raw = e.read(max_body) if e.fp else b""
+        except (OSError, ValueError) as read_err:
+            return HttpResult(e.code, hdr, "", error=f"HTTP {e.code}; body unreadable ({type(read_err).__name__})")
+        finally:
+            e.close()
+        return HttpResult(e.code, hdr, raw.decode("utf-8", "replace"))
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         return HttpResult(None, {}, "", error=f"{type(e).__name__}: {e}")
 
@@ -306,16 +341,17 @@ def decode_jwt(token: Optional[str]) -> Optional[dict[str, Any]]:
     payload = token.split(".")[1]
     payload += "=" * (-len(payload) % 4)
     try:
-        return json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+        claims = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
     except (ValueError, UnicodeDecodeError):
         return None
+    return claims if isinstance(claims, dict) else None
 
 
 def account_id_from_tokens(*tokens: Optional[str]) -> Optional[str]:
     for t in tokens:
-        claims = decode_jwt(t) or {}
-        acct = (claims.get(AUTH_CLAIM) or {}).get("chatgpt_account_id")
-        if acct:
+        auth = (decode_jwt(t) or {}).get(AUTH_CLAIM)
+        acct = auth.get("chatgpt_account_id") if isinstance(auth, dict) else None
+        if isinstance(acct, str) and acct:
             return acct
     return None
 
@@ -353,11 +389,13 @@ def exchange_code(
     form.update(extra or {})
     r = http("POST", token_url, form=form)
     tokens = r.json() if r.ok else None
-    if not tokens or not tokens.get("access_token"):
-        report.add("Exchange authorization code for tokens", "FAIL", r.status, r.excerpt())
+    if isinstance(tokens, dict):
+        for k in ("access_token", "id_token", "refresh_token"):
+            if isinstance(tokens.get(k), str):
+                register_secret(tokens[k])
+    if not valid_token_response(tokens):
+        report.add("Exchange authorization code for tokens", "FAIL", r.status, token_error_summary(r))
         return None
-    for k in ("access_token", "id_token", "refresh_token"):
-        register_secret(tokens.get(k))
     report.add(
         "Exchange authorization code for tokens",
         "PASS",
@@ -373,6 +411,36 @@ def exchange_code(
         ),
     )
     return tokens
+
+
+def valid_token_response(tokens: Any) -> bool:
+    """A JSON object with a non-empty string access_token; other token fields strings if present."""
+    if not isinstance(tokens, dict):
+        return False
+    if not isinstance(tokens.get("access_token"), str) or not tokens["access_token"]:
+        return False
+    return all(tokens.get(k) is None or isinstance(tokens.get(k), str) for k in ("id_token", "refresh_token"))
+
+
+_TOKEN_ERROR_FIELDS = ("error", "error_description", "code", "message", "type")
+
+
+def token_error_summary(r: HttpResult) -> str:
+    """For token endpoints: never the body, only allowlisted error fields, redacted and capped."""
+    if r.error:
+        return r.error
+    data = r.json()
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        data = {**data["error"], "error": data["error"].get("code") or data["error"].get("type")}
+    fields = []
+    if isinstance(data, dict):
+        for k in _TOKEN_ERROR_FIELDS:
+            v = data.get(k)
+            if isinstance(v, (str, int)) and v != "":
+                fields.append(f"{k}: {redact(str(v))[:300]}")
+    if not fields:
+        return "(response body withheld: token endpoint, no recognised error fields)"
+    return "\n".join(fields)
 
 
 def save_tokens(path_str: Optional[str], tokens: dict[str, Any], account_id: Optional[str]) -> None:
@@ -397,10 +465,22 @@ def save_tokens(path_str: Optional[str], tokens: dict[str, Any], account_id: Opt
         },
         "last_refresh": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)  # also tighten a file that already existed
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    # Write a 0600 temp file next to it, then swap it in, so a failed write
+    # never leaves an existing login half-written.
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     print(f"Tokens saved to {path} (mode 0600). Re-check later with 02_codex_cli_login.py --auth-file {path}")
 
 
@@ -665,18 +745,36 @@ def _responses_call(report: Report, name: str, url: str, headers: dict[str, str]
     if not r.ok:
         report.add(name, "FAIL", r.status, r.excerpt())
         return
-    text = "".join(re.findall(r'"delta"\s*:\s*"([^"]*)"', r.body))
-    done = "response.completed" in r.body
-    failed = re.search(r'"type"\s*:\s*"(response\.failed|response\.incomplete|error)"', r.body)
-    if failed:
-        report.add(name, "FAIL", r.status, f"stream ended with {failed.group(1)}:\n" + redact(r.body)[-1200:])
-        return
-    report.add(
-        name,
-        "PASS" if done else "WARN",
-        r.status,
-        f"model said: {text[:80]!r}" + ("" if done else "\n(no response.completed event seen)"),
+    events = _sse_events(r.body)
+    text = "".join(str(e.get("delta", "")) for e in events if e.get("type") == "response.output_text.delta")
+    terminal = next(
+        (e.get("type") for e in reversed(events) if e.get("type") in _TERMINAL_EVENTS),
+        None,
     )
+    if terminal == "response.completed":
+        report.add(name, "PASS", r.status, f"model said: {text[:80]!r}")
+    elif terminal:
+        report.add(name, "FAIL", r.status, f"stream ended with {terminal}:\n" + redact(r.body)[-1200:])
+    else:
+        report.add(name, "WARN", r.status, f"stream ended without a terminal event; model said: {text[:80]!r}")
+
+
+_TERMINAL_EVENTS = {"response.completed", "response.failed", "response.incomplete", "error"}
+
+
+def _sse_events(body: str) -> list[dict[str, Any]]:
+    """The JSON `data:` payloads of a server-sent event stream, in order."""
+    events: list[dict[str, Any]] = []
+    for line in body.splitlines():
+        if not line.startswith("data:"):
+            continue
+        try:
+            payload = json.loads(line[5:].strip())
+        except ValueError:
+            continue
+        if isinstance(payload, dict):
+            events.append(payload)
+    return events
 
 
 def check_realtime_client_secret(cred: Credential, report: Report, opts: argparse.Namespace, sdp: str) -> None:
@@ -688,8 +786,10 @@ def check_realtime_client_secret(cred: Credential, report: Report, opts: argpars
         json_body={"session": {"type": "realtime", "model": opts.realtime_model}},
     )
     data = r.json() if r.ok else None
-    value = (data or {}).get("value") or ((data or {}).get("client_secret") or {}).get("value")
-    if not value:
+    data = data if isinstance(data, dict) else {}
+    nested = data.get("client_secret")
+    value = data.get("value") or (nested.get("value") if isinstance(nested, dict) else None)
+    if not isinstance(value, str) or not value:
         report.add("Mint a Realtime client secret", "FAIL", r.status, r.excerpt())
         return
     register_secret(value)
@@ -735,7 +835,12 @@ def _explain(r: HttpResult) -> str:
 def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespace, sdp: str) -> None:
     models = opts.live_models or [DEFAULT_LIVE_MODEL] + (["gpt-live-1-codex"] if cred.kind == "chatgpt_oauth" else [])
     urls = [(f"{API_BASE}/v1/live/sessions", "documented")]
-    urls += [(u, "from --extra-live-url") for u in opts.extra_live_url]
+    for u in opts.extra_live_url:
+        refused = check_url(u)
+        if refused:
+            report.add(f"Extra live URL {u}", "SKIP", None, refused)
+        else:
+            urls.append((u, "from --extra-live-url"))
     if opts.probe_backend and cred.kind == "chatgpt_oauth":
         urls += [
             (f"{CHATGPT_BACKEND}/live/sessions", "GUESS"),
@@ -754,9 +859,12 @@ def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespa
             }
             r = http("POST", url, headers=cred.auth_headers(), json_body=body, timeout=45)
             data = r.json() if r.ok else None
-            if r.ok and data:
-                has_id = bool((data.get("session") or {}).get("id"))
-                answer = (data.get("transport") or {}).get("sdp", "")
+            session = data.get("session") if isinstance(data, dict) else None
+            transport = data.get("transport") if isinstance(data, dict) else None
+            has_id = isinstance(session, dict) and bool(session.get("id"))
+            answer = transport.get("sdp") if isinstance(transport, dict) else None
+            answer = answer if isinstance(answer, str) else ""
+            if r.ok and (has_id or "v=0" in answer):
                 report.add(
                     name,
                     "PASS",
@@ -765,6 +873,9 @@ def check_live_sessions(cred: Credential, report: Report, opts: argparse.Namespa
                     "and will time out on its own (with an API key, ~15 s are billed up front and credited later).",
                 )
                 break  # one passing model per URL is enough
+            if r.ok:
+                report.add(name, "WARN", r.status, "2xx without a session id or answer SDP, so creation is not confirmed:\n" + r.excerpt())
+                continue
             report.add(name, _classify(r.status), r.status, _explain(r))
 
 
@@ -774,8 +885,11 @@ def run_checks(cred: Credential, report: Report, opts: argparse.Namespace) -> No
     print(f"# Checks for: {cred.label}  ({cred.kind}, token {mask(cred.token)})")
     print("#" * 72)
     report.info(f"Credential under test: {cred.label}", f"kind={cred.kind} token={mask(cred.token)}")
-    sdp, sdp_origin = sdp_offer(opts)
-    report.info("SDP offer", sdp_origin)
+    if opts.no_session:
+        sdp = ""  # nothing will be sent, so don't read --sdp-file
+    else:
+        sdp, sdp_origin = sdp_offer(opts)
+        report.info("SDP offer", sdp_origin)
 
     check_token_claims(cred, report)
     listed = check_api_models(cred, report, opts.live_models or [DEFAULT_LIVE_MODEL])
@@ -797,7 +911,7 @@ def try_api_key_exchange(tokens: dict[str, Any], client_id: str, report: Report)
     """
     section(f"Token exchange id_token -> API key: POST {AUTH_ISSUER}/oauth/token")
     id_token = tokens.get("id_token")
-    if not id_token:
+    if not isinstance(id_token, str) or not id_token:
         report.add("Exchange id_token for an API key", "SKIP", None, "no id_token")
         return None
     r = http(
@@ -811,9 +925,10 @@ def try_api_key_exchange(tokens: dict[str, Any], client_id: str, report: Report)
             "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
         },
     )
-    key = (r.json() or {}).get("access_token") if r.ok else None
-    if not key:
-        report.add("Exchange id_token for an API key", "FAIL", r.status, r.excerpt())
+    data = r.json() if r.ok else None
+    key = data.get("access_token") if isinstance(data, dict) else None
+    if not isinstance(key, str) or not key:
+        report.add("Exchange id_token for an API key", "FAIL", r.status, token_error_summary(r))
         return None
     register_secret(key)
     report.add(
@@ -826,13 +941,17 @@ def try_api_key_exchange(tokens: dict[str, Any], client_id: str, report: Report)
 
 
 def run_oauth_checks(tokens: dict[str, Any], client_id: str, report: Report, opts: argparse.Namespace, label: str) -> None:
+    def text(key: str) -> Optional[str]:
+        v = tokens.get(key)
+        return v if isinstance(v, str) and v else None
+
     cred = Credential(
         label,
         "chatgpt_oauth",
         tokens["access_token"],
-        id_token=tokens.get("id_token"),
-        refresh_token=tokens.get("refresh_token"),
-        account_id=tokens.get("account_id"),
+        id_token=text("id_token"),
+        refresh_token=text("refresh_token"),
+        account_id=text("account_id"),
     )
     run_checks(cred, report, opts)
     exchanged = try_api_key_exchange(tokens, client_id, report)

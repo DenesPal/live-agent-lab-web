@@ -12,8 +12,21 @@ from __future__ import annotations
 
 import getpass
 import os
+import warnings
 
 import common
+
+
+def read_hidden_key() -> str:
+    """Prompt without echo; refuse rather than fall back to an echoing prompt."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass("OpenAI API key (input hidden): ").strip()
+        except getpass.GetPassWarning:
+            print("\nThis terminal can't hide input, so the key was not read. Set OPENAI_API_KEY instead:")
+            print("    read -rs OPENAI_API_KEY && export OPENAI_API_KEY && python3 01_api_key.py")
+            return ""
 
 
 def main() -> None:
@@ -25,7 +38,7 @@ def main() -> None:
     if key:
         print("Using OPENAI_API_KEY from the environment.")
     else:
-        key = getpass.getpass("OpenAI API key (input hidden): ").strip()
+        key = read_hidden_key()
     if not key:
         report.add("Read API key", "FAIL", None, "No key given.")
         report.finish()

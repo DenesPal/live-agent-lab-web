@@ -41,26 +41,47 @@ def main() -> None:
         )
         report.finish()
         return
-    data = json.loads(path.read_text(encoding="utf-8"))
-    tokens = data.get("tokens") or {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        data, problem = None, f"could not be read as JSON ({type(e).__name__})"
+    else:
+        problem = "is not a JSON object"
+    tokens = data.get("tokens") if isinstance(data, dict) else None
+    if isinstance(data, dict) and tokens is not None and not isinstance(tokens, dict):
+        problem = 'has a "tokens" entry that is not an object'
+    if not isinstance(data, dict) or not isinstance(tokens, (dict, type(None))):
+        report.add(
+            "Read Codex auth file",
+            "FAIL",
+            None,
+            f"{path} {problem}. Contents not shown. Log in again with `codex login` "
+            "(or `codex login --device-auth`) to rewrite it, or point --auth-file at another file.",
+        )
+        report.finish()
+        return
+    tokens = tokens or {}
     api_key = data.get("OPENAI_API_KEY")
+    api_key = api_key if isinstance(api_key, str) else None
     common.register_secret(api_key)
     for k, v in tokens.items():
         if isinstance(v, str):
             # *_token values are secrets; the rest (account_id, owner ids) are identifiers.
             (common.register_secret if k.endswith("token") else common.register_id)(v)
 
+    access = tokens.get("access_token")
+    access = access if isinstance(access, str) and access else None
     report.add(
         "Read Codex auth file",
-        "PASS" if tokens.get("access_token") else "FAIL",
+        "PASS" if access else "FAIL",
         None,
         f"auth_mode: {data.get('auth_mode', '(not set)')}\n"
         f"last_refresh: {data.get('last_refresh', '(not set)')}\n"
         f"tokens present: {', '.join(k for k, v in tokens.items() if v) or 'none'}\n"
         f"OPENAI_API_KEY in file: {common.mask(api_key) if api_key else 'no'}",
     )
-    if tokens.get("access_token"):
-        claims = common.decode_jwt(tokens["access_token"]) or {}
+    if access:
+        claims = common.decode_jwt(access) or {}
         exp = claims.get("exp")
         if isinstance(exp, (int, float)):
             import time
