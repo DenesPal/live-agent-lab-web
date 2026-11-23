@@ -151,6 +151,32 @@ describe('summariseRepaired', () => {
 		}
 	});
 
+	it('ends the status with an error when the mark cannot be cleared', async () => {
+		const store = await seeded();
+		const update = store.updateConversation.bind(store);
+		store.updateConversation = (id, patch) =>
+			'summaryPending' in patch
+				? Promise.reject(new Error('QuotaExceededError'))
+				: update(id, patch);
+		const events: string[] = [];
+		let stops = 0;
+		const { deps: d, order } = deps(store, {
+			onStopped: () => stops++,
+			onProgress: (id, p) =>
+				events.push(
+					`${id}: ${p.status === 'error' ? `${p.message} (retry: ${p.retry})` : p.status}`
+				)
+		});
+		await summariseRepaired(d);
+		expect(order).toEqual(['old']);
+		expect(events).toEqual([
+			'old: running',
+			'old: The result could not be saved: QuotaExceededError (retry: true)'
+		]);
+		expect(stops).toBe(1);
+		expect((await store.getConversation('old'))?.summaryPending).toBe(true);
+	});
+
 	it('keeps the mark when cancelled, and stops the queue', async () => {
 		const store = await seeded();
 		const abort = new AbortController();
