@@ -113,8 +113,21 @@ ChatGPT/Claude-like layout:
   Conversation tab shows while that project's session runs, so it stays in
   view from the other tabs. The tabs only navigate; they start nothing, and
   they replace the "← Project" back links and the header text links.
-- **Centre:** new conversation; live transcript (captions from the data
-  channel, both speakers); issue **draft cards** and GitHub **issue cards** (#81) inline in the transcript.
+- **Centre** (#107): new conversation, then two parts. The **work panel**
+  fills the screen: issue **draft cards**, GitHub **issue cards** (#81), tool
+  calls (status, label, tool name, web sources) and the reasoning model's
+  answers (markdown), in time order. Speech never moves it: it scrolls only
+  when a new item arrives and the reader is looking at the previous latest
+  one (to the new item's top when it's taller than the panel, else to the
+  end); a reader who scrolled away stays put and gets a "N new" button. Below
+  it, a slim **transcript strip** shows the colleague's last message and, while
+  the user is speaking, their words so far (long text is clipped at the top, so
+  the newest words stay in view). Clicking it opens the **full transcript**
+  (speech only, with the scroll-follow and jump button of #73) in a side drawer
+  on wide screens and a bottom sheet on phones. Past conversations use the
+  same layout. The reasoning model's `message` items are stored as tool calls
+  named `reasoning.reply` (result `{ text }`, redacted), so no schema change;
+  the stop hook leaves them out, since the colleague speaks them.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
   (GPT-Live does turn detection). No push-to-talk in the PoC.
 - **Mute** (#40): a Mute/Unmute toggle next to Stop while a session is

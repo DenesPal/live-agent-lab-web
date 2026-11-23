@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import ConversationMeta from '#lib/components/ConversationMeta.svelte';
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
-	import Transcript from '#lib/components/Transcript.svelte';
+	import ConversationView from '#lib/components/ConversationView.svelte';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { PageProps } from './$types';
@@ -64,10 +64,12 @@
 		<p class="text-destructive mb-2">{c.error}</p>
 	{/if}
 
-	<Transcript
-		fragments={data.fragments}
-		toolCalls={data.toolCalls}
-		drafts={data.drafts}
-		issueCards={data.issueCards}
-	/>
+	{#key c.id}
+		<ConversationView
+			fragments={data.fragments}
+			toolCalls={data.toolCalls}
+			drafts={data.drafts}
+			issueCards={data.issueCards}
+		/>
+	{/key}
 </section>

@@ -1,6 +1,7 @@
 // Stop-hook prompt (docs/architecture.md §6): one Responses call after a
 // conversation that writes a summary and the new memory documents.
 import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+import { REASONING_REPLY_NAME } from '#lib/tools/reasoning-reply.ts';
 import { userText } from './backend';
 
 export const SUMMARY_INSTRUCTIONS = `You maintain the memory of a voice planning assistant. You get the transcript of one conversation and the current memory documents. Return JSON only, matching the schema.
@@ -39,10 +40,13 @@ export function transcriptText(
 ): string {
 	const lines = [
 		...fragments.map((f) => ({ at: f.startMs, text: `${speakerName[f.speaker]}: ${f.text}` })),
-		...toolCalls.map((c) => ({
-			at: c.startMs,
-			text: `[tool ${c.name} ${c.status}${c.error ? `: ${c.error}` : ''}] ${JSON.stringify(c.args)}`
-		}))
+		// The reasoning model's answers are spoken, so they are already in the fragments.
+		...toolCalls
+			.filter((c) => c.name !== REASONING_REPLY_NAME)
+			.map((c) => ({
+				at: c.startMs,
+				text: `[tool ${c.name} ${c.status}${c.error ? `: ${c.error}` : ''}] ${JSON.stringify(c.args)}`
+			}))
 	];
 	return lines
 		.sort((a, b) => a.at - b.at)

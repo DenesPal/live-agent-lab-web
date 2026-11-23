@@ -296,8 +296,8 @@ describe('ToolCallTracker answers', () => {
 		expect(ToolCallTracker.startsCall(done(message))).toBe(true);
 		t.tracker.handle(done(message));
 		t.tracker.handle(done(message));
-		expect(t.tracker.list()).toHaveLength(1);
-		expect(t.tracker.list()[0]).toMatchObject({
+		expect(t.tracker.list()).toHaveLength(2);
+		expect(t.tracker.list()[1]).toMatchObject({
 			callId: 'msg_1.sources',
 			name: 'web_search.sources',
 			kind: 'builtin',
@@ -305,12 +305,58 @@ describe('ToolCallTracker answers', () => {
 			label: 'Sources',
 			result: { sources: [{ url: 'https://svelte.dev/blog', title: 'Svelte blog' }] }
 		});
-		// No citations: no line.
+		// No citations: no sources line (the answer itself is still recorded).
 		const plain = { type: 'message', id: 'msg_2', content: [{ type: 'output_text', text: 'Hi' }] };
 		expect(ToolCallTracker.startsCall(done(plain))).toBe(false);
 		t.tracker.handle(done(plain));
-		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.tracker.list().map((c) => c.callId)).toEqual([
+			'msg_1.reply',
+			'msg_1.sources',
+			'msg_2.reply'
+		]);
 		expect(t.sent).toEqual([]);
+	});
+
+	it('records the reasoning model’s answer once, with the text it spoke', () => {
+		const t = setup();
+		t.tick(500);
+		const message: JsonObject = {
+			type: 'message',
+			id: 'msg_9',
+			role: 'assistant',
+			content: [
+				{ type: 'output_text', text: 'Issue 3 is open.' },
+				{ type: 'refusal', refusal: 'no' },
+				{ type: 'output_text', text: 'Key sk-abcdefgh12345678.' }
+			]
+		};
+		t.tracker.handle(done(message));
+		t.tracker.handle(done(message));
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.tracker.list()[0]).toMatchObject({
+			callId: 'msg_9.reply',
+			name: 'reasoning.reply',
+			kind: 'builtin',
+			status: 'done',
+			startMs: 500,
+			result: { text: 'Issue 3 is open.\nKey sk-…5678.' }
+		});
+		// Not a reply: another role, no text, no id, or not finished.
+		t.tracker.handle(
+			done({
+				type: 'message',
+				id: 'u',
+				role: 'user',
+				content: [{ type: 'output_text', text: 'x' }]
+			})
+		);
+		t.tracker.handle(done({ type: 'message', id: 'e', content: [] }));
+		t.tracker.handle(done({ type: 'message', content: [{ type: 'output_text', text: 'x' }] }));
+		t.tracker.handle(
+			added({ type: 'message', id: 'p', content: [{ type: 'output_text', text: 'x' }] })
+		);
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(ToolCallTracker.startsCall(done(message))).toBe(false);
 	});
 
 	it('records failed web searches and ends running ones at session end', () => {

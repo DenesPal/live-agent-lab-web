@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { IssueCard } from '#lib/store/index.ts';
 import GithubIssueCard from './GithubIssueCard.svelte';
-import Transcript from './Transcript.svelte';
+import WorkPanel from './WorkPanel.svelte';
 
 function card(over: Partial<IssueCard> = {}): IssueCard {
 	return {
@@ -69,32 +69,26 @@ describe('GithubIssueCard', () => {
 	});
 });
 
-describe('Transcript with issue cards', () => {
-	it('shows a card after the words that asked for it', () => {
-		const { container } = render(Transcript, {
-			fragments: [
+describe('WorkPanel with issue cards', () => {
+	it('shows a card after the tool call that fetched it', () => {
+		const { container } = render(WorkPanel, {
+			toolCalls: [
 				{
 					conversationId: 'c1',
-					seq: 0,
-					speaker: 'user',
-					startMs: 0,
-					endMs: 1,
-					text: 'Show issue 12'
-				},
-				{
-					conversationId: 'c1',
-					seq: 1,
-					speaker: 'assistant',
-					startMs: 900,
-					endMs: 950,
-					text: 'Done'
+					callId: 'x',
+					name: 'show_issue',
+					kind: 'function',
+					args: {},
+					status: 'done',
+					label: 'Showed acme/beta#12',
+					startMs: 400
 				}
 			],
 			issueCards: [card({ atMs: 500 })]
 		});
-		const order = [...container.querySelectorAll('p.user, p.assistant, article')].map((el) =>
-			el.tagName === 'ARTICLE' ? 'card' : el.className.includes('user') ? 'user' : 'assistant'
+		const order = [...container.querySelectorAll('p.activity, article')].map((el) =>
+			el.tagName === 'ARTICLE' ? 'card' : 'tool'
 		);
-		expect(order).toEqual(['user', 'card', 'assistant']);
+		expect(order).toEqual(['tool', 'card']);
 	});
 });
