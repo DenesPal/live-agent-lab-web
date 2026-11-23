@@ -23,6 +23,8 @@ export interface Settings {
 	globalInstructions: string;
 	/** API base URL, so a session endpoint can replace api.openai.com later. */
 	apiBase: string;
+	/** Offer OpenAI's built-in `web_search` tool to the reasoning model (#52). */
+	webSearch: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -35,7 +37,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 	uiLanguage: 'en',
 	conversationLanguage: '',
 	globalInstructions: '',
-	apiBase: 'https://api.openai.com'
+	apiBase: 'https://api.openai.com',
+	webSearch: true
 });
 
 export type Speaker = 'user' | 'assistant';
@@ -67,6 +70,8 @@ export interface Project {
 	reasoningModel?: string;
 	/** Overrides the global default when set. */
 	conversationLanguage?: string;
+	/** Turns web search on or off for this project; unset uses the global setting. */
+	webSearch?: boolean;
 	createdAt: number;
 }
 

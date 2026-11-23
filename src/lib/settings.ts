@@ -1,11 +1,15 @@
 // Pure helpers around Settings. UI-independent and unit-tested.
 import type { Settings } from '#lib/store/index.ts';
 
-/** Trims every field and drops trailing slashes from the API base. */
+/** Settings fields that hold text. */
+type TextKey = { [K in keyof Settings]: Settings[K] extends string ? K : never }[keyof Settings];
+
+/** Trims every text field and drops trailing slashes from the API base. */
 export function normalizeSettings(s: Settings): Settings {
 	const out = { ...s };
 	for (const key of Object.keys(out) as (keyof Settings)[]) {
-		out[key] = out[key].trim();
+		const value = out[key];
+		if (typeof value === 'string') out[key as TextKey] = value.trim();
 	}
 	out.apiBase = out.apiBase.replace(/\/+$/, '');
 	return out;

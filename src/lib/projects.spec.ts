@@ -26,6 +26,16 @@ describe('effectiveSettings', () => {
 		expect(s.voiceModel).toBe(global.voiceModel);
 	});
 
+	it('turns web search on or off per project, else uses the global setting', () => {
+		expect(effectiveSettings(global, defaultProject()).webSearch).toBe(true);
+		const off = { ...global, webSearch: false };
+		expect(effectiveSettings(off, defaultProject()).webSearch).toBe(false);
+		expect(effectiveSettings(off, { ...defaultProject(), webSearch: true }).webSearch).toBe(true);
+		expect(effectiveSettings(global, { ...defaultProject(), webSearch: false }).webSearch).toBe(
+			false
+		);
+	});
+
 	it('ignores blank overrides', () => {
 		const project = { ...defaultProject(), reasoningModel: '  ', conversationLanguage: '' };
 		expect(effectiveSettings(global, project)).toEqual(global);
