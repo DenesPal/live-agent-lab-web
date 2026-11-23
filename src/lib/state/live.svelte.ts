@@ -7,6 +7,7 @@ import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { apiBaseProblem } from '#lib/settings.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
+import { showIssueTool } from '#lib/tools/show-issue.ts';
 import { githubTool } from '#lib/tools/github.ts';
 import { hostedTools } from '#lib/tools/hosted.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
@@ -139,7 +140,7 @@ class LiveConversationState {
 				newId,
 				lock: holdConversationLock,
 				// Through the shared memory state, so an open memory view updates at once.
-				tools: (p, effective, { drafts }) => {
+				tools: (p, effective, { drafts, issues: issueBook }) => {
 					const github = githubTool(effective.githubToken, p.repos);
 					return createRegistry(
 						[
@@ -156,6 +157,10 @@ class LiveConversationState {
 											add: (repo, issues) => drafts.add(repo, issues)
 										})
 									]
+								: []),
+							// Showing a read issue needs the GitHub tool to have read it.
+							...(github !== undefined
+								? [showIssueTool({ repos: p.repos, show: (repo, n) => issueBook.show(repo, n) })]
 								: [])
 						],
 						hostedTools(effective, github)

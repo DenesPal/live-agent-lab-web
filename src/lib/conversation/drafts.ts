@@ -103,25 +103,27 @@ export class DraftBook {
 	/**
 	 * Watches finished GitHub MCP calls for an issue created from a draft,
 	 * matched by repo and title. When the model drafted a revised list, the
-	 * newest draft with that title wins; within one list, the first.
+	 * newest draft with that title wins; within one list, the first. Returns
+	 * whether a draft became "created", so the caller knows the issue has a card.
 	 */
-	observe(envelope: BackendEnvelope): void {
+	observe(envelope: BackendEnvelope): boolean {
 		const item = envelope.item;
-		if (envelope.eventType !== 'response.output_item.done' || item?.type !== 'mcp_call') return;
-		if (str(item.server_label) !== GITHUB_SERVER_LABEL) return;
-		if (!CREATE_TOOLS.has(str(item.name) ?? '') || (item.error ?? null) !== null) return;
+		if (envelope.eventType !== 'response.output_item.done' || item?.type !== 'mcp_call')
+			return false;
+		if (str(item.server_label) !== GITHUB_SERVER_LABEL) return false;
+		if (!CREATE_TOOLS.has(str(item.name) ?? '') || (item.error ?? null) !== null) return false;
 		let args: JsonObject = {};
 		try {
 			const parsed: unknown = JSON.parse(str(item.arguments) ?? '{}');
 			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
 				args = parsed as JsonObject;
 		} catch {
-			return;
+			return false;
 		}
 		const method = str(args.method);
-		if (method && method !== 'create') return;
+		if (method && method !== 'create') return false;
 		const title = str(args.title);
-		if (!title) return;
+		if (!title) return false;
 		const owner = str(args.owner);
 		const name = str(args.repo);
 		const repo = owner && name ? `${owner}/${name}` : undefined;
@@ -134,9 +136,10 @@ export class DraftBook {
 		const batch = (d: IssueDraft) => this.batchOf.get(d.id) ?? 0;
 		const newest = Math.max(...matches.map(batch));
 		const draft = matches.find((d) => batch(d) === newest);
-		if (!draft) return;
+		if (!draft) return false;
 		const issue = createdIssue(item.output, draft.repo);
 		this.update({ ...draft, status: 'created', ...issue });
+		return true;
 	}
 
 	private update(next: IssueDraft) {

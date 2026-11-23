@@ -164,6 +164,7 @@
 			fragments={snapshot.fragments}
 			toolCalls={snapshot.toolCalls}
 			drafts={snapshot.drafts}
+			issueCards={snapshot.issueCards}
 			live={live.active}
 			{muted}
 		/>
