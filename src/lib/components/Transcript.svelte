@@ -1,56 +1,26 @@
 <script lang="ts">
-	import type { IssueCard, IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+	import type { TranscriptFragment } from '#lib/store/index.ts';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import { untrack } from 'svelte';
-	import { linkSources } from '#lib/tools/web-search.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import DraftCard from './DraftCard.svelte';
-	import GithubIssueCard from './GithubIssueCard.svelte';
 
+	/**
+	 * What was said, in order: the read-back view (#107). Work (tool calls, cards, the reasoning
+	 * model's answers) lives in the work panel.
+	 */
 	let {
 		fragments,
-		toolCalls = [],
-		drafts = [],
-		issueCards = [],
 		live = false,
-		muted = false
+		muted = false,
+		startAtEnd = false
 	}: {
 		fragments: readonly TranscriptFragment[];
-		toolCalls?: readonly ToolCall[];
-		drafts?: readonly IssueDraft[];
-		issueCards?: readonly IssueCard[];
 		live?: boolean;
 		/** The mic is muted: the empty state shouldn't invite talking. */
 		muted?: boolean;
+		/** Open at the latest words, even when the conversation isn't live (read back from the end). */
+		startAtEnd?: boolean;
 	} = $props();
-
-	type Entry =
-		| { kind: 'utterance'; key: string; at: number; fragment: TranscriptFragment }
-		| { kind: 'tool'; key: string; at: number; call: ToolCall }
-		| { kind: 'draft'; key: string; at: number; draft: IssueDraft }
-		| { kind: 'issue'; key: string; at: number; card: IssueCard };
-
-	const order: Record<Entry['kind'], number> = { utterance: 0, tool: 1, draft: 2, issue: 3 };
-
-	// Utterances and activity lines in time order (a tool call sits after the words that triggered it).
-	const entries = $derived(
-		[
-			...fragments.map((f): Entry => ({
-				kind: 'utterance',
-				key: `u${f.seq}`,
-				at: f.startMs,
-				fragment: f
-			})),
-			...toolCalls.map((c): Entry => ({
-				kind: 'tool',
-				key: `t${c.callId}`,
-				at: c.startMs,
-				call: c
-			})),
-			...drafts.map((d): Entry => ({ kind: 'draft', key: `d${d.id}`, at: d.atMs, draft: d })),
-			...issueCards.map((c): Entry => ({ kind: 'issue', key: `i${c.id}`, at: c.atMs, card: c }))
-		].sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind])
-	);
 
 	let container: HTMLElement | undefined = $state();
 	/**
@@ -124,17 +94,25 @@
 		else if (atBottom) toBottom();
 	}
 
+	let opened = false;
+
 	// Follow the conversation while it's live, unless the reader has scrolled up to read back.
 	$effect(() => {
 		if (!container) return;
-		// Any growth, including an earlier utterance still streaming or a call finishing.
+		// Any growth, including an earlier utterance still streaming.
 		void fragments.reduce((n, f) => n + f.text.length, 0);
-		void toolCalls.map((c) => c.status).join();
-		void drafts.map((d) => d.status).join();
-		void issueCards.length;
 		void live;
 		// Only content (or live) changes re-run this; scrolling back down must not.
-		untrack(settle);
+		untrack(() => {
+			if (!opened) {
+				opened = true;
+				if (startAtEnd) {
+					toBottom();
+					return;
+				}
+			}
+			settle();
+		});
 	});
 
 	// A taller or shorter view (window resize, panels above opening) moves the bottom edge.
@@ -147,9 +125,6 @@
 
 	const label = (speaker: TranscriptFragment['speaker']) =>
 		speaker === 'user' ? 'You' : 'Colleague';
-	/** Between source links; an expression, so the spaces survive whitespace trimming. */
-	const SEPARATOR = ' · ';
-	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
 <div class="relative flex min-h-0 flex-1 flex-col">
@@ -165,51 +140,18 @@
 		onwheel={onWheel}
 		aria-live={live ? 'polite' : 'off'}
 	>
-		{#each entries as entry (entry.key)}
-			{#if entry.kind === 'utterance'}
-				<p class={['mb-4 max-w-184', entry.fragment.speaker]}>
-					<span
-						class={[
-							'block text-xs font-semibold tracking-wide uppercase',
-							entry.fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
-						]}
-					>
-						{label(entry.fragment.speaker)}
-					</span>
-					<span class="text">{entry.fragment.text}</span>
-				</p>
-			{:else if entry.kind === 'draft'}
-				<DraftCard draft={entry.draft} />
-			{:else if entry.kind === 'issue'}
-				<GithubIssueCard card={entry.card} />
-			{:else}
-				<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
-				{@const links = entry.call.kind === 'builtin' ? linkSources(entry.call.result) : []}
-				<p
+		{#each fragments as fragment (fragment.seq)}
+			<p class={['mb-4 max-w-184', fragment.speaker]}>
+				<span
 					class={[
-						'activity mb-4 max-w-184 border-l-2 pl-2.5 text-sm',
-						entry.call.status,
-						entry.call.status === 'error'
-							? 'border-destructive text-destructive'
-							: 'text-muted-foreground'
+						'block text-xs font-semibold tracking-wide uppercase',
+						fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
 					]}
-					title={entry.call.name}
 				>
-					<span aria-hidden="true">{icon[entry.call.status]}</span>
-					{#if entry.call.status === 'error'}
-						{entry.call.label.replace(/…$/, '')}: {entry.call.error ?? 'failed'}
-					{:else}
-						{entry.call.label}{#if links.length > 0}:{/if}
-					{/if}
-					{#each links as source, i (source.url)}
-						{#if i > 0}{SEPARATOR}{/if}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external web page -->
-						<a href={source.url} target="_blank" rel="noopener noreferrer" title={source.url}>
-							{source.label}
-						</a>
-					{/each}
-				</p>
-			{/if}
+					{label(fragment.speaker)}
+				</span>
+				<span class="text">{fragment.text}</span>
+			</p>
 		{:else}
 			<p class="empty text-muted-foreground">
 				{#if !live}

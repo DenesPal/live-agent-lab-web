@@ -7,7 +7,7 @@
 	import MicOffIcon from '@lucide/svelte/icons/mic-off';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
-	import Transcript from '#lib/components/Transcript.svelte';
+	import ConversationView from '#lib/components/ConversationView.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -158,7 +158,7 @@
 	{/if}
 
 	{#if status !== 'idle'}
-		<Transcript
+		<ConversationView
 			fragments={snapshot.fragments}
 			toolCalls={snapshot.toolCalls}
 			drafts={snapshot.drafts}
