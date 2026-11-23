@@ -1,12 +1,19 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import Transcript from '#lib/components/Transcript.svelte';
+	import { conversations } from '#lib/state/conversations.svelte.ts';
+	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const c = $derived(data.conversation);
+	// The list copy is fresher: startup repair and the summaries after a reload can
+	// finish after this page loaded.
+	const c = $derived(
+		conversations.list.find((x) => x.id === data.conversation.id) ?? data.conversation
+	);
 	const project = $derived(projects.get(c.projectId));
+	const hook = $derived(live.repaired[c.id]);
 
 	const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	const duration = $derived(
@@ -37,6 +44,21 @@
 		</p>
 	</header>
 
+	{#if hook && hook.status !== 'idle'}
+		<p class={['hook', hook.status]} role="status">
+			{#if hook.status === 'running'}
+				Summarising this conversation and updating memory…
+			{:else if hook.status === 'done'}
+				{hook.summarySaved ? 'Summary saved.' : 'No summary came back.'}
+				{hook.memoryUpdated ? 'Memory updated.' : 'Memory unchanged.'}
+				{#if project}
+					<a href={resolve('/p/[projectId]/memory', { projectId: project.id })}>Open memory</a>
+				{/if}
+			{:else}
+				Couldn't summarise: {hook.message} The transcript is saved.
+			{/if}
+		</p>
+	{/if}
 	{#if c.summary}
 		<p class="summary">{c.summary}</p>
 	{/if}
@@ -77,6 +99,14 @@
 		padding: 0.75rem 1rem;
 	}
 	.error {
+		color: var(--danger);
+	}
+	.hook {
+		font-size: 0.9rem;
+		color: var(--fg-muted);
+		margin: 0.25rem 0 0.5rem;
+	}
+	.hook.error {
 		color: var(--danger);
 	}
 </style>
