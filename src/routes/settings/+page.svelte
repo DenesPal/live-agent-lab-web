@@ -353,7 +353,10 @@
 						If a project lists GitHub repositories and a token is set, also your GitHub token, so
 						OpenAI can call GitHub for you.
 					</li>
-					<li>While talking: your voice, and the results of the colleague's tools.</li>
+					<li>
+						While talking: your voice, and the results of the colleague's tools. OpenAI stores the
+						colleague's replies during the session under its usual retention.
+					</li>
 					<li>
 						Afterwards (or on the next app open, if a reload cut the conversation off): the
 						transcript and memory, to write the summary and update memory. That request tells OpenAI

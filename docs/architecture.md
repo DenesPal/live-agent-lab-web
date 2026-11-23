@@ -54,7 +54,11 @@ Browser (SvelteKit SPA)
   in the SDP answer, usually OpenAI's even behind a custom API base); after a
   conversation, its transcript, tool calls and both memory docs for the stop
   hook (at once, or on the next app open after a reload cut it off). OpenAI
-  may keep what it receives under its own data policies. OpenAI makes the
+  may keep what it receives under its own data policies. The summary request
+  sends `store: false` (#79). The session's delegated responses are created by
+  OpenAI with `store: true` and chained by `previous_response_id` (seen in the
+  session log in `gpt-live-protocol.md`); the app doesn't control that, so the
+  Settings card and README say those replies are stored. OpenAI makes the
   GitHub MCP calls (`api.githubcopilot.com`) and web searches; the browser
   talks to nothing else.
 - The API base URL is a setting (default `https://api.openai.com`); it must be
