@@ -29,15 +29,15 @@ function said(text: string, seq = 0): TranscriptFragment {
 }
 
 /** jsdom has no layout: give the scroller a 100px view over `height()` px of content. */
-function fakeGeometry(el: HTMLElement, height: () => number) {
+function fakeGeometry(el: HTMLElement, height: () => number, view: () => number = () => 100) {
 	let top = 0;
 	Object.defineProperties(el, {
-		clientHeight: { configurable: true, get: () => 100 },
+		clientHeight: { configurable: true, get: view },
 		scrollHeight: { configurable: true, get: height },
 		scrollTop: {
 			configurable: true,
-			get: () => top,
-			set: (v: number) => (top = Math.max(0, Math.min(v, height() - 100)))
+			get: () => Math.max(0, Math.min(top, height() - view())),
+			set: (v: number) => (top = Math.max(0, Math.min(v, height() - view())))
 		}
 	});
 }
@@ -91,9 +91,14 @@ describe('Transcript', () => {
 
 		async function liveTranscript() {
 			let height = 500;
+			let viewHeight = 100;
 			const view = render(Transcript, { fragments: [said('Hello')], live: true });
 			const scroller = view.container.querySelector<HTMLElement>('[aria-live]')!;
-			fakeGeometry(scroller, () => height);
+			fakeGeometry(
+				scroller,
+				() => height,
+				() => viewHeight
+			);
 			// More text arrives; the view follows it to the bottom.
 			await view.rerender({ fragments: [said('Hello there')], live: true });
 			return {
@@ -101,6 +106,8 @@ describe('Transcript', () => {
 				scroller,
 				/** Content height changes from layout alone, e.g. text wrapping in a narrower window. */
 				reflow: (h: number) => (height = h),
+				/** The view gets taller or shorter, e.g. a panel above closes or opens. */
+				resizeView: (h: number) => (viewHeight = h),
 				grow: async (text: string) => {
 					height += 200;
 					await view.rerender({ fragments: [said(text)], live: true });
@@ -184,6 +191,26 @@ describe('Transcript', () => {
 			expect(jump()).not.toBeNull();
 			await grow('Hello there, friend');
 			expect(scroller.scrollTop).toBe(410);
+		});
+
+		it('leaves the bottom on a single pixel up from the very bottom', async () => {
+			const { scroller, grow } = await liveTranscript();
+			scroller.scrollTop = 399;
+			await fireEvent.scroll(scroller);
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(399);
+			expect(jump()).not.toBeNull();
+		});
+
+		it('keeps following when a taller view clamps the position up', async () => {
+			const { scroller, resizeView, grow } = await liveTranscript();
+			// A panel above closes: the view grows by 50px and the browser clamps the position.
+			resizeView(150);
+			expect(scroller.scrollTop).toBe(350);
+			await fireEvent.scroll(scroller);
+			expect(jump()).toBeNull();
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(550);
 		});
 
 		it('stays unpinned on a sideways scroll near the bottom', async () => {

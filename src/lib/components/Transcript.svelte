@@ -55,9 +55,10 @@
 	let atBottom = $state(true);
 	/** How close to the bottom counts as back at the bottom when scrolling down. */
 	const BOTTOM_SLACK_PX = 24;
-	/** Position and content height at the last scroll event, to tell the reader from layout. */
+	/** Position, content and view height at the last scroll event, to tell the reader from layout. */
 	let lastTop = 0;
 	let lastHeight = 0;
+	let lastView = 0;
 
 	const fromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 
@@ -69,17 +70,21 @@
 		if (!container) return;
 		const top = container.scrollTop;
 		const height = container.scrollHeight;
+		const view = container.clientHeight;
 		const gap = fromBottom(container);
-		// Right at the bottom (also where a taller view clamps the position to).
-		if (gap <= 1) atBottom = true;
-		// Any move up leaves the bottom, even a pixel, so the next words don't snap it back.
-		else if (top < lastTop) atBottom = false;
-		// Scrolling down (not sideways) to near the bottom follows again, but only with the content height
-		// unchanged: when it changed, the browser moved the position (scroll anchoring after text
-		// above grew or reflowed), not the reader. That keeps the view as it was, pinned or not.
+		// Any move up by the reader leaves the bottom, even a pixel, so the next words don't snap it
+		// back. A taller view or shorter content also moves the position up (clamped to the new
+		// bottom), but that's layout, not the reader: it falls through to the next check.
+		if (top < lastTop && view === lastView && height >= lastHeight) atBottom = false;
+		// Right at the bottom.
+		else if (gap <= 1) atBottom = true;
+		// Scrolling down (not sideways) to near the bottom follows again, but only with the content
+		// height unchanged: when it changed, the browser moved the position (scroll anchoring after
+		// text above grew or reflowed), not the reader. That keeps the view as it was, pinned or not.
 		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && height === lastHeight) atBottom = true;
 		lastTop = top;
 		lastHeight = height;
+		lastView = view;
 	}
 
 	/** A wheel turn up unpins before its scroll event lands, so a delta can't snap it back. */
@@ -98,6 +103,7 @@
 		container.scrollTop = container.scrollHeight;
 		lastTop = container.scrollTop;
 		lastHeight = container.scrollHeight;
+		lastView = container.clientHeight;
 		atBottom = true;
 	}
 
