@@ -31,10 +31,24 @@ describe('Farewell', () => {
 		t.farewell.request();
 		t.farewell.resultSent();
 		t.farewell.backendEvent('response.created');
+		t.farewell.assistantWords();
 		t.farewell.backendEvent('response.completed');
 		await t.advance(FAREWELL_QUIET_MS - 1);
 		expect(t.ended()).toBe(0);
 		await t.advance(1);
+		expect(t.ended()).toBe(1);
+	});
+
+	it('waits for the first words when the voice starts after the response is done', async () => {
+		const t = setup();
+		t.farewell.request();
+		t.farewell.resultSent();
+		t.farewell.backendEvent('response.created');
+		t.farewell.backendEvent('response.completed');
+		await t.advance(FAREWELL_QUIET_MS * 2);
+		expect(t.ended()).toBe(0);
+		t.farewell.assistantWords();
+		await t.advance(FAREWELL_QUIET_MS);
 		expect(t.ended()).toBe(1);
 	});
 
@@ -43,6 +57,7 @@ describe('Farewell', () => {
 		t.farewell.request();
 		t.farewell.resultSent();
 		t.farewell.backendEvent('response.created');
+		t.farewell.assistantWords();
 		t.farewell.backendEvent('response.completed');
 		await t.advance(FAREWELL_QUIET_MS - 100);
 		t.farewell.assistantWords();
@@ -60,6 +75,7 @@ describe('Farewell', () => {
 		await t.advance(FAREWELL_QUIET_MS * 2);
 		expect(t.ended()).toBe(0);
 		t.farewell.backendEvent('response.created');
+		t.farewell.assistantWords();
 		t.farewell.backendEvent('response.completed');
 		await t.advance(FAREWELL_QUIET_MS);
 		expect(t.ended()).toBe(1);
@@ -80,6 +96,7 @@ describe('Farewell', () => {
 		t.farewell.request();
 		t.farewell.resultSent();
 		t.farewell.backendEvent('response.created');
+		t.farewell.assistantWords();
 		t.farewell.backendEvent('response.completed');
 		await t.advance(FAREWELL_MAX_MS);
 		expect(t.ended()).toBe(1);

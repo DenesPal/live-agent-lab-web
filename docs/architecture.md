@@ -510,8 +510,10 @@ Built in #14:
   say to ask when unsure. The tool takes no arguments and is always offered.
   The page answers the call, the backend says a short goodbye, and the
   recorder then closes like Stop (`conversation/farewell.ts`): after the next
-  response has started and finished and the assistant's words have been quiet
-  for 2.5 s, or after 10 s at the latest. The conversation is kept and the
+  response has started and finished and the assistant's words (the first ones
+  too) have been quiet for 3 s, or after 20 s at the latest. Once called, the
+  next response counts as the goodbye: a user who changes their mind has to
+  reconnect (accepted; both prompts say to ask first when unsure). The conversation is kept and the
   stop hook runs as usual. The timings and the event order (❓
   `response.created`, then done, after the result) are not pinned against the
   live API yet.

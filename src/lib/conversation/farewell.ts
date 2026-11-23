@@ -6,14 +6,16 @@
 import { RESPONSE_DONE_EVENTS } from '#lib/usage.ts';
 
 /** No new assistant words for this long after the goodbye's response: it has been said. */
-export const FAREWELL_QUIET_MS = 2500;
+export const FAREWELL_QUIET_MS = 3000;
 /** Longest wait after the tool result for the goodbye, before closing anyway. */
-export const FAREWELL_MAX_MS = 10_000;
+export const FAREWELL_MAX_MS = 20_000;
 
 type Phase = 'idle' | 'asked' | 'waiting' | 'replying' | 'speaking' | 'done';
 
 export class Farewell {
 	private phase: Phase = 'idle';
+	/** The assistant has spoken since the goodbye's response started. */
+	private words = false;
 	/** Each quiet timer carries its number; only the latest one may end the session. */
 	private timer = 0;
 
@@ -43,13 +45,16 @@ export class Farewell {
 		if (this.phase === 'waiting' && type === 'response.created') this.phase = 'replying';
 		else if (this.phase === 'replying' && RESPONSE_DONE_EVENTS.has(type)) {
 			this.phase = 'speaking';
-			this.arm();
+			// The voice may start speaking only after this: wait for its first words (the cap
+			// still applies), so the goodbye is never closed before it was heard.
+			if (this.words) this.arm();
 		}
 	}
 
 	/** The assistant said more words. */
 	assistantWords(): void {
-		if (this.phase === 'speaking') this.arm();
+		if (this.phase === 'replying') this.words = true;
+		else if (this.phase === 'speaking') this.arm();
 	}
 
 	/** The session ended some other way. */
