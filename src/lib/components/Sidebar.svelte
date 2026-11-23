@@ -12,7 +12,8 @@
 	import { conversations } from '#lib/state/conversations.svelte.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
-	import type { Conversation } from '#lib/store/index.ts';
+	import { settings } from '#lib/state/settings.svelte.ts';
+	import type { Conversation, Project } from '#lib/store/index.ts';
 
 	let { onnavigate }: { onnavigate?: () => void } = $props();
 
@@ -58,6 +59,19 @@
 	function newConversation(projectId: string) {
 		if (live.projectId === projectId) live.reset();
 		onnavigate?.();
+	}
+
+	/**
+	 * The New conversation button: opens the new conversation screen (the link
+	 * navigates) and starts the conversation at once. Without the settings a
+	 * session needs, or while one runs, it only opens the screen, which says why.
+	 */
+	function startConversation(e: MouseEvent, project: Project) {
+		// Open in a new tab or window: leave this tab alone, nothing starts here.
+		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		newConversation(project.id);
+		if (!settings.ready || live.active) return;
+		void live.start($state.snapshot(settings.current), $state.snapshot(project));
 	}
 
 	async function newProject() {
@@ -108,7 +122,7 @@
 						href={resolve('/p/[projectId]', { projectId: project.id })}
 						title="New conversation"
 						aria-label="New conversation in {project.name}"
-						onclick={() => newConversation(project.id)}
+						onclick={(e) => startConversation(e, project)}
 					>
 						<AudioLinesIcon class="size-4" aria-hidden="true" />
 					</a>

@@ -210,7 +210,7 @@
 			<Button
 				class="min-w-28 disabled:pointer-events-auto disabled:cursor-not-allowed"
 				onclick={start}
-				disabled={!settings.ready || starting || busyElsewhere || !project}
+				disabled={!settings.ready || starting || live.starting || busyElsewhere || !project}
 				title={settings.ready ? undefined : 'Set your OpenAI API key in Settings first'}
 			>
 				<MicIcon aria-hidden="true" />

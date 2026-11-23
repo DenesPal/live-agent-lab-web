@@ -98,7 +98,10 @@ ChatGPT/Claude-like layout:
   open/closed state lives in the sidebar only and resets on reload. New
   conversation is the first icon in each project's header, before Memory and
   Settings, tinted so it stands out, and stays visible while the history is
-  collapsed (#71).
+  collapsed (#71). It opens the new conversation screen and starts the
+  session at once (#93), when the settings are ready and nothing is running;
+  otherwise it only opens the screen, which says why. A modified click (to
+  open a new tab) starts nothing. The project name link only opens the screen.
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
