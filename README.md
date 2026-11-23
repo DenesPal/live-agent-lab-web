@@ -20,8 +20,12 @@ receives:
   the last summary. If a project lists GitHub repositories and a token is set,
   also your GitHub token, because OpenAI makes the GitHub calls.
 - **While talking:** your voice, and the results of the colleague's tools.
+  OpenAI stores the colleague's replies during the session under its usual
+  retention.
 - **Afterwards** (or on the next app open, if a reload cut the conversation
   off): the transcript and memory, to write the summary and update memory.
+  That request tells OpenAI not to store the response; its usual
+  abuse-monitoring retention still applies.
 
 Web searches also run on OpenAI's side. If you change the API base URL in
 Settings, that server gets the requests instead, and your voice goes wherever
