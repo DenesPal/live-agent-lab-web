@@ -95,7 +95,7 @@
 								<span class="title">{label(c)}</span>
 								<span class="meta">
 									{#if c.id === liveId}<span class="live-dot">
-											● live
+											● live{live.snapshot.muted ? ' (muted)' : ''}
 										</span>{:else}{dateFormat.format(c.startedAt)}{/if}
 								</span>
 							</a>

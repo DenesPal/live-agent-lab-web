@@ -679,6 +679,11 @@ describe('ConversationRecorder: mute', () => {
 		expect(t.snapshots).toEqual([]);
 		const l = await live();
 		const stopping = l.recorder.stop();
+		expect(l.last().status).toBe('closing');
+		const closingCount = l.snapshots.length;
+		l.recorder.setMuted(true);
+		expect(l.snapshots).toHaveLength(closingCount);
+		expect(l.env.track.enabled).toBe(true);
 		l.dc().receive({ type: 'session.closed' });
 		await stopping;
 		expect(l.last().status).toBe('ended');

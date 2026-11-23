@@ -59,12 +59,18 @@
 			<h1>{status === 'idle' ? 'New conversation' : 'Conversation'}</h1>
 		</div>
 		<span class={['status', status]} role="status">
-			{status === 'live' && muted ? 'Live: microphone muted' : statusText[status]}
+			{#if muted && status === 'live'}
+				Live: microphone muted
+			{:else if muted}
+				{statusText[status]} (microphone muted)
+			{:else}
+				{statusText[status]}
+			{/if}
 		</span>
 	</header>
 
 	{#if muted}
-		<p class="muted-banner" role="status">
+		<p class="muted-banner">
 			<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
 				<path
 					fill="currentColor"
@@ -116,6 +122,7 @@
 			toolCalls={snapshot.toolCalls}
 			drafts={snapshot.drafts}
 			live={live.active}
+			{muted}
 		/>
 	{:else}
 		<div class="intro">
