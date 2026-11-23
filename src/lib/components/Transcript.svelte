@@ -48,20 +48,51 @@
 	);
 
 	let container: HTMLElement | undefined = $state();
-	/** The view is at (or within a few pixels of) the bottom: new text keeps it there. */
+	/**
+	 * The view follows the latest text: true until the reader scrolls up, and again once they're
+	 * back at the bottom. The jump button shows while it's false.
+	 */
 	let atBottom = $state(true);
-	/** Slack for fractional scroll positions and zoom rounding. */
+	/** How close to the bottom counts as back at the bottom when scrolling down. */
 	const BOTTOM_SLACK_PX = 24;
+	/** The scroll position at the last scroll event, to tell scrolling up from layout shifts. */
+	let lastTop = 0;
+
+	const fromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 
 	function measure() {
+		if (container) atBottom = fromBottom(container) <= BOTTOM_SLACK_PX;
+	}
+
+	function onScroll() {
 		if (!container) return;
-		atBottom =
-			container.scrollHeight - container.scrollTop - container.clientHeight <= BOTTOM_SLACK_PX;
+		const top = container.scrollTop;
+		const gap = fromBottom(container);
+		// Right at the bottom (also where a taller view clamps the position to).
+		if (gap <= 1) atBottom = true;
+		// Any move up leaves the bottom, even a few pixels, so the next words don't snap it back.
+		else if (top < lastTop - 1) atBottom = false;
+		// Scrolling down to near the bottom follows again. Text reflowing on a resize can push the
+		// position down (scroll anchoring) without the reader doing anything: that keeps following.
+		else if (gap <= BOTTOM_SLACK_PX) atBottom = true;
+		lastTop = top;
+	}
+
+	/** A wheel turn up unpins before its scroll event lands, so a delta can't snap it back. */
+	function onWheel(e: WheelEvent) {
+		if (e.deltaY < 0 && container && container.scrollTop > 0) atBottom = false;
+	}
+
+	/** The jump button disappears once clicked: keep keyboard focus in the transcript. */
+	function jumpToLatest() {
+		toBottom();
+		container?.focus({ preventScroll: true });
 	}
 
 	function toBottom() {
 		if (!container) return;
 		container.scrollTop = container.scrollHeight;
+		lastTop = container.scrollTop;
 		atBottom = true;
 	}
 
@@ -100,9 +131,11 @@
 
 <div class="relative flex min-h-0 flex-1 flex-col">
 	<div
-		class="flex-1 overflow-y-auto py-4"
+		class="flex-1 overflow-y-auto py-4 outline-none"
 		bind:this={container}
-		onscroll={measure}
+		tabindex="-1"
+		onscroll={onScroll}
+		onwheel={onWheel}
 		aria-live={live ? 'polite' : 'off'}
 	>
 		{#each entries as entry (entry.key)}
@@ -167,7 +200,7 @@
 			class="absolute right-3 bottom-3 rounded-full shadow-md"
 			aria-label="Jump to latest"
 			title="Jump to latest"
-			onclick={toBottom}
+			onclick={jumpToLatest}
 		>
 			<ArrowDownIcon aria-hidden="true" />
 		</Button>

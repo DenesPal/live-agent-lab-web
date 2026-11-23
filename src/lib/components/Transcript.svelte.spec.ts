@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
 import Transcript from './Transcript.svelte';
 
@@ -99,6 +99,8 @@ describe('Transcript', () => {
 			return {
 				...view,
 				scroller,
+				/** Content height changes from layout alone, e.g. text wrapping in a narrower window. */
+				reflow: (h: number) => (height = h),
 				grow: async (text: string) => {
 					height += 200;
 					await view.rerender({ fragments: [said(text)], live: true });
@@ -130,14 +132,76 @@ describe('Transcript', () => {
 			expect(scroller.scrollTop).toBe(800);
 		});
 
+		it('leaves the bottom on a small scroll up', async () => {
+			const { scroller, grow } = await liveTranscript();
+			scroller.scrollTop = 390;
+			await fireEvent.scroll(scroller);
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(390);
+			expect(jump()).not.toBeNull();
+		});
+
+		it('leaves the bottom on a wheel turn up, before the scroll lands', async () => {
+			const { scroller, grow } = await liveTranscript();
+			await fireEvent.wheel(scroller, { deltaY: -40 });
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(400);
+			expect(jump()).not.toBeNull();
+		});
+
+		it('moves focus to the transcript when the jump button goes away', async () => {
+			const { scroller } = await liveTranscript();
+			scroller.scrollTop = 0;
+			await fireEvent.scroll(scroller);
+			jump()!.focus();
+			await fireEvent.click(jump()!);
+			expect(document.activeElement).toBe(scroller);
+		});
+
 		it('hides the jump button once the reader scrolls back down', async () => {
 			const { scroller } = await liveTranscript();
 			scroller.scrollTop = 0;
 			await fireEvent.scroll(scroller);
 			expect(jump()).not.toBeNull();
-			scroller.scrollTop = 390; // within the slack of the bottom
+			scroller.scrollTop = 380; // scrolling down to within the slack of the bottom
 			await fireEvent.scroll(scroller);
 			expect(jump()).toBeNull();
+		});
+
+		it('keeps following when a reflow moves the position down without the reader', async () => {
+			const { scroller, reflow, grow } = await liveTranscript();
+			// Text wraps in a narrower window; scroll anchoring moves the position down, short of
+			// the new bottom.
+			reflow(900);
+			scroller.scrollTop = 600;
+			await fireEvent.scroll(scroller);
+			expect(jump()).toBeNull();
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(1000);
+		});
+
+		it('stays at the bottom when the layout changes without a scroll event', async () => {
+			const callbacks: (() => void)[] = [];
+			vi.stubGlobal(
+				'ResizeObserver',
+				class {
+					constructor(cb: () => void) {
+						callbacks.push(cb);
+					}
+					observe() {}
+					disconnect() {}
+				}
+			);
+			try {
+				const { scroller, reflow } = await liveTranscript();
+				// The text wraps in a narrower window: the bottom moves out of sight, and no scroll fires.
+				reflow(600);
+				callbacks.forEach((cb) => cb());
+				expect(scroller.scrollTop).toBe(500);
+				expect(jump()).toBeNull();
+			} finally {
+				vi.unstubAllGlobals();
+			}
 		});
 
 		it('offers the jump on a long past conversation opened at the top', async () => {
