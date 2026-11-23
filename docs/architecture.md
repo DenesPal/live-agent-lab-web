@@ -245,8 +245,11 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   (key, model or setting, limits, outages; `StopHookError.retryable`): it
   keeps the marks and stops the queue until the next page load or the next
   save in Settings (a key saved while the run is still going is used once it
-  stops). The mark alone decides, not an existing summary, so a summary saved
-  before a failed memory update doesn't hide the update still owed. A
+  stops). So does a storage failure while clearing a mark; the view's
+  status line then ends with that error instead of staying at
+  "Summarising…" (#67). The mark alone decides, not an existing summary, so
+  a summary saved before a failed memory update doesn't hide the update
+  still owed. A
   cancelled run (Clear all data, a reload mid-run) keeps
   them too. Deleting a project stops
   only that project's conversation; the queue carries on. Each run holds a Web

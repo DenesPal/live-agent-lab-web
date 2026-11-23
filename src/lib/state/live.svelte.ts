@@ -65,7 +65,8 @@ function hookState(p: CatchUpProgress): HookState {
 		const later = p.retry
 			? ' It will be tried again the next time the app opens or Settings are saved.'
 			: '';
-		return { status: 'error', message: `${p.message}${later}` };
+		const message = /[.!?…]$/.test(p.message) ? p.message : `${p.message}.`;
+		return { status: 'error', message: `${message}${later}` };
 	}
 	return {
 		status: 'done',
@@ -283,7 +284,7 @@ class LiveConversationState {
 				}
 			});
 		} catch (e) {
-			// Storage failed (listing, locking, clearing a mark): the marks stay.
+			// Storage failed (listing, locking, reading): the marks stay.
 			stopped = true;
 			logger.warn(`summaries after a reload failed: ${e instanceof Error ? e.message : String(e)}`);
 		} finally {
