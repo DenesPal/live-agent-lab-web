@@ -9,7 +9,7 @@ import {
 	type TranscriptFragment
 } from '#lib/store/index.ts';
 import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from './recorder';
-import { TranscriptBuilder, titleFrom } from './transcript';
+import { TranscriptBuilder, groupTurns, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
 import { adoptOrphans, repairUnfinished } from './repair';
 import { appendNote } from '#lib/memory.ts';
@@ -55,6 +55,54 @@ describe('TranscriptBuilder', () => {
 		t.closeTurns();
 		t.applyDelta('assistant', 'b', 1);
 		expect(t.fragments).toHaveLength(2);
+	});
+});
+
+describe('groupTurns', () => {
+	const f = (seq: number, speaker: TranscriptFragment['speaker'], text: string) => ({
+		conversationId: 'c',
+		seq,
+		speaker,
+		startMs: 0,
+		endMs: 0,
+		text
+	});
+	it('joins an answer a tool call split, whether or not the pieces carry the space', () => {
+		expect(
+			groupTurns([
+				f(0, 'user', 'Show it'),
+				f(1, 'assistant', 'Let me look. '),
+				f(2, 'assistant', 'Here it is.'),
+				f(3, 'assistant', ' Anything else?'),
+				f(4, 'user', 'No'),
+				f(5, 'assistant', 'Bye')
+			])
+		).toEqual([
+			{ seq: 0, speaker: 'user', text: 'Show it' },
+			{ seq: 1, speaker: 'assistant', text: 'Let me look. Here it is. Anything else?' },
+			{ seq: 4, speaker: 'user', text: 'No' },
+			{ seq: 5, speaker: 'assistant', text: 'Bye' }
+		]);
+	});
+	it('joins the user’s pieces too, but never across speakers', () => {
+		expect(
+			groupTurns([
+				f(0, 'user', 'Open issue 5'),
+				f(1, 'user', 'and issue 6'),
+				f(2, 'assistant', 'Ok')
+			])
+		).toEqual([
+			{ seq: 0, speaker: 'user', text: 'Open issue 5 and issue 6' },
+			{ seq: 2, speaker: 'assistant', text: 'Ok' }
+		]);
+	});
+	it('keeps the first fragment’s seq as more words arrive, and does not change its input', () => {
+		const input = [f(3, 'assistant', 'One'), f(4, 'assistant', 'two')];
+		expect(groupTurns(input)[0]).toMatchObject({ seq: 3, text: 'One two' });
+		expect(input[0].text).toBe('One');
+	});
+	it('does not add a gap for a piece that is only whitespace', () => {
+		expect(groupTurns([f(0, 'assistant', 'One'), f(1, 'assistant', '  ')])[0].text).toBe('One');
 	});
 });
 

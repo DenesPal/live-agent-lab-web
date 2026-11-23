@@ -120,8 +120,8 @@ ChatGPT/Claude-like layout:
   when a new item arrives and the reader is looking at the previous latest
   one (to the new item's top when it's taller than the panel, else to the
   end); a reader who scrolled away stays put and gets a "N new" button. Below
-  it, a slim **transcript strip** shows the colleague's last message and, while
-  the user is speaking, their words so far (long text is clipped at the top, so
+  it, a slim **transcript strip** shows the colleague's last message (all of it, when a tool call split
+  it into several fragments) and, while the user is speaking, their words so far (long text is clipped at the top, so
   the newest words stay in view). Clicking it opens the **full transcript**
   (speech only, with the scroll-follow and jump button of #73) in a side drawer
   on wide screens and a bottom sheet on phones. Past conversations use the
@@ -517,8 +517,10 @@ Built in #14:
   stop hook runs as usual. The timings and the event order (❓
   `response.created`, then done, after the result) are not pinned against the
   live API yet.
-- An activity line closes the open utterances, so words after a tool call
-  start a new utterance and the line sits between them.
+- A tool call closes the open utterances, so words after it are stored as a
+  new fragment. Storage keeps the pieces; the transcript and the strip join
+  one speaker's consecutive fragments into a single turn for display (#113),
+  so an answer a tool call interrupted reads as one answer.
 
 Built in #16 (`src/lib/tools/github.ts`):
 
