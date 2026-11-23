@@ -6,6 +6,7 @@
 	import MicIcon from '@lucide/svelte/icons/mic';
 	import MicOffIcon from '@lucide/svelte/icons/mic-off';
 	import SquareIcon from '@lucide/svelte/icons/square';
+	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import Transcript from '#lib/components/Transcript.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -56,22 +57,19 @@
 </svelte:head>
 
 <section class="mx-auto flex min-h-0 w-full max-w-208 flex-1 flex-col px-6 py-4">
+	<ProjectNav
+		projectId={data.projectId}
+		name={project?.name}
+		current="conversation"
+		live={mine && live.active}
+	/>
 	<header class="flex items-start justify-between gap-4">
-		<div>
-			<p class="text-muted-foreground mt-2 flex flex-wrap items-center gap-3 text-sm">
-				<span class="text-foreground font-medium">{project?.name}</span>
-				<a href={resolve('/p/[projectId]/memory', { projectId: data.projectId })}>Memory</a>
-				<a href={resolve('/p/[projectId]/settings', { projectId: data.projectId })}>
-					Project settings
-				</a>
-			</p>
-			<h1 class="mt-1 mb-3 text-2xl font-semibold tracking-tight">
-				{status === 'idle' ? 'New conversation' : 'Conversation'}
-			</h1>
-		</div>
+		<h1 class="mb-3 text-2xl font-semibold tracking-tight">
+			{status === 'idle' ? 'New conversation' : 'Conversation'}
+		</h1>
 		<Badge
 			variant={status === 'live' ? 'destructive' : status === 'error' ? 'outline' : 'secondary'}
-			class={['mt-2', status === 'error' && 'border-destructive text-destructive']}
+			class={['mt-1.5', status === 'error' && 'border-destructive text-destructive']}
 			role="status"
 		>
 			{#if status === 'live'}<span class="size-1.5 animate-pulse rounded-full bg-current"

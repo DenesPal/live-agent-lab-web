@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import MemoryEditor from '#lib/components/MemoryEditor.svelte';
+	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { MEMORY_TOKEN_BUDGET } from '#lib/memory.ts';
+	import { live } from '#lib/state/live.svelte.ts';
 	import { memory } from '#lib/state/memory.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { GLOBAL_MEMORY } from '#lib/store/index.ts';
@@ -30,10 +31,13 @@
 </svelte:head>
 
 <main class="mx-auto w-full max-w-184 px-4 pt-6 pb-16">
-	<p>
-		<a href={resolve('/p/[projectId]', { projectId: data.projectId })}>← {project?.name}</a>
-	</p>
-	<h1 class="mt-2 mb-2 text-2xl font-semibold tracking-tight">Memory</h1>
+	<ProjectNav
+		projectId={data.projectId}
+		name={project?.name}
+		current="memory"
+		live={live.active && live.projectId === data.projectId}
+	/>
+	<h1 class="mt-4 mb-2 text-2xl font-semibold tracking-tight">Memory</h1>
 	<p class="text-muted-foreground">
 		The colleague starts every conversation in this project with both documents. It adds to project
 		memory when you ask it to remember something, and updates it after each conversation.

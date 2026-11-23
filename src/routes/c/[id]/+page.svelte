@@ -2,6 +2,7 @@
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ConversationMeta from '#lib/components/ConversationMeta.svelte';
+	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import Transcript from '#lib/components/Transcript.svelte';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
@@ -23,11 +24,11 @@
 
 <section class="mx-auto flex min-h-0 w-full max-w-208 flex-1 flex-col px-6 py-4">
 	<header>
-		{#if project}
-			<p class="mt-2 text-sm">
-				<a href={resolve('/p/[projectId]', { projectId: project.id })}>{project.name}</a>
-			</p>
-		{/if}
+		<ProjectNav
+			projectId={c.projectId}
+			name={project?.name}
+			live={live.active && live.projectId === c.projectId}
+		/>
 		<h1 class="mt-1 text-2xl font-semibold tracking-tight">{c.title?.trim() || 'Conversation'}</h1>
 		<ConversationMeta conversation={c} />
 	</header>

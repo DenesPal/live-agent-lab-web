@@ -106,6 +106,13 @@ ChatGPT/Claude-like layout:
   open a new tab) starts nothing. The project name link only opens the screen.
   While that project's conversation runs, the icon takes the Stop button's
   color and reads "Live conversation" (#94).
+- **Project header** (#76): every screen of a project (conversation, Memory,
+  Project settings, a past conversation) starts with the project's name over
+  a tab strip: Conversation, Memory, Settings. The tab on show is underlined
+  and `aria-current`; a past conversation underlines none. A red dot on the
+  Conversation tab shows while that project's session runs, so it stays in
+  view from the other tabs. The tabs only navigate; they start nothing, and
+  they replace the "← Project" back links and the header text links.
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
