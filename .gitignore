@@ -172,3 +172,6 @@ Thumbs.db
 # Personal working notes, kept local on purpose
 /docs/handoff.md
 /docs/roadmap.md
+
+# Personal Claude Code settings (the shared .claude/settings.json is committed)
+.claude/settings.local.json
