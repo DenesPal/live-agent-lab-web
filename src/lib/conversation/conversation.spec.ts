@@ -15,6 +15,7 @@ import { adoptOrphans, repairUnfinished } from './repair';
 import { appendNote } from '#lib/memory.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
 import { saveMemoryTool } from '#lib/tools/save-memory.ts';
+import { endSessionTool } from '#lib/tools/end-session.ts';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key' };
 const project = {
@@ -862,5 +863,82 @@ describe('ConversationRecorder: mute', () => {
 		const count = l.snapshots.length;
 		l.recorder.setMuted(true);
 		expect(l.snapshots).toHaveLength(count);
+	});
+});
+
+describe('ConversationRecorder: end_session (#115)', () => {
+	/** A conversation whose backend can call end_session; `quiet` resolves the farewell's waits. */
+	async function withEndTool() {
+		const t = setup();
+		const waits: (() => void)[] = [];
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				sleep: () => new Promise<void>((r) => waits.push(r)),
+				tools: (_p, _s, context) =>
+					createRegistry([endSessionTool({ end: () => context.endSession() })])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const event = (type: string, extra: object = {}) =>
+			t.dc().receive({ type: 'response.event', event: { type, ...extra } });
+		return { ...t, recorder, waits, event };
+	}
+
+	const call = {
+		item: { type: 'function_call', call_id: 'call_1', name: 'end_session', arguments: '{}' }
+	};
+
+	it('closes the session after the goodbye and keeps the conversation as after Stop', async () => {
+		const t = await withEndTool();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Okay, close the session.' });
+		t.event('response.output_item.done', call);
+		await new Promise((r) => setTimeout(r, 0));
+		// The result goes back so the backend can say goodbye; the session stays open meanwhile.
+		expect(t.dc().sentTypes()).toEqual(['response.item.create', 'response.create']);
+		expect(t.last().status).toBe('live');
+		t.event('response.created');
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Bye!' });
+		t.event('response.completed', { response: { id: 'r1' } });
+		expect(t.dc().sentTypes()).not.toContain('session.close');
+
+		// The quiet timer is the last one started.
+		t.waits.at(-1)!();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes().at(-1)).toBe('session.close');
+		expect(t.last().status).toBe('closing');
+		t.dc().receive({ type: 'session.closed' });
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.last().status).toBe('ended');
+		expect(t.last().conversation).toMatchObject({ endReason: 'stopped' });
+		expect(t.last().conversation?.endedAt).toBeDefined();
+		expect(t.last().fragments.map((f) => f.text)).toEqual(['Okay, close the session.', 'Bye!']);
+		expect(t.last().toolCalls).toMatchObject([
+			{ name: 'end_session', status: 'done', label: 'Ending the session' }
+		]);
+		expect(t.held.size).toBe(0);
+	});
+
+	it('closes even when no goodbye response ever starts', async () => {
+		const t = await withEndTool();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Stop listening.' });
+		t.event('response.output_item.done', call);
+		await new Promise((r) => setTimeout(r, 0));
+		// The only pending wait is the cap.
+		expect(t.waits).toHaveLength(1);
+		t.waits[0]();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes().at(-1)).toBe('session.close');
+	});
+
+	it('does not close the session when the tool is never called', async () => {
+		const t = await withEndTool();
+		t.event('response.created');
+		t.event('response.completed', { response: { id: 'r1' } });
+		expect(t.waits).toHaveLength(0);
+		expect(t.dc().sentTypes()).not.toContain('session.close');
 	});
 });
