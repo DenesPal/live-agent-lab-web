@@ -188,7 +188,7 @@ describe('runStopHook', () => {
 		const store = await seeded();
 		const a = api({
 			summary: 's',
-			project_memory: '- uses SvelteKit 2\n',
+			project_memory: '- Uses SvelteKit.\n',
 			global_memory_changed: false,
 			global_memory: ''
 		});
