@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryStore } from '#lib/store/memory.ts';
 import { defaultProject, type Project, type Store } from '#lib/store/index.ts';
 import {
-	mergeMemory,
 	parseSummary,
 	plausibleRewrite,
 	replyProblem,
@@ -152,6 +151,76 @@ describe('runStopHook', () => {
 		expect((await store.getMemory('p1')).body).toBe(
 			'- uses SvelteKit\n- launch on Friday\n- late note\n'
 		);
+	});
+
+	it('keeps a line edited or deleted while the summary was being written (#34)', async () => {
+		const store = await seeded();
+		await store.saveMemory({
+			scope: 'p1',
+			body: '- uses SvelteKit\n- deploys to Netlify\n- team of two\n',
+			updatedAt: 1
+		});
+		const a = api({
+			summary: 's',
+			project_memory: '- uses SvelteKit\n- deploys to Netlify\n- team of two\n- launch on Friday\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		const d = deps(store, a.fetch);
+		const fetchFn = d.fetch;
+		d.fetch = async (...args: Parameters<typeof fetch>) => {
+			// The user edits one line and deletes another in the memory view meanwhile.
+			await store.saveMemory({
+				scope: 'p1',
+				body: '- uses SvelteKit 5\n- team of two\n',
+				updatedAt: 2
+			});
+			return fetchFn(...args);
+		};
+		const result = await runStopHook(d, 'c1', project);
+		expect(result.projectMemoryChanged).toBe(true);
+		expect((await store.getMemory('p1')).body).toBe(
+			'- uses SvelteKit 5\n- team of two\n- launch on Friday\n'
+		);
+	});
+
+	it('reports no memory change when the only change was to a line edited meanwhile', async () => {
+		const store = await seeded();
+		const a = api({
+			summary: 's',
+			project_memory: '- Uses SvelteKit.\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		const d = deps(store, a.fetch);
+		const fetchFn = d.fetch;
+		d.fetch = async (...args: Parameters<typeof fetch>) => {
+			await store.saveMemory({ scope: 'p1', body: '- uses SvelteKit 5\n', updatedAt: 2 });
+			return fetchFn(...args);
+		};
+		const result = await runStopHook(d, 'c1', project);
+		expect(result.projectMemoryChanged).toBe(false);
+		expect((await store.getMemory('p1')).body).toBe('- uses SvelteKit 5\n');
+	});
+
+	it('does not let edits meanwhile and the rewrite together empty memory', async () => {
+		const store = await seeded();
+		await store.saveMemory({ scope: 'p1', body: '- a\n- b\n- c\n- d\n', updatedAt: 1 });
+		const a = api({
+			summary: 's',
+			project_memory: '- a\n- b\n',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		const d = deps(store, a.fetch);
+		const fetchFn = d.fetch;
+		d.fetch = async (...args: Parameters<typeof fetch>) => {
+			await store.saveMemory({ scope: 'p1', body: '- c\n- d\n', updatedAt: 2 });
+			return fetchFn(...args);
+		};
+		const result = await runStopHook(d, 'c1', project);
+		expect(result.projectMemoryChanged).toBe(false);
+		expect((await store.getMemory('p1')).body).toBe('- c\n- d\n');
 	});
 
 	it('reports API errors without touching anything', async () => {
@@ -327,11 +396,5 @@ describe('helpers', () => {
 		};
 		expect(parseSummary(JSON.stringify(ok))).toEqual(ok);
 		expect(() => parseSummary('nope')).toThrow('not valid JSON');
-	});
-
-	it('merges lines added since the rewrite started', () => {
-		expect(mergeMemory('- a\n', '- a\n- b\n', '- a\n- c\n')).toBe('- a\n- c\n- b\n');
-		expect(mergeMemory('- a\n', '- a\n', '- c\n')).toBe('- c\n');
-		expect(mergeMemory('', '', '')).toBe('');
 	});
 });
