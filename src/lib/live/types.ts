@@ -95,6 +95,8 @@ export interface SessionOptions {
 export interface LiveSession {
 	readonly state: LiveState;
 	readonly sessionId: string | undefined;
+	/** The microphone is muted: the session stays open but sends silence. */
+	readonly muted: boolean;
 	/** Subscribe to events; returns an unsubscribe function. */
 	on(listener: (event: LiveEvent) => void): () => void;
 	/** Mic, peer connection, offer, session create, answer. Rejects on failure (and emits `ended`). */
@@ -103,6 +105,11 @@ export interface LiveSession {
 	send(event: JsonObject): boolean;
 	/** Returns a function tool's result and resumes the backend. */
 	sendFunctionResult(callId: string, output: JsonValue): boolean;
+	/**
+	 * Mutes or unmutes the microphone by disabling its track (WebRTC then sends silence).
+	 * Works before the mic is acquired too: the track starts in the requested state.
+	 */
+	setMuted(muted: boolean): void;
 	/** `session.close`, wait for `session.closed` (or time out), then clean up. Idempotent. */
 	close(): Promise<void>;
 }
