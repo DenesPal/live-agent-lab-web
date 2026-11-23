@@ -224,6 +224,42 @@ describe('ToolCallTracker answers', () => {
 		});
 	});
 
+	it('keeps known action fields when done has only some of them', () => {
+		const t = setup();
+		t.tracker.handle(
+			added({
+				type: 'web_search_call',
+				id: 'ws_1',
+				action: { type: 'open_page', url: 'https://example.com/page' }
+			})
+		);
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_1',
+				status: 'completed',
+				action: { type: 'open_page', url: null }
+			})
+		);
+		expect(t.tracker.list()[0]).toMatchObject({
+			label: 'Read example.com',
+			args: { type: 'open_page', url: 'https://example.com/page' }
+		});
+		// A different action type replaces the earlier one.
+		t.tracker.handle(
+			added({ type: 'web_search_call', id: 'ws_2', action: { type: 'search', query: 'a' } })
+		);
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_2',
+				status: 'completed',
+				action: { type: 'open_page', url: 'https://b.dev/' }
+			})
+		);
+		expect(t.tracker.list()[1]?.args).toEqual({ type: 'open_page', url: 'https://b.dev/' });
+	});
+
 	it('records an incomplete web search as an error', () => {
 		const t = setup();
 		t.tracker.handle(

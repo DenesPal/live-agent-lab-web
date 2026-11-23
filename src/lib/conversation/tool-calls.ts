@@ -55,6 +55,17 @@ function errorOf(error: unknown): string | undefined {
 	return redactText(message);
 }
 
+/**
+ * The action as known so far: fields `done` defines (not null or empty) win,
+ * fields only `added` had (e.g. a URL) are kept. A different action type
+ * replaces the earlier one.
+ */
+function mergeAction(known: JsonValue, fresh: JsonObject): JsonObject {
+	const base = isObject(known) && (!fresh.type || fresh.type === known.type) ? known : {};
+	const defined = Object.entries(fresh).filter(([, v]) => v !== null && v !== '');
+	return { ...base, ...Object.fromEntries(defined) };
+}
+
 const errorText = (e: unknown) => redactText(e instanceof Error ? e.message : String(e));
 
 export class ToolCallTracker {
@@ -244,8 +255,7 @@ export class ToolCallTracker {
 			});
 		if (!done || call.status !== 'running') return;
 		// The action (query, URL) may arrive with `added`, with `done`, or both: keep what's known.
-		const fresh = webSearchArgs(item);
-		const args = isObject(fresh) && Object.keys(fresh).length > 0 ? fresh : call.args;
+		const args = mergeAction(call.args, webSearchArgs(item));
 		const merged: JsonObject = { ...item, action: args };
 		const endMs = this.deps.sinceStart();
 		const message = errorOf(item.error);
