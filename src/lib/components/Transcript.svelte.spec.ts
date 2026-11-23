@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
 import Transcript from './Transcript.svelte';
 
@@ -166,6 +166,105 @@ describe('Transcript', () => {
 			// ...so the next words don't move the view.
 			await grow('Hello there, friend');
 			expect(scroller.scrollTop).toBe(390);
+		});
+
+		describe('resuming at the bottom', () => {
+			afterEach(() => vi.useRealTimers());
+
+			/** Reader scrolls up, then text arrives, then they scroll down to just above the bottom. */
+			async function readBackThenReturn(
+				scroller: HTMLElement,
+				grow: (t: string) => Promise<void>,
+				input: () => Promise<unknown>
+			) {
+				scroller.scrollTop = 200;
+				await fireEvent.scroll(scroller);
+				expect(jump()).not.toBeNull();
+				// More text arrives while they read: the content height changes between scroll events.
+				await grow('Hello there, friend');
+				await input();
+				scroller.scrollTop = 585; // within the slack of the bottom (700 - 100 = 600)
+				await fireEvent.scroll(scroller);
+			}
+
+			it('follows again after a wheel scroll down that ends near the bottom after growth', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, () => fireEvent.wheel(scroller, { deltaY: 80 }));
+				expect(jump()).toBeNull();
+				await grow('Hello there, friend, and more');
+				expect(scroller.scrollTop).toBe(800);
+			});
+
+			it('follows again after a keyboard scroll down', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, () =>
+					fireEvent.keyDown(scroller, { key: 'PageDown' })
+				);
+				expect(jump()).toBeNull();
+			});
+
+			it('follows again after a touch scroll, including its momentum', async () => {
+				vi.useFakeTimers({ toFake: ['performance'] });
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					await fireEvent.touchStart(scroller);
+					await fireEvent.touchEnd(scroller);
+					vi.advanceTimersByTime(600); // still coasting
+				});
+				expect(jump()).toBeNull();
+			});
+
+			it('follows again after dragging the scrollbar', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
+				});
+				expect(jump()).toBeNull();
+				await fireEvent.pointerUp(window);
+			});
+
+			it('ignores a scroll that follows no input from the reader after growth', async () => {
+				vi.useFakeTimers({ toFake: ['performance'] });
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					await fireEvent.wheel(scroller, { deltaY: 80 });
+					vi.advanceTimersByTime(5000); // long over: what moves the view now is layout
+				});
+				expect(jump()).not.toBeNull();
+				await grow('Hello there, friend, and more');
+				expect(scroller.scrollTop).toBe(585);
+			});
+
+			it('does not treat keys typed elsewhere as scrolling', async () => {
+				const { scroller, grow } = await liveTranscript();
+				const field = document.createElement('input');
+				scroller.append(field);
+				await readBackThenReturn(scroller, grow, () => fireEvent.keyDown(field, { key: ' ' }));
+				expect(jump()).not.toBeNull();
+			});
+
+			it('stays unpinned when the reader scrolls up during momentum near the bottom', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, () => fireEvent.wheel(scroller, { deltaY: 80 }));
+				expect(jump()).toBeNull();
+				scroller.scrollTop = 450;
+				await fireEvent.scroll(scroller);
+				expect(jump()).not.toBeNull();
+			});
+		});
+
+		describe('jump button', () => {
+			it('is the blue accent and sits half its width further left', async () => {
+				const { scroller } = await liveTranscript();
+				scroller.scrollTop = 0;
+				await fireEvent.scroll(scroller);
+				const button = jump()!;
+				expect(button.classList).toContain('bg-primary');
+				expect(button.classList).toContain('text-primary-foreground');
+				// size-9 is 36px wide: 12px from the edge plus its 18px radius.
+				expect(button.classList).toContain('right-7.5');
+				expect(button.classList).toContain('size-9');
+			});
 		});
 
 		it('can be reached with Tab', async () => {

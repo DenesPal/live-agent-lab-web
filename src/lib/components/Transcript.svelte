@@ -55,6 +55,19 @@
 	let atBottom = $state(true);
 	/** How close to the bottom counts as back at the bottom when scrolling down. */
 	const BOTTOM_SLACK_PX = 24;
+	/**
+	 * How long after a wheel turn, key press or scrollbar drag a scroll event still counts as the
+	 * reader's. Trackpad momentum keeps sending wheel events, so it stays covered.
+	 */
+	const INTENT_MS = 250;
+	/** Touch scrolling coasts after the finger lifts, without any more input events. */
+	const TOUCH_MOMENTUM_MS = 1000;
+	/** Keys that scroll a focused region. */
+	const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+	/** Until when the reader's own input (not layout) can be moving the view. */
+	let intentUntil = 0;
+	let touching = false;
+	let draggingScrollbar = false;
 	/** Position, content and view height at the last scroll event, to tell the reader from layout. */
 	let lastTop = 0;
 	let lastHeight = 0;
@@ -66,8 +79,14 @@
 		if (container) atBottom = fromBottom(container) <= BOTTOM_SLACK_PX;
 	}
 
+	const now = () => performance.now();
+	const readerIsActive = () => touching || now() < intentUntil;
+	const noteIntent = (ms = INTENT_MS) => (intentUntil = Math.max(intentUntil, now() + ms));
+
 	function onScroll() {
 		if (!container) return;
+		// Dragging the scrollbar sends no other input events: keep the intent alive while it scrolls.
+		if (draggingScrollbar) noteIntent();
 		const height = container.scrollHeight;
 		const view = container.clientHeight;
 		// Safari reports positions past either end while bouncing (overscroll); clamp them, or the
@@ -80,9 +99,12 @@
 		if (top < lastTop && view === lastView && height >= lastHeight) atBottom = false;
 		// Right at the bottom.
 		else if (gap <= 1) atBottom = true;
-		// Scrolling down (not sideways) to near the bottom follows again, but only with the content
-		// height unchanged: when it changed, the browser moved the position (scroll anchoring after
-		// text above grew or reflowed), not the reader. That keeps the view as it was, pinned or not.
+		// Scrolling down (not sideways) to near the bottom follows again when the reader did it, even
+		// if text arrived since the last scroll event: they came back to the end.
+		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && readerIsActive()) atBottom = true;
+		// Without input from the reader, only an unchanged content height proves they scrolled: when
+		// it changed, the browser moved the position (scroll anchoring after text above grew or
+		// reflowed). That keeps the view as it was, pinned or not.
 		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && height === lastHeight) atBottom = true;
 		lastTop = top;
 		lastHeight = height;
@@ -91,7 +113,36 @@
 
 	/** A wheel turn up unpins before its scroll event lands, so a delta can't snap it back. */
 	function onWheel(e: WheelEvent) {
+		noteIntent();
 		if (e.deltaY < 0 && container && container.scrollTop > 0) atBottom = false;
+	}
+
+	function onKeydown(e: KeyboardEvent) {
+		// Only keys pressed on the region itself scroll it (not typing in a draft card's field).
+		if (e.target === container && !e.altKey && !e.ctrlKey && !e.metaKey && SCROLL_KEYS.has(e.key))
+			noteIntent();
+	}
+
+	function onTouchStart() {
+		touching = true;
+	}
+
+	function onTouchEnd() {
+		touching = false;
+		noteIntent(TOUCH_MOMENTUM_MS);
+	}
+
+	/** A press on the region itself, not on its text or cards, is on its scrollbar. */
+	function onPointerDown(e: PointerEvent) {
+		if (e.target !== container || e.pointerType === 'touch') return;
+		draggingScrollbar = true;
+		noteIntent();
+	}
+
+	function onPointerUp() {
+		if (!draggingScrollbar) return;
+		draggingScrollbar = false;
+		noteIntent();
 	}
 
 	/** The jump button disappears once clicked: keep keyboard focus in the transcript. */
@@ -146,9 +197,11 @@
 	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
+<svelte:window onpointerup={onPointerUp} onpointercancel={onPointerUp} />
+
 <div class="relative flex min-h-0 flex-1 flex-col">
 	<!-- A scrolling region must be reachable with Tab so keyboard users can read back. -->
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
 		role="region"
 		aria-label="Transcript"
@@ -157,6 +210,11 @@
 		tabindex="0"
 		onscroll={onScroll}
 		onwheel={onWheel}
+		onkeydown={onKeydown}
+		ontouchstart={onTouchStart}
+		ontouchend={onTouchEnd}
+		ontouchcancel={onTouchEnd}
+		onpointerdown={onPointerDown}
 		aria-live={live ? 'polite' : 'off'}
 	>
 		{#each entries as entry (entry.key)}
@@ -216,9 +274,8 @@
 	</div>
 	{#if !atBottom}
 		<Button
-			variant="outline"
 			size="icon"
-			class="absolute right-3 bottom-3 rounded-full shadow-md"
+			class="absolute right-7.5 bottom-3 rounded-full shadow-md"
 			aria-label="Jump to latest"
 			title="Jump to latest"
 			onclick={jumpToLatest}
