@@ -532,6 +532,23 @@ describe('Sidebar delete conversation', () => {
 		await waitFor(() => expect(goto).toHaveBeenCalledExactlyOnceWith('/p/a'));
 	});
 
+	it('stays where it is when the user left the conversation while it was being deleted', async () => {
+		state.page.params = { id: 'c1' };
+		const goto = vi.fn(() => Promise.resolve());
+		state.goto = goto;
+		state.conversations.remove = () => {
+			// The user opens another page before the delete finishes.
+			state.page.params = {};
+			return Promise.resolve();
+		};
+		render(Sidebar);
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.click(confirmButton());
+
+		await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/^Deleted/));
+		expect(goto).not.toHaveBeenCalled();
+	});
+
 	it('keeps the card and says why when the delete fails', async () => {
 		state.conversations.remove = () => Promise.reject(new Error('This conversation is running.'));
 		render(Sidebar);

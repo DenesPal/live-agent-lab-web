@@ -121,7 +121,6 @@
 		const name = label(c);
 		const at = siblings.findIndex((s) => s.id === c.id);
 		const next = siblings[at + 1] ?? siblings[at - 1];
-		const wasOpen = page.params.id === c.id;
 		deleting = c.id;
 		try {
 			await conversations.remove(c.id);
@@ -139,8 +138,9 @@
 		announcement = '';
 		await tick();
 		announcement = `Deleted conversation ${name}.`;
-		// The page shows a conversation that is gone: go to its project instead.
-		if (wasOpen) await goto(resolve('/p/[projectId]', { projectId: c.projectId }));
+		// Read now, not before the delete: the user may have moved on meanwhile.
+		// If the page still shows the conversation that is gone, go to its project.
+		if (page.params.id === c.id) await goto(resolve('/p/[projectId]', { projectId: c.projectId }));
 		if (next) void focusLater('conversation', next.id);
 		else void focusLater('project-link', c.projectId);
 	}
