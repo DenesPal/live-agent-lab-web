@@ -138,13 +138,19 @@
 	/** The finger moves down: the content scrolls up, away from the bottom. */
 	let touchTowardsTop = false;
 	let touchY = 0;
+	/** The finger whose movement sets the direction: the first one down. */
+	let touchId: number | undefined;
 	/** Nodes a touch began on, which get their own touchend (see onTouchStart). */
 	let touchNodes: Node[] = [];
 
 	function onTouchStart(e: TouchEvent) {
+		// Only the first finger starts a gesture: a second one joining keeps its direction.
+		if (!touching || e.touches.length <= 1) {
+			touchTowardsTop = false;
+			touchId = e.touches[0]?.identifier;
+			touchY = e.touches[0]?.clientY ?? 0;
+		}
 		touching = true;
-		touchTowardsTop = false;
-		touchY = e.touches[0]?.clientY ?? 0;
 		// A touch ends on the node it started on: when that node leaves the page mid-gesture, the
 		// end never bubbles to the window, so listen on the node itself too (the same function, so
 		// a second finger on the node adds no second listener).
@@ -157,10 +163,18 @@
 	}
 
 	function onTouchMove(e: TouchEvent) {
-		const y = e.touches[0]?.clientY;
-		if (y === undefined || y === touchY) return;
-		touchTowardsTop = y > touchY;
-		touchY = y;
+		const touches = [...e.touches];
+		let finger = touches.find((t) => t.identifier === touchId);
+		// The tracked finger lifted: carry on with another from where it is, keeping the direction.
+		if (!finger) {
+			finger = touches[0];
+			touchId = finger?.identifier;
+			touchY = finger?.clientY ?? touchY;
+			return;
+		}
+		if (finger.clientY === touchY) return;
+		touchTowardsTop = finger.clientY > touchY;
+		touchY = finger.clientY;
 		if (touchTowardsTop) intentUntil = 0;
 	}
 

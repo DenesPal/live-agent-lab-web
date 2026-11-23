@@ -296,6 +296,23 @@ describe('Transcript', () => {
 				expect(jump()).not.toBeNull();
 			});
 
+			it('keeps the direction of a flick up when a second finger lands', async () => {
+				const { scroller, grow } = await liveTranscript();
+				await readBackThenReturn(scroller, grow, async () => {
+					await fireEvent.touchStart(scroller, { touches: [{ identifier: 1, clientY: 100 }] });
+					await fireEvent.touchMove(scroller, { touches: [{ identifier: 1, clientY: 160 }] });
+					await fireEvent.touchStart(scroller, {
+						touches: [
+							{ identifier: 1, clientY: 160 },
+							{ identifier: 2, clientY: 20 }
+						]
+					});
+					await fireEvent.touchEnd(scroller);
+					vi.advanceTimersByTime(300);
+				});
+				expect(jump()).not.toBeNull();
+			});
+
 			it('does not resume right after a scrollbar drag up', async () => {
 				const { scroller, grow } = await liveTranscript();
 				await fireEvent.pointerDown(scroller, { pointerType: 'mouse' });
