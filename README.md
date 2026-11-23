@@ -41,7 +41,8 @@ browser. Screens change often, so each step links the official docs (checked
   ([API credits for ChatGPT subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)):
   - **Amount:** Pro gets $100, $200 or $500 a month (by Pro tier). Business
     gets $20 per Standard seat and $100 per Premium seat, pooled and capped at
-    $500 per workspace a month.
+    $500 per workspace a month. A Business workspace that pays annually gets
+    the whole year's credit at once, capped at $6,000 for that year.
   - **Who qualifies:** only Pro and Business, on a paid subscription at least
     seven days old (free trials don't count). Enterprise is excluded too.
   - **Claim it:** in ChatGPT → Settings → **Billing** (Business: the
@@ -51,8 +52,8 @@ browser. Screens change often, so each step links the official docs (checked
   - **Use it:** any project API key in that organization (the steps below)
     draws on the credit. It covers GPT-Live, the Realtime API and the
     Responses API.
-  - **Limits:** unused credit expires at the end of each billing cycle, with
-    no rollover. When it runs out, requests fail with HTTP 429
+  - **Limits:** unused credit expires at the end of each billing cycle
+    (monthly, or the year for annual Business plans), with no rollover. When it runs out, requests fail with HTTP 429
     `credit_balance_exhausted`, unless you have bought credits too.
 - **Add credit.** Platform → Settings →
   [Billing](https://platform.openai.com/settings/organization/billing): add a
