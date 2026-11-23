@@ -1,99 +1,134 @@
+/* Tailwind 4 + shadcn-svelte theme (#50). Components live in src/lib/components/ui. */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Dark mode follows the system setting, as before (no theme switch yet). */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
 :root {
-	--bg: #ffffff;
-	--bg-soft: #f6f6f7;
-	--bg-sidebar: #f0f0f2;
-	--fg: #1d1d1f;
-	--fg-muted: #6b6b73;
-	--border: #dcdce0;
-	--accent: #3b5bdb;
-	--accent-fg: #ffffff;
-	--danger: #c92a2a;
-	--warning-bg: #fff4e5;
-	--warning-fg: #8a4b00;
-	--radius: 8px;
-	--font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 	color-scheme: light dark;
+	--radius: 0.625rem;
+	--background: oklch(1 0 0);
+	--foreground: oklch(0.145 0 0);
+	--card: oklch(1 0 0);
+	--card-foreground: oklch(0.145 0 0);
+	--popover: oklch(1 0 0);
+	--popover-foreground: oklch(0.145 0 0);
+	/* The app's blue accent (was #3b5bdb). */
+	--primary: oklch(0.51 0.2 268);
+	--primary-foreground: oklch(0.985 0 0);
+	--secondary: oklch(0.97 0 0);
+	--secondary-foreground: oklch(0.205 0 0);
+	--muted: oklch(0.97 0 0);
+	--muted-foreground: oklch(0.5 0 0);
+	--accent: oklch(0.96 0.01 268);
+	--accent-foreground: oklch(0.205 0 0);
+	--destructive: oklch(0.577 0.245 27.325);
+	--warning: oklch(0.97 0.03 75);
+	--warning-foreground: oklch(0.47 0.11 60);
+	--warning-border: oklch(0.82 0.11 75);
+	--border: oklch(0.922 0 0);
+	--input: oklch(0.88 0 0);
+	--ring: oklch(0.51 0.2 268);
+	--sidebar: oklch(0.975 0 0);
+	--sidebar-foreground: oklch(0.145 0 0);
+	--sidebar-primary: oklch(0.51 0.2 268);
+	--sidebar-primary-foreground: oklch(0.985 0 0);
+	--sidebar-accent: oklch(0.93 0 0);
+	--sidebar-accent-foreground: oklch(0.205 0 0);
+	--sidebar-border: oklch(0.922 0 0);
+	--sidebar-ring: oklch(0.51 0.2 268);
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--bg: #161618;
-		--bg-soft: #1f1f22;
-		--bg-sidebar: #1b1b1e;
-		--fg: #ececf1;
-		--fg-muted: #9a9aa3;
-		--border: #34343a;
-		--accent: #748ffc;
-		--accent-fg: #0b0b0c;
-		--danger: #ff6b6b;
-		--warning-bg: #3a2a10;
-		--warning-fg: #ffd8a8;
+		--background: oklch(0.17 0 0);
+		--foreground: oklch(0.96 0 0);
+		--card: oklch(0.21 0 0);
+		--card-foreground: oklch(0.96 0 0);
+		--popover: oklch(0.24 0 0);
+		--popover-foreground: oklch(0.96 0 0);
+		--primary: oklch(0.7 0.14 268);
+		--primary-foreground: oklch(0.17 0.02 268);
+		--secondary: oklch(0.27 0 0);
+		--secondary-foreground: oklch(0.96 0 0);
+		--muted: oklch(0.25 0 0);
+		--muted-foreground: oklch(0.72 0 0);
+		--accent: oklch(0.3 0.02 268);
+		--accent-foreground: oklch(0.96 0 0);
+		--destructive: oklch(0.704 0.191 22.216);
+		--warning: oklch(0.3 0.05 70);
+		--warning-foreground: oklch(0.9 0.09 80);
+		--warning-border: oklch(0.6 0.11 75);
+		--border: oklch(1 0 0 / 12%);
+		--input: oklch(1 0 0 / 16%);
+		--ring: oklch(0.7 0.14 268);
+		--sidebar: oklch(0.2 0 0);
+		--sidebar-foreground: oklch(0.96 0 0);
+		--sidebar-primary: oklch(0.7 0.14 268);
+		--sidebar-primary-foreground: oklch(0.17 0.02 268);
+		--sidebar-accent: oklch(0.27 0 0);
+		--sidebar-accent-foreground: oklch(0.96 0 0);
+		--sidebar-border: oklch(1 0 0 / 10%);
+		--sidebar-ring: oklch(0.7 0.14 268);
 	}
 }
 
-* {
-	box-sizing: border-box;
+@theme inline {
+	--font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-warning: var(--warning);
+	--color-warning-foreground: var(--warning-foreground);
+	--color-warning-border: var(--warning-border);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
 }
 
-html,
-body {
-	margin: 0;
-	height: 100%;
-	background: var(--bg);
-	color: var(--fg);
-	font-family: var(--font);
-	font-size: 15px;
-	line-height: 1.5;
-}
-
-a {
-	color: var(--accent);
-}
-
-button,
-input,
-select,
-textarea {
-	font: inherit;
-	color: inherit;
-}
-
-input,
-select,
-textarea {
-	width: 100%;
-	padding: 0.45rem 0.6rem;
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	background: var(--bg);
-}
-
-button {
-	padding: 0.45rem 0.9rem;
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	background: var(--bg-soft);
-	cursor: pointer;
-}
-
-button:disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
-}
-
-button.primary {
-	background: var(--accent);
-	border-color: var(--accent);
-	color: var(--accent-fg);
-}
-
-button.danger {
-	color: var(--danger);
-	border-color: var(--danger);
-	background: transparent;
-}
-
-:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	html,
+	body {
+		@apply h-full;
+	}
+	body {
+		@apply bg-background text-foreground font-sans text-[0.9375rem] leading-normal antialiased;
+	}
+	/* Text links; buttons and badges rendered as links carry data-slot and style themselves. */
+	a:not([data-slot]) {
+		@apply text-primary decoration-primary/40 hover:decoration-primary underline underline-offset-3;
+	}
+	/* Components set their own focus ring; everything else gets a visible outline. */
+	:focus-visible {
+		@apply outline-ring outline-2 outline-offset-2;
+	}
 }
