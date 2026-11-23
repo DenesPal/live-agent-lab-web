@@ -766,6 +766,16 @@ describe('mergeMemory', () => {
 			expect(out).not.toContain('5pm');
 			expect(out.match(/^(```|~~~)/gm)?.length).toBe(2);
 		});
+
+		it('does not restore a fact the other writer deleted from a rejected block', () => {
+			const base = '~~~\n- launch on Friday\n~~~\n\n## Notes\n- nightly backups\n';
+			const current = '~~~\n- launch on Monday\n~~~\n\n## Notes\n';
+			const proposed = '```\n- launch on Friday at 5pm\n- nightly backups\n```\n\n## Notes\n';
+			const out = mergeMemory(base, current, proposed);
+			expect(out).toContain('- launch on Monday');
+			expect(out).not.toContain('nightly backups');
+			expect(out).not.toContain('5pm');
+		});
 	});
 
 	it('falls back to appending new lines for documents too large to diff', () => {

@@ -365,8 +365,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		};
 		let blockEnd = 0;
 		const goes = new Set<number>(); // lines of a rejected block that are dropped
+		const loose = new Set<number>(); // its other lines, which are no longer in a block
 		h.lines.forEach((line, k) => {
-			const level = h.levels[k];
+			const level = loose.has(k) ? NOT_HEADING : h.levels[k];
 			const block = blocks.get(k);
 			if (block) {
 				const lines = h.lines.slice(block.start, block.end);
@@ -400,6 +401,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 				} else if (reworded.length > 0) {
 					for (let j = block.start; j < block.end; j++) {
 						if (h.levels[j] !== FENCED) goes.add(j);
+						else loose.add(j);
 					}
 					for (const f of reworded) {
 						goes.add(block.start + f.j);
