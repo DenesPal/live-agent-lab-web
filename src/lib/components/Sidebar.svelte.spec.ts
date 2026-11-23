@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Conversation, Project, Settings } from '#lib/store/index.ts';
@@ -8,12 +8,14 @@ import Sidebar from './Sidebar.svelte';
 // the sidebar renders without IndexedDB or a router.
 interface FakeState {
 	projects: { list: Project[]; create: () => Promise<void> };
-	conversations: { list: Conversation[] };
+	conversations: { list: Conversation[]; remove: (id: string) => Promise<void> };
+	goto: (url: string) => Promise<void>;
 	live: {
 		active: boolean;
 		projectId: string | undefined;
 		snapshot: { conversation?: { id: string }; muted?: boolean };
 		reset: () => void;
+		forget: (id: string) => void;
 		start: (settings: Settings, project: Project) => Promise<void>;
 	};
 	settings: { ready: boolean; current: Pick<Settings, 'openaiKey'> };
@@ -22,12 +24,14 @@ interface FakeState {
 
 const state = vi.hoisted((): FakeState => ({
 	projects: { list: [], create: () => Promise.resolve() },
-	conversations: { list: [] },
+	conversations: { list: [], remove: () => Promise.resolve() },
+	goto: () => Promise.resolve(),
 	live: {
 		active: false,
 		projectId: undefined,
 		snapshot: {},
 		reset: () => {},
+		forget: () => {},
 		start: () => Promise.resolve()
 	},
 	settings: { ready: true, current: { openaiKey: 'sk-test-key' } },
@@ -38,7 +42,7 @@ vi.mock('#lib/state/projects.svelte.ts', () => ({ projects: state.projects }));
 vi.mock('#lib/state/conversations.svelte.ts', () => ({ conversations: state.conversations }));
 vi.mock('#lib/state/live.svelte.ts', () => ({ live: state.live }));
 vi.mock('#lib/state/settings.svelte.ts', () => ({ settings: state.settings }));
-vi.mock('$app/navigation', () => ({ goto: () => Promise.resolve() }));
+vi.mock('$app/navigation', () => ({ goto: (url: string) => state.goto(url) }));
 vi.mock('$app/state', () => ({ page: state.page }));
 vi.mock('$app/paths', () => ({
 	resolve: (route: string, params: Record<string, string> = {}) =>
@@ -60,10 +64,13 @@ beforeEach(() => {
 		conversation('c2', 'a', 'Alpha follow-up'),
 		conversation('c3', 'b', 'Beta planning')
 	];
+	state.conversations.remove = () => Promise.resolve();
+	state.goto = () => Promise.resolve();
 	state.live.active = false;
 	state.live.projectId = undefined;
 	state.live.snapshot = {};
 	state.live.reset = () => {};
+	state.live.forget = () => {};
 	state.live.start = () => Promise.resolve();
 	state.settings.ready = true;
 	state.page.params = {};
@@ -369,5 +376,271 @@ describe('Sidebar conversation labels', () => {
 		expect(labels[0]).toBe('Beta launch date');
 		expect(labels[1]).toMatch(/^Conversation /);
 		expect(labels[2]).toMatch(/^Conversation /);
+	});
+});
+
+describe('Sidebar delete conversation', () => {
+	const deleteButton = (title: string) => screen.getByRole('button', { name: `Delete ${title}` });
+	const confirmButton = () => screen.getByRole('button', { name: 'Delete' });
+	const cancelButton = (title: string) =>
+		screen.getByRole('button', { name: `Cancel deleting ${title}` });
+	const open = (name = 'Alpha') => fireEvent.click(toggle(name));
+
+	it('shows the icon on the selected card, and on the others only on hover or focus', () => {
+		state.page.params = { id: 'c1' };
+		render(Sidebar);
+
+		// The selected card shows it all the time.
+		expect(deleteButton('Alpha kickoff').classList.contains('opacity-0')).toBe(false);
+		// The others hide it until the card is hovered or has focus.
+		const other = deleteButton('Alpha follow-up');
+		expect(other.classList.contains('opacity-0')).toBe(true);
+		expect(other.classList.contains('group-hover/card:opacity-100')).toBe(true);
+		expect(other.classList.contains('group-focus-within/card:opacity-100')).toBe(true);
+		// Hidden by opacity only, so it is still in the DOM for keyboards and screen readers.
+		expect(other.tagName).toBe('BUTTON');
+		expect(other.hasAttribute('hidden')).toBe(false);
+		expect(other.getAttribute('tabindex')).toBeNull();
+	});
+
+	it('puts the icon beside the link, not inside it, with a label and a title', async () => {
+		render(Sidebar);
+		await open();
+
+		const link = screen.getByRole('link', { name: /Alpha kickoff/ });
+		const button = deleteButton('Alpha kickoff');
+		expect(link.contains(button)).toBe(false);
+		expect(link.nextElementSibling).toBe(button);
+		expect(button.getAttribute('title')).toBe('Delete conversation');
+	});
+
+	it('asks inline: confirm on the left, cancel where the icon was, no pop-up', async () => {
+		const confirmSpy = vi.spyOn(window, 'confirm');
+		const remove = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+		state.conversations.remove = remove;
+		const onnavigate = vi.fn();
+		render(Sidebar, { onnavigate });
+		await open();
+
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+
+		const group = screen.getByRole('group', { name: 'Delete Alpha kickoff?' });
+		const buttons = Array.from(group.querySelectorAll('button'));
+		expect(buttons).toEqual([confirmButton(), cancelButton('Alpha kickoff')]);
+		// The same card: the original icon is replaced, the others stay as they were.
+		expect(screen.queryByRole('button', { name: 'Delete Alpha kickoff' })).toBeNull();
+		expect(deleteButton('Alpha follow-up')).toBeTruthy();
+		expect(confirmSpy).not.toHaveBeenCalled();
+		expect(remove).not.toHaveBeenCalled();
+		// Opening the question does not open the conversation.
+		expect(onnavigate).not.toHaveBeenCalled();
+		confirmSpy.mockRestore();
+	});
+
+	it('moves focus to cancel, and Cancel puts the card back unchanged', async () => {
+		const remove = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+		state.conversations.remove = remove;
+		render(Sidebar);
+		await open();
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+
+		await waitFor(() => expect(document.activeElement).toBe(cancelButton('Alpha kickoff')));
+		await fireEvent.click(cancelButton('Alpha kickoff'));
+
+		expect(screen.queryByRole('group', { name: /Delete Alpha kickoff\?/ })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(deleteButton('Alpha kickoff')));
+		expect(remove).not.toHaveBeenCalled();
+		expect(screen.getByRole('link', { name: /Alpha kickoff/ })).toBeTruthy();
+	});
+
+	it('cancels with Escape from either button', async () => {
+		render(Sidebar);
+		await open();
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await waitFor(() => expect(document.activeElement).toBe(cancelButton('Alpha kickoff')));
+
+		await fireEvent.keyDown(cancelButton('Alpha kickoff'), { key: 'Escape' });
+		expect(screen.queryByRole('group', { name: /Delete Alpha kickoff\?/ })).toBeNull();
+
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.keyDown(confirmButton(), { key: 'Escape' });
+		expect(screen.queryByRole('group', { name: /Delete Alpha kickoff\?/ })).toBeNull();
+		expect(deleteButton('Alpha kickoff')).toBeTruthy();
+	});
+
+	it('asks about one conversation at a time', async () => {
+		render(Sidebar);
+		await open();
+
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.click(deleteButton('Alpha follow-up'));
+
+		expect(screen.queryByRole('group', { name: 'Delete Alpha kickoff?' })).toBeNull();
+		expect(screen.getByRole('group', { name: 'Delete Alpha follow-up?' })).toBeTruthy();
+		expect(deleteButton('Alpha kickoff')).toBeTruthy();
+	});
+
+	it('deletes the conversation on confirm, without opening it', async () => {
+		const remove = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+		const goto = vi.fn(() => Promise.resolve());
+		const onnavigate = vi.fn();
+		state.conversations.remove = (id) => {
+			state.conversations.list = state.conversations.list.filter((c) => c.id !== id);
+			return remove(id);
+		};
+		state.goto = goto;
+		render(Sidebar, { onnavigate });
+		await open();
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+
+		await fireEvent.click(confirmButton());
+
+		expect(remove).toHaveBeenCalledExactlyOnceWith('c1');
+		expect(onnavigate).not.toHaveBeenCalled();
+		// Another conversation was on screen (none): nothing to navigate away from.
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('leaves the page alone when another conversation is open, and moves focus on', async () => {
+		state.page.params = { id: 'c2' };
+		const goto = vi.fn(() => Promise.resolve());
+		state.goto = goto;
+		const list = [...state.conversations.list];
+		state.conversations.remove = (id) => {
+			state.conversations.list = list.filter((c) => c.id !== id);
+			return Promise.resolve();
+		};
+		render(Sidebar);
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.click(confirmButton());
+
+		expect(goto).not.toHaveBeenCalled();
+		expect(screen.getByRole('status').textContent).toBe('Deleted conversation Alpha kickoff.');
+		await waitFor(() =>
+			expect(document.activeElement).toBe(screen.getByRole('link', { name: /Alpha follow-up/ }))
+		);
+	});
+
+	it('goes to the project when the open conversation is deleted', async () => {
+		state.page.params = { id: 'c1' };
+		const goto = vi.fn(() => Promise.resolve());
+		state.goto = goto;
+		render(Sidebar);
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.click(confirmButton());
+
+		await waitFor(() => expect(goto).toHaveBeenCalledExactlyOnceWith('/p/a'));
+	});
+
+	it('stays where it is when the user left the conversation while it was being deleted', async () => {
+		state.page.params = { id: 'c1' };
+		const goto = vi.fn(() => Promise.resolve());
+		state.goto = goto;
+		state.conversations.remove = () => {
+			// The user opens another page before the delete finishes.
+			state.page.params = {};
+			return Promise.resolve();
+		};
+		render(Sidebar);
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.click(confirmButton());
+
+		await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/^Deleted/));
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('keeps the card and says why when the delete fails', async () => {
+		state.conversations.remove = () => Promise.reject(new Error('This conversation is running.'));
+		render(Sidebar);
+		await open();
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+		await fireEvent.click(confirmButton());
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toBe('This conversation is running.');
+		expect(screen.getByRole('link', { name: /Alpha kickoff/ })).toBeTruthy();
+		expect(screen.queryByRole('group', { name: /Delete Alpha kickoff\?/ })).toBeNull();
+	});
+
+	it('does not let the running conversation be deleted until it has stopped', async () => {
+		const remove = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+		state.conversations.remove = remove;
+		state.live.active = true;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+
+		const running = deleteButton('Alpha follow-up');
+		expect(running.getAttribute('aria-disabled')).toBe('true');
+		expect(running.getAttribute('title')).toBe('Stop the conversation to delete it');
+		await fireEvent.click(running);
+		expect(screen.queryByRole('group', { name: /Delete Alpha follow-up\?/ })).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+		// The other conversation of the project is not running and can go.
+		expect(deleteButton('Alpha kickoff').getAttribute('aria-disabled')).toBe('false');
+	});
+
+	it('allows deleting a selected conversation while another one runs', async () => {
+		state.page.params = { id: 'c1' };
+		state.live.active = true;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+
+		await fireEvent.click(deleteButton('Alpha kickoff'));
+
+		expect(screen.getByRole('group', { name: 'Delete Alpha kickoff?' })).toBeTruthy();
+	});
+
+	it('allows deleting a conversation that has stopped, even if it is still the last one', async () => {
+		state.live.active = false;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+		await open();
+
+		await fireEvent.click(deleteButton('Alpha follow-up'));
+
+		expect(screen.getByRole('group', { name: 'Delete Alpha follow-up?' })).toBeTruthy();
+	});
+});
+
+describe('Sidebar delete of the conversation the pane still shows', () => {
+	it('tells the live state, so the pane and its summary let go of it', async () => {
+		const forget = vi.fn();
+		state.live.forget = forget;
+		state.live.active = false;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+		await fireEvent.click(toggle('Alpha'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha follow-up' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => expect(forget).toHaveBeenCalledExactlyOnceWith('c2'));
+	});
+
+	it('does not tell it when the delete is refused', async () => {
+		const forget = vi.fn();
+		state.live.forget = forget;
+		state.conversations.remove = () => Promise.reject(new Error('running'));
+		render(Sidebar);
+		await fireEvent.click(toggle('Alpha'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha kickoff' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+		await screen.findByRole('alert');
+		expect(forget).not.toHaveBeenCalled();
+	});
+
+	it('explains the disabled icon of the running conversation to screen readers', () => {
+		state.live.active = true;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+
+		const button = screen.getByRole('button', { name: 'Delete Alpha follow-up' });
+		const why = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+		expect(why?.textContent?.trim()).toBe('Stop the conversation to delete it.');
 	});
 });

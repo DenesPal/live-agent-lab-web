@@ -1,7 +1,7 @@
 // The sidebar's conversation list.
 import { liveConversationIds } from '#lib/conversation/locks.ts';
 import { adoptOrphans, repairUnfinished } from '#lib/conversation/repair.ts';
-import { getStore, type Conversation } from '#lib/store/index.ts';
+import { getStore, StoreError, type Conversation } from '#lib/store/index.ts';
 
 class ConversationsState {
 	list = $state.raw<Conversation[]>([]);
@@ -26,6 +26,19 @@ class ConversationsState {
 			this.list = [];
 		}
 		this.loaded = true;
+	}
+
+	/**
+	 * Deletes one conversation with its transcript, tool calls, drafts and issue
+	 * cards, and drops it from the list. Refuses while it is running in any
+	 * tab (its lock is held until the session has ended and been saved).
+	 */
+	async remove(id: string): Promise<void> {
+		if ((await liveConversationIds()).has(id)) {
+			throw new StoreError('This conversation is running. Stop it first.');
+		}
+		await getStore().deleteConversation(id);
+		await this.refresh();
 	}
 }
 

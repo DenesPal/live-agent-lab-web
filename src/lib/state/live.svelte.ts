@@ -347,6 +347,18 @@ class LiveConversationState {
 		await this.recorder?.stop();
 	}
 
+	/**
+	 * The sidebar deleted a conversation: if the pane still shows it (it has
+	 * stopped), stop its summary and clear the pane instead of leaving a view
+	 * of a conversation that is gone. Any other conversation is left alone.
+	 */
+	forget(conversationId: string): void {
+		if (this.active || this.snapshot.conversation?.id !== conversationId) return;
+		this.pendingHook?.abort.abort();
+		this.pendingHook = undefined;
+		this.reset();
+	}
+
 	/** Clears the pane for a new conversation (only when nothing is running). */
 	reset(): void {
 		if (this.active) return;
