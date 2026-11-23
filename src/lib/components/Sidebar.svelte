@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { conversations } from '#lib/state/conversations.svelte.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
@@ -24,6 +25,27 @@
 		return groups;
 	});
 	const currentProjectId = $derived(page.params.projectId);
+	/** Projects whose conversation history is shown; all collapsed by default. */
+	const expanded = new SvelteSet<string>();
+
+	/** The conversation last auto-expanded for, so a manual collapse sticks. */
+	let autoExpandedFor: string | undefined;
+
+	// Open the history that holds the conversation on screen or the live one,
+	// once per conversation, so "you are here" stays visible.
+	$effect(() => {
+		const id = page.params.id ?? liveId;
+		if (!id || id === autoExpandedFor) return;
+		const c = conversations.list.find((c) => c.id === id);
+		if (!c) return;
+		autoExpandedFor = id;
+		expanded.add(c.projectId);
+	});
+
+	function toggleHistory(projectId: string) {
+		if (expanded.has(projectId)) expanded.delete(projectId);
+		else expanded.add(projectId);
+	}
 
 	function newConversation(projectId: string) {
 		if (live.projectId === projectId) live.reset();
@@ -40,15 +62,29 @@
 <nav aria-label="Projects and conversations">
 	<div class="projects">
 		{#each projects.list as project (project.id)}
+			{@const open = expanded.has(project.id)}
+			{@const history = byProject[project.id] ?? []}
 			<section>
 				<div class="project-row" class:current={currentProjectId === project.id}>
+					<button
+						type="button"
+						class="toggle"
+						class:open
+						aria-expanded={open}
+						aria-controls="history-{project.id}"
+						aria-label="{open ? 'Hide' : 'Show'} conversations in {project.name}"
+						title={history.length ? undefined : 'No conversations yet'}
+						disabled={!history.length}
+						onclick={() => toggleHistory(project.id)}
+					>
+						<span aria-hidden="true">▸</span>
+					</button>
 					<a
 						class="project-name"
 						href={resolve('/p/[projectId]', { projectId: project.id })}
 						title="New conversation in {project.name}"
 						onclick={() => newConversation(project.id)}
 					>
-						<span class="folder" aria-hidden="true">▸</span>
 						{project.name}
 					</a>
 					<a
@@ -80,7 +116,9 @@
 							+ New conversation
 						</a>
 					</li>
-					{#each byProject[project.id] ?? [] as c (c.id)}
+				</ul>
+				<ul id="history-{project.id}" aria-label="Conversations in {project.name}" hidden={!open}>
+					{#each history as c (c.id)}
 						{@const href =
 							c.id === liveId
 								? resolve('/p/[projectId]', { projectId: project.id })
@@ -140,15 +178,37 @@
 	}
 	.project-name {
 		flex: 1;
-		padding: 0.4rem 0.5rem;
+		padding: 0.4rem 0.5rem 0.4rem 0.1rem;
 		font-weight: 600;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.folder {
+	.toggle {
+		flex-shrink: 0;
+		width: 1.5rem;
+		min-height: 1.5rem;
+		padding: 0.3rem 0;
+		background: transparent;
+		border: 0;
 		color: var(--fg-muted);
 		font-size: 0.8rem;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.toggle span {
+		display: inline-block;
+		transition: transform 0.15s;
+	}
+	.toggle.open span {
+		transform: rotate(90deg);
+	}
+	.toggle:hover:not(:disabled) {
+		color: var(--fg);
+	}
+	.toggle:disabled {
+		opacity: 0.35;
+		cursor: default;
 	}
 	.gear {
 		padding: 0.3rem 0.5rem;

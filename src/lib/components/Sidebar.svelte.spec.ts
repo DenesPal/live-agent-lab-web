@@ -1,0 +1,160 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Conversation, Project } from '#lib/store/index.ts';
+import Sidebar from './Sidebar.svelte';
+
+// Plain stand-ins for the app's state modules and SvelteKit's $app modules, so
+// the sidebar renders without IndexedDB or a router.
+interface FakeState {
+	projects: { list: Project[]; create: () => Promise<void> };
+	conversations: { list: Conversation[] };
+	live: {
+		active: boolean;
+		projectId: string | undefined;
+		snapshot: { conversation?: { id: string } };
+		reset: () => void;
+	};
+	page: { params: Record<string, string> };
+}
+
+const state = vi.hoisted((): FakeState => ({
+	projects: { list: [], create: () => Promise.resolve() },
+	conversations: { list: [] },
+	live: { active: false, projectId: undefined, snapshot: {}, reset: () => {} },
+	page: { params: {} }
+}));
+
+vi.mock('#lib/state/projects.svelte.ts', () => ({ projects: state.projects }));
+vi.mock('#lib/state/conversations.svelte.ts', () => ({ conversations: state.conversations }));
+vi.mock('#lib/state/live.svelte.ts', () => ({ live: state.live }));
+vi.mock('$app/navigation', () => ({ goto: () => Promise.resolve() }));
+vi.mock('$app/state', () => ({ page: state.page }));
+vi.mock('$app/paths', () => ({
+	resolve: (route: string, params: Record<string, string> = {}) =>
+		route.replace(/\[(\w+)\]/g, (_, key: string) => params[key] ?? '')
+}));
+
+function project(id: string, name: string): Project {
+	return { id, name, repos: [], instructions: '', createdAt: 0 };
+}
+
+function conversation(id: string, projectId: string, title: string): Conversation {
+	return { id, projectId, title, startedAt: 0, endedAt: 1, endReason: 'stopped' };
+}
+
+beforeEach(() => {
+	state.projects.list = [project('a', 'Alpha'), project('b', 'Beta')];
+	state.conversations.list = [
+		conversation('c1', 'a', 'Alpha kickoff'),
+		conversation('c2', 'a', 'Alpha follow-up'),
+		conversation('c3', 'b', 'Beta planning')
+	];
+	state.live.active = false;
+	state.live.projectId = undefined;
+	state.live.snapshot = {};
+	state.live.reset = () => {};
+	state.page.params = {};
+});
+
+// jsdom does not navigate; keep link clicks from trying.
+document.addEventListener('click', (e) => e.preventDefault());
+
+const history = (name: string) => screen.queryByRole('list', { name: `Conversations in ${name}` });
+const toggle = (name: string) =>
+	screen.getByRole('button', { name: new RegExp(`conversations in ${name}$`, 'i') });
+
+describe('Sidebar conversation histories', () => {
+	it('collapses every project history by default', () => {
+		render(Sidebar);
+
+		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('false');
+		expect(toggle('Beta').getAttribute('aria-expanded')).toBe('false');
+		expect(history('Alpha')).toBeNull();
+		expect(history('Beta')).toBeNull();
+		expect(screen.queryByRole('link', { name: /Alpha kickoff/ })).toBeNull();
+		expect(screen.queryByRole('link', { name: /Beta planning/ })).toBeNull();
+	});
+
+	it('keeps the New conversation links visible while collapsed', () => {
+		render(Sidebar);
+
+		const links = screen.getAllByRole('link', { name: '+ New conversation' });
+		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/p/a', '/p/b']);
+	});
+
+	it('toggles one project history open and closed with its triangle', async () => {
+		render(Sidebar);
+
+		await fireEvent.click(toggle('Alpha'));
+		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('true');
+		expect(toggle('Alpha').getAttribute('aria-label')).toBe('Hide conversations in Alpha');
+		expect(history('Alpha')).not.toBeNull();
+		expect(screen.getByRole('link', { name: /Alpha kickoff/ }).getAttribute('href')).toBe('/c/c1');
+		expect(screen.getByRole('link', { name: /Alpha follow-up/ })).toBeTruthy();
+		// The other project stays collapsed.
+		expect(history('Beta')).toBeNull();
+		expect(screen.queryByRole('link', { name: /Beta planning/ })).toBeNull();
+
+		await fireEvent.click(toggle('Alpha'));
+		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('false');
+		expect(history('Alpha')).toBeNull();
+		expect(screen.queryByRole('link', { name: /Alpha kickoff/ })).toBeNull();
+	});
+
+	it('points each triangle at its own history list', () => {
+		const { container } = render(Sidebar);
+
+		const id = toggle('Beta').getAttribute('aria-controls');
+		expect(id).toBe('history-b');
+		expect(container.querySelector(`#${id}`)?.getAttribute('aria-label')).toBe(
+			'Conversations in Beta'
+		);
+	});
+
+	it('disables the triangle of a project with no conversations', () => {
+		state.projects.list = [...state.projects.list, project('e', 'Empty')];
+		render(Sidebar);
+
+		expect((toggle('Empty') as HTMLButtonElement).disabled).toBe(true);
+		expect((toggle('Alpha') as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it("keeps New conversation behaviour: resets that project's live view and closes the menu", async () => {
+		const reset = vi.fn();
+		const onnavigate = vi.fn();
+		state.live.projectId = 'a';
+		state.live.reset = reset;
+		render(Sidebar, { onnavigate });
+
+		const [alpha, beta] = screen.getAllByRole('link', { name: '+ New conversation' });
+		await fireEvent.click(beta);
+		expect(reset).not.toHaveBeenCalled();
+		expect(onnavigate).toHaveBeenCalledTimes(1);
+
+		await fireEvent.click(alpha);
+		expect(reset).toHaveBeenCalledTimes(1);
+		expect(onnavigate).toHaveBeenCalledTimes(2);
+	});
+
+	it('opens the history holding the conversation on screen', () => {
+		state.page.params = { id: 'c3' };
+		render(Sidebar);
+
+		expect(toggle('Beta').getAttribute('aria-expanded')).toBe('true');
+		expect(screen.getByRole('link', { name: /Beta planning/ })).toBeTruthy();
+		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('opens the history holding the live conversation, and it can still be collapsed', async () => {
+		state.live.active = true;
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+
+		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('true');
+		expect(screen.getByRole('link', { name: /live/ }).getAttribute('href')).toBe('/p/a');
+		expect(toggle('Beta').getAttribute('aria-expanded')).toBe('false');
+
+		await fireEvent.click(toggle('Alpha'));
+		expect(toggle('Alpha').getAttribute('aria-expanded')).toBe('false');
+	});
+});
