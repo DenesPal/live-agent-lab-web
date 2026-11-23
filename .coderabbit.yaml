@@ -13,8 +13,11 @@ reviews:
     enabled: true
     drafts: false
 
-  # Generated output, lockfile noise and the local-only spike.
+  # Generated output, lockfile noise, the local-only spike, and docs/
+  # (skipped for now to save reviews; docs/architecture.md is still read as
+  # a code guideline below).
   path_filters:
+    - '!docs/**'
     - '!build/**'
     - '!.svelte-kit/**'
     - '!node_modules/**'
@@ -78,10 +81,6 @@ reviews:
         scope is the hard limit), so don't ask for one, but keep its
         allowed_tools list tight. Watch for prompt injection from memory,
         issue text or transcripts reaching instructions.
-    - path: 'docs/**'
-      instructions: |
-        docs/architecture.md is the source of truth for design; check that
-        changes to it agree with the code in the same PR.
     - path: '{Dockerfile,compose.yaml,docker/**}'
       instructions: |
         Dev-only container setup. No secrets in images or compose files;
