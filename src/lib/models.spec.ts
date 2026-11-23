@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import {
+	fetchModelIds,
+	isTextModel,
+	isVoiceModel,
+	ModelsError,
+	modelOptions,
+	parseModelList
+} from './models.ts';
+
+// A mocked GET /v1/models reply (the sandbox can't reach api.openai.com).
+const LIST = {
+	object: 'list',
+	data: [
+		{ id: 'gpt-6-luna', object: 'model', created: 1, owned_by: 'system' },
+		{ id: 'gpt-live-1.1', object: 'model', created: 2, owned_by: 'system' },
+		{ id: 'text-embedding-3-small', object: 'model', created: 3, owned_by: 'system' },
+		{ id: 'gpt-6.10-sol', object: 'model', created: 4, owned_by: 'system' },
+		{ id: 'gpt-6.2-sol', object: 'model', created: 5, owned_by: 'system' },
+		{ id: 'gpt-live-1', object: 'model', created: 6, owned_by: 'system' },
+		{ id: 'gpt-realtime', object: 'model', created: 7, owned_by: 'system' },
+		{ id: 'tts-1', object: 'model', created: 8, owned_by: 'system' },
+		{ id: 'gpt-6-luna', object: 'model', created: 9, owned_by: 'system' },
+		{ object: 'model' }
+	]
+};
+
+const fakeKey = ['sk', 'proj', 'abcdefghijklmnop1234'].join('-');
+
+function reply(status: number, body: string) {
+	const calls: { url: string; init?: RequestInit }[] = [];
+	const fetch = (url: string, init?: RequestInit) => {
+		calls.push({ url, init });
+		return Promise.resolve(new Response(body, { status }));
+	};
+	return { calls, fetch };
+}
+
+describe('parseModelList', () => {
+	it('returns the ids sorted numerically, without duplicates or junk', () => {
+		expect(parseModelList(LIST)).toEqual([
+			'gpt-6-luna',
+			'gpt-6.2-sol',
+			'gpt-6.10-sol',
+			'gpt-live-1',
+			'gpt-live-1.1',
+			'gpt-realtime',
+			'text-embedding-3-small',
+			'tts-1'
+		]);
+	});
+
+	it('rejects another shape', () => {
+		expect(() => parseModelList({ models: [] })).toThrow(ModelsError);
+		expect(() => parseModelList(null)).toThrow(ModelsError);
+	});
+});
+
+describe('fetchModelIds', () => {
+	it('GETs /v1/models with the key as a bearer token', async () => {
+		const { calls, fetch } = reply(200, JSON.stringify(LIST));
+		const ids = await fetchModelIds({ fetch, apiBase: 'https://api.openai.com', apiKey: fakeKey });
+		expect(ids).toContain('gpt-live-1.1');
+		expect(calls).toHaveLength(1);
+		expect(calls[0].url).toBe('https://api.openai.com/v1/models');
+		expect(calls[0].init?.method).toBeUndefined();
+		expect(new Headers(calls[0].init?.headers).get('Authorization')).toBe(`Bearer ${fakeKey}`);
+	});
+
+	it('reports API errors with secrets redacted', async () => {
+		const body = JSON.stringify({ error: { message: `Incorrect API key provided: ${fakeKey}` } });
+		const { fetch } = reply(401, body);
+		const error = await fetchModelIds({ fetch, apiBase: 'https://x.test', apiKey: fakeKey }).catch(
+			(e: unknown) => e
+		);
+		expect(error).toBeInstanceOf(ModelsError);
+		expect((error as Error).message).toMatch(/^HTTP 401: Incorrect API key provided/);
+		expect((error as Error).message).not.toContain(fakeKey);
+	});
+
+	it('reports network failures and non-JSON replies', async () => {
+		const fail = () => Promise.reject(new TypeError('Failed to fetch'));
+		await expect(
+			fetchModelIds({ fetch: fail, apiBase: 'https://x.test', apiKey: 'k' })
+		).rejects.toThrow('Could not reach https://x.test: Failed to fetch');
+		const { fetch } = reply(200, '<html>');
+		await expect(fetchModelIds({ fetch, apiBase: 'https://x.test', apiKey: 'k' })).rejects.toThrow(
+			'not JSON'
+		);
+	});
+});
+
+describe('model kinds', () => {
+	it('tells voice models from text models by the id', () => {
+		expect(isVoiceModel('gpt-live-1.1')).toBe(true);
+		expect(isVoiceModel('gpt-realtime-mini')).toBe(true);
+		expect(isVoiceModel('gpt-6-luna')).toBe(false);
+		expect(isVoiceModel('delivery-model')).toBe(false);
+		expect(isTextModel('gpt-6-luna')).toBe(true);
+		expect(isTextModel('o9-mini')).toBe(true);
+		expect(isTextModel('gpt-live-1')).toBe(false);
+		expect(isTextModel('text-embedding-3-small')).toBe(false);
+		expect(isTextModel('gpt-image-2')).toBe(false);
+		expect(isTextModel('gpt-6-mini-tts')).toBe(false);
+		expect(isTextModel('whisper-1')).toBe(false);
+	});
+});
+
+describe('modelOptions', () => {
+	const ids = parseModelList(LIST);
+
+	it('suggests the fitting models first and keeps every other one', () => {
+		const voice = modelOptions(ids, 'voice', 'gpt-live-1.1');
+		expect(voice.suggested).toEqual(['gpt-live-1', 'gpt-live-1.1', 'gpt-realtime']);
+		expect(voice.other).toContain('gpt-6-luna');
+		expect(voice.suggested.length + voice.other.length).toBe(ids.length);
+		expect(voice.unlisted).toBeUndefined();
+
+		const text = modelOptions(ids, 'text', 'gpt-6-luna');
+		expect(text.suggested).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.10-sol']);
+	});
+
+	it('keeps a current value the key does not list', () => {
+		expect(modelOptions(ids, 'text', ' gpt-7-nova ').unlisted).toBe('gpt-7-nova');
+		expect(modelOptions(ids, 'text', '').unlisted).toBeUndefined();
+	});
+});

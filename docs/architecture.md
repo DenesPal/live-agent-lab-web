@@ -115,6 +115,19 @@ Project-level `reasoningModel` and `conversationLanguage` override the global
 defaults when set (`effectiveSettings()` in `src/lib/projects.ts`; blank means
 "use the global").
 
+Model dropdowns (#37): the voice, reasoning and summary models in global
+settings and the project's reasoning override are dropdowns of the models the
+saved key can use (`GET {apiBase}/v1/models`, `src/lib/models.ts`, state in
+`src/lib/state/models.svelte.ts`). The list lives in memory only and is fetched
+again per key and base, never before `apiBaseProblem()` passes, since the key
+is sent there. "Load models for this key" lists models for a typed, unsaved
+key. The stored value stays a plain model id, so overrides behave as before
+(empty = global). Voice vs text models are guessed from the id (`live` /
+`realtime` tokens; embeddings, speech, image and moderation models are not
+text), but nothing is hidden: the rest sit under "Other models", "Other (type
+an id)…" accepts any id, a saved id the key doesn't list stays selectable, and
+when the list can't be fetched the fields fall back to text inputs.
+
 Projects (#11): schema v2 adds `projects` and a `projectId` index on
 conversations. A default project, **General** (id `default`), is created on
 first run and receives the M1 conversations in the upgrade. `listProjects()`

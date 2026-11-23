@@ -230,6 +230,18 @@ const text = (json.output ?? []).flatMap((o) => o.content ?? []).map((c) => c.te
 For M2.5 use structured output (`text.format` with a JSON schema) for the
 summary and memory update.
 
+## 8. Models list (❓ not yet run against the real API, #37)
+
+```ts
+const r = await fetch(`${apiBase}/v1/models`, { headers: { Authorization: `Bearer ${key}` } });
+// 200 → { object: 'list', data: [{ id, object: 'model', created, owned_by }, …] }
+```
+
+💎 The standard OpenAI models endpoint; the app assumes it allows CORS like
+`/v1/responses` does, and that GPT-Live models (`gpt-live-…`) appear in it.
+Both are unverified: if either is wrong, the settings fall back to typing the
+model id.
+
 ## Logs of a real session from the browser's console
 
 ```JSON

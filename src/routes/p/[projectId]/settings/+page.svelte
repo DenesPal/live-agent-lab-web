@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import { parseRepos } from '#lib/projects.ts';
 	import { live } from '#lib/state/live.svelte.ts';
+	import { models } from '#lib/state/models.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import type { PageProps } from './$types';
@@ -40,6 +42,11 @@
 			draft = toDraft();
 			status = '';
 		}
+	});
+
+	// The override dropdown lists the models available to the saved key.
+	$effect(() => {
+		void models.load(settings.current);
 	});
 
 	const project = $derived(projects.get(data.projectId));
@@ -124,14 +131,26 @@
 		</label>
 		<fieldset>
 			<legend>Overrides (empty: use the global setting)</legend>
-			<label>
-				<span>Reasoning (delegation) model</span>
-				<input
+			<div class="field">
+				<label for="reasoning-model">Reasoning (delegation) model</label>
+				<ModelSelect
+					id="reasoning-model"
+					kind="text"
+					ids={models.ids}
 					bind:value={draft.reasoningModel}
-					spellcheck="false"
-					placeholder={settings.current.reasoningModel}
+					inherit={settings.current.reasoningModel}
+					describedBy="models-status"
 				/>
-			</label>
+				<small id="models-status" aria-live="polite">
+					{#if models.status === 'loading'}
+						Loading the models available to your key…
+					{:else if models.status === 'error'}
+						Could not list the models ({models.error}). Type a model id, or leave it empty.
+					{:else if models.status === 'idle'}
+						Set your API key in <a href={resolve('/settings')}>Settings</a> to choose from a list.
+					{/if}
+				</small>
+			</div>
 			<label>
 				<span>Conversation language</span>
 				<input
@@ -167,6 +186,14 @@
 	label {
 		display: block;
 		margin-block: 0.9rem;
+	}
+	.field {
+		margin-block: 0.9rem;
+	}
+	.field > label {
+		display: block;
+		font-weight: 600;
+		margin: 0 0 0.25rem;
 	}
 	label > span:first-child {
 		display: block;

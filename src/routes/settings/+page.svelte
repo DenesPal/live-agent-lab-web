@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import { apiBaseProblem, normalizeSettings } from '#lib/settings.ts';
 	import { conversations } from '#lib/state/conversations.svelte.ts';
 	import { live } from '#lib/state/live.svelte.ts';
+	import { models } from '#lib/state/models.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { errorText, settings } from '#lib/state/settings.svelte.ts';
 	import type { Settings } from '#lib/store/index.ts';
@@ -14,6 +16,15 @@
 	let status = $state<{ kind: 'info' | 'error'; text: string }>({ kind: 'info', text: '' });
 
 	const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(settings.current));
+
+	// The dropdowns list the models of the saved key; "Load models" tries the typed one.
+	$effect(() => {
+		void models.load(settings.current);
+	});
+	const keyChanged = $derived(
+		draft.openaiKey.trim() !== settings.current.openaiKey.trim() ||
+			draft.apiBase.trim() !== settings.current.apiBase.trim()
+	);
 
 	// A "Saved." message must not linger over new, unsaved edits.
 	$effect(() => {
@@ -52,6 +63,7 @@
 		try {
 			live.cancelSummary();
 			await settings.clearAll();
+			models.forget();
 			live.reset();
 			await Promise.all([projects.refresh(), conversations.refresh()]);
 			draft = snapshot();
@@ -130,15 +142,53 @@
 			</p>
 			<div class="field">
 				<label for="voice-model">Voice model</label>
-				<input id="voice-model" bind:value={draft.voiceModel} spellcheck="false" />
+				<ModelSelect
+					id="voice-model"
+					kind="voice"
+					ids={models.ids}
+					bind:value={draft.voiceModel}
+					describedBy="models-status"
+				/>
 			</div>
 			<div class="field">
 				<label for="reasoning-model">Reasoning (delegation) model</label>
-				<input id="reasoning-model" bind:value={draft.reasoningModel} spellcheck="false" />
+				<ModelSelect
+					id="reasoning-model"
+					kind="text"
+					ids={models.ids}
+					bind:value={draft.reasoningModel}
+					describedBy="models-status"
+				/>
 			</div>
 			<div class="field">
 				<label for="summary-model">Text model for summaries</label>
-				<input id="summary-model" bind:value={draft.summaryModel} spellcheck="false" />
+				<ModelSelect
+					id="summary-model"
+					kind="text"
+					ids={models.ids}
+					bind:value={draft.summaryModel}
+					describedBy="models-status"
+				/>
+			</div>
+			<div class="models-status">
+				<small id="models-status" aria-live="polite">
+					{#if models.status === 'loading'}
+						Loading the models available to your key…
+					{:else if models.status === 'ready'}
+						{models.ids.length} models available to your key.
+					{:else if models.status === 'error'}
+						Could not list the models ({models.error}). Type the model ids instead.
+					{:else}
+						Enter your API key to choose from the models available to it.
+					{/if}
+				</small>
+				<button
+					type="button"
+					disabled={!draft.openaiKey.trim() || models.status === 'loading'}
+					onclick={() => models.load(draft, true)}
+				>
+					{keyChanged ? 'Load models for this key' : 'Refresh models'}
+				</button>
 			</div>
 			<div class="field">
 				<label for="voice">Voice</label>
@@ -250,6 +300,17 @@
 		display: block;
 		color: var(--fg-muted);
 		margin-top: 0.25rem;
+	}
+	.models-status {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.models-status small {
+		margin-top: 0;
+		flex: 1 1 16rem;
 	}
 	.secret {
 		display: flex;
