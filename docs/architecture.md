@@ -70,10 +70,20 @@ No session endpoint needed for the PoC.
 ChatGPT/Claude-like layout:
 
 - **Left sidebar:** projects, each a folder of conversations; settings entry.
+  Each project's conversation history is collapsed by default; the triangle
+  next to the project toggles it (#42). The project holding the conversation
+  on screen, or the live one, opens by itself once per conversation. The
+  open/closed state lives in the sidebar only and resets on reload. "+ New
+  conversation" stays visible.
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
   (GPT-Live does turn detection). No push-to-talk in the PoC.
+- **Mute** (#40): a Mute/Unmute toggle next to Stop while a session is
+  connecting or live, with a prominent "Microphone muted" banner. Muting
+  disables the mic track (`track.enabled = false`), so WebRTC keeps sending
+  silence and the session, transcript and model audio carry on; nothing is
+  sent over the data channel. Every conversation starts unmuted.
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
 
@@ -258,6 +268,10 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   effective reasoning model. `tools`, `tool_choice: 'auto'` and
   `parallel_tool_calls: false` are sent only when there is at least one tool
   (the spike never tried an empty `tools` array).
+- The voice setting goes to `session.audio.output.voice`, and only when set;
+  empty leaves the field out so GPT-Live picks its default (`marin` in the
+  real session logs). A top-level `session.voice` is rejected with HTTP 400
+  (#39).
 - Each tool is a `ToolSpec`: its Responses definition plus one line for the
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller
@@ -360,7 +374,16 @@ Built in #17 (issue draft cards):
   href as is.
 - The convention (draft first, read the titles back, create after a yes) is
   in the prompts and in the tool's result text; it is not enforced.
-- Bodies are shown as written (pre-wrapped text), not rendered as HTML.
+- Bodies render as GitHub-flavoured markdown (#32) through
+  `renderMarkdown` in `src/lib/markdown.ts` (`marked`, GFM, single line
+  breaks kept). The renderer never emits raw HTML from its input instead of
+  sanitising afterwards (no DOMPurify, no DOM needed in tests): HTML blocks
+  and tags show as escaped text, all text is escaped by our own renderer
+  (marked leaves text after an inline `<code>`, `<kbd>`, `<pre>` or
+  `<script>` tag unescaped), links keep only absolute http(s) URLs and
+  open in a new tab with `rel="noopener noreferrer"` (other schemes and
+  relative links keep their text, no link), and images render as links so
+  model output never loads remote images.
 - Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
@@ -413,7 +436,7 @@ Tooling choices (decided 2026-11-22, #4):
 | Kit config | Lives in `vite.config.ts` (SvelteKit 3 has no `svelte.config.js`); runes forced for all project files |
 | Imports | `#lib/...` subpath imports (SvelteKit 3 deprecates `$lib`) |
 | Package manager | npm, `package-lock.json` committed, Node 22.17+ (SvelteKit 3 minimum) |
-| Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5) |
+| Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5). Component tests (`*.svelte.spec.ts`) run in a second Vitest project with jsdom 29 (jsdom 30+ needs Node 22.22+) and `@testing-library/svelte`, mocking the state modules and `$app/*` (#42) |
 | Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
 | IndexedDB wrapper | `idb` (added in #5) |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |

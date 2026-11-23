@@ -6,12 +6,15 @@
 		fragments,
 		toolCalls = [],
 		drafts = [],
-		live = false
+		live = false,
+		muted = false
 	}: {
 		fragments: readonly TranscriptFragment[];
 		toolCalls?: readonly ToolCall[];
 		drafts?: readonly IssueDraft[];
 		live?: boolean;
+		/** The mic is muted: the empty state shouldn't invite talking. */
+		muted?: boolean;
 	} = $props();
 
 	type Entry =
@@ -77,7 +80,15 @@
 			</p>
 		{/if}
 	{:else}
-		<p class="empty">{live ? 'Listening… say something.' : 'No transcript.'}</p>
+		<p class="empty">
+			{#if !live}
+				No transcript.
+			{:else if muted}
+				Microphone muted. Press Unmute to talk.
+			{:else}
+				Listening… say something.
+			{/if}
+		</p>
 	{/each}
 </div>
 

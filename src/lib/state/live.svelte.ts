@@ -162,6 +162,11 @@ class LiveConversationState {
 		if (this.active) this.recorder?.abandon();
 	}
 
+	/** Mute or unmute the microphone of the running conversation. */
+	toggleMute(): void {
+		this.recorder?.setMuted(!this.snapshot.muted);
+	}
+
 	async stop(): Promise<void> {
 		await this.recorder?.stop();
 	}

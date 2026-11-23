@@ -433,6 +433,26 @@ describe('ConversationRecorder', () => {
 		expect(JSON.stringify(body.session)).toContain('Speak Hungarian');
 	});
 
+	it('posts a set voice as session.audio.output.voice (#39)', async () => {
+		const t = setup();
+		await t.recorder.start({ ...settings, voice: 'marin' }, project);
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: Record<string, unknown>;
+		};
+		expect(body.session.audio).toEqual({ output: { voice: 'marin' } });
+		expect(body.session).not.toHaveProperty('voice');
+	});
+
+	it('posts no voice field when none is set (provider default)', async () => {
+		const t = setup();
+		await t.recorder.start(settings, project);
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: Record<string, unknown>;
+		};
+		expect(body.session).not.toHaveProperty('audio');
+		expect(body.session).not.toHaveProperty('voice');
+	});
+
 	it('streams the transcript into snapshots and the store', async () => {
 		const t = await live();
 		t.tick(500);
@@ -640,5 +660,55 @@ describe('adoptOrphans', () => {
 		expect((await store.getConversation('lost'))?.projectId).toBe(first.id);
 		await store.deleteProject(first.id);
 		expect(await store.listConversations()).toEqual([]);
+	});
+});
+
+describe('ConversationRecorder: mute', () => {
+	it('mutes and unmutes the mic while live and reports it in snapshots', async () => {
+		const t = await live();
+		t.recorder.setMuted(true);
+		expect(t.last().muted).toBe(true);
+		expect(t.env.track.enabled).toBe(false);
+		t.recorder.setMuted(false);
+		expect(t.last().muted).toBe(false);
+		expect(t.env.track.enabled).toBe(true);
+	});
+
+	it('applies a mute pressed before the session existed', async () => {
+		const t = setup();
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const getMemory = t.store.getMemory.bind(t.store);
+		t.store.getMemory = async (scope) => {
+			await gate;
+			return getMemory(scope);
+		};
+		const starting = t.recorder.start(settings, project);
+		await Promise.resolve();
+		expect(t.last().status).toBe('connecting');
+		t.recorder.setMuted(true);
+		expect(t.last().muted).toBe(true);
+		release();
+		await starting;
+		expect(t.env.track.enabled).toBe(false);
+	});
+
+	it('ignores mute when not connecting or live', async () => {
+		const t = setup();
+		t.recorder.setMuted(true);
+		expect(t.snapshots).toEqual([]);
+		const l = await live();
+		const stopping = l.recorder.stop();
+		expect(l.last().status).toBe('closing');
+		const closingCount = l.snapshots.length;
+		l.recorder.setMuted(true);
+		expect(l.snapshots).toHaveLength(closingCount);
+		expect(l.env.track.enabled).toBe(true);
+		l.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(l.last().status).toBe('ended');
+		const count = l.snapshots.length;
+		l.recorder.setMuted(true);
+		expect(l.snapshots).toHaveLength(count);
 	});
 });
