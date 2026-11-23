@@ -74,10 +74,26 @@
 	let lastHeight = 0;
 	let lastView = 0;
 
+	/** Sets the pin; in dev, says why when it flips, to trace a view that drifts off the bottom. */
+	function pin(value: boolean, why: string) {
+		if (import.meta.env.DEV && atBottom !== value && container) {
+			const { scrollTop, scrollHeight, clientHeight } = container;
+			console.debug(`[transcript] ${value ? 'follow' : 'unpinned'}: ${why}`, {
+				scrollTop,
+				scrollHeight,
+				clientHeight,
+				lastTop,
+				lastHeight,
+				lastView
+			});
+		}
+		atBottom = value;
+	}
+
 	const fromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 
 	function measure() {
-		if (container) atBottom = fromBottom(container) <= BOTTOM_SLACK_PX;
+		if (container) pin(fromBottom(container) <= BOTTOM_SLACK_PX, 'measured at rest');
 	}
 
 	const now = () => performance.now();
@@ -101,16 +117,19 @@
 		// Any move up by the reader leaves the bottom, even a pixel, so the next words don't snap it
 		// back. A taller view or shorter content also moves the position up (clamped to the new
 		// bottom), but that's layout, not the reader: it falls through to the next check.
-		if (top < lastTop && view === lastView && height >= lastHeight) atBottom = false;
+		if (top < lastTop && view === lastView && height >= lastHeight)
+			pin(false, `scroll up ${lastTop - top}px, reader input ${readerIsActive()}`);
 		// Right at the bottom.
-		else if (gap <= 1) atBottom = true;
+		else if (gap <= 1) pin(true, 'at the bottom');
 		// Scrolling down (not sideways) to near the bottom follows again when the reader did it, even
 		// if text arrived since the last scroll event: they came back to the end.
-		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && readerIsActive()) atBottom = true;
+		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && readerIsActive())
+			pin(true, 'reader scrolled down near the bottom');
 		// Without input from the reader, only an unchanged content height proves they scrolled: when
 		// it changed, the browser moved the position (scroll anchoring after text above grew or
 		// reflowed). That keeps the view as it was, pinned or not.
-		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && height === lastHeight) atBottom = true;
+		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && height === lastHeight)
+			pin(true, 'scrolled down near the bottom, height unchanged');
 		lastTop = top;
 		lastHeight = height;
 		lastView = view;
@@ -121,7 +140,7 @@
 		// Only a turn down is input towards the bottom; one up ends any resume window.
 		if (e.deltaY > 0) noteIntent();
 		else if (e.deltaY < 0) intentUntil = 0;
-		if (e.deltaY < 0 && container && container.scrollTop > 0) atBottom = false;
+		if (e.deltaY < 0 && container && container.scrollTop > 0) pin(false, `wheel up ${e.deltaY}`);
 	}
 
 	function onKeydown(e: KeyboardEvent) {
@@ -238,7 +257,7 @@
 		lastTop = container.scrollTop;
 		lastHeight = container.scrollHeight;
 		lastView = container.clientHeight;
-		atBottom = true;
+		pin(true, 'jumped or followed to the bottom');
 	}
 
 	/**
