@@ -204,7 +204,7 @@ describe('ToolCallTracker answers', () => {
 			status: 'done',
 			label: 'Searched the web for “svelte runes”',
 			args: { type: 'search', query: 'svelte runes' },
-			result: { sources: ['https://svelte.dev/'] },
+			result: { sources: [{ url: 'https://svelte.dev/' }] },
 			endMs: 900
 		});
 		expect(t.sent).toEqual([]); // OpenAI runs it: nothing goes back
@@ -222,6 +222,59 @@ describe('ToolCallTracker answers', () => {
 			label: 'Searched the web for “x”',
 			args: { type: 'search', query: 'x' }
 		});
+	});
+
+	it('records an incomplete web search as an error', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_1',
+				status: 'incomplete',
+				action: { type: 'search', query: 'x' }
+			})
+		);
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'error',
+			error: 'The web search failed.'
+		});
+	});
+
+	it('adds a Sources line for an answer that cites web pages, once', () => {
+		const t = setup();
+		const message: JsonObject = {
+			type: 'message',
+			id: 'msg_1',
+			content: [
+				{
+					type: 'output_text',
+					text: 'SvelteKit 3 is out.',
+					annotations: [
+						{ type: 'url_citation', url: 'https://svelte.dev/blog', title: 'Svelte blog' },
+						{ type: 'url_citation', url: 'javascript:alert(1)', title: 'bad' },
+						{ type: 'file_citation', file_id: 'f' }
+					]
+				}
+			]
+		};
+		expect(ToolCallTracker.startsCall(done(message))).toBe(true);
+		t.tracker.handle(done(message));
+		t.tracker.handle(done(message));
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.tracker.list()[0]).toMatchObject({
+			callId: 'msg_1.sources',
+			name: 'web_search.sources',
+			kind: 'builtin',
+			status: 'done',
+			label: 'Sources',
+			result: { sources: [{ url: 'https://svelte.dev/blog', title: 'Svelte blog' }] }
+		});
+		// No citations: no line.
+		const plain = { type: 'message', id: 'msg_2', content: [{ type: 'output_text', text: 'Hi' }] };
+		expect(ToolCallTracker.startsCall(done(plain))).toBe(false);
+		t.tracker.handle(done(plain));
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.sent).toEqual([]);
 	});
 
 	it('records failed web searches and ends running ones at session end', () => {

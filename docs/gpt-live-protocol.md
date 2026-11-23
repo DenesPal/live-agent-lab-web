@@ -204,7 +204,11 @@ Audio never travels on the data channel (no `input_audio.append` /
   docs; not yet seen in a GPT-Live log. `sources` only comes with
   `include: ['web_search_call.action.sources']` on the request, which the
   app doesn't send (❓ whether delegation accepts `include`). No result needs
-  to be sent back. The
+  to be sent back.
+- ❓ Citations: the backend's `message` item (`response.output_item.done`)
+  carries `content[].annotations[]` with `{ type: 'url_citation', url, title,
+  start_index, end_index }` for web-derived answers; the app shows them as a
+  "Sources" line with links. The
   real session log already shows `tool_usage.web_search.num_requests` on
   delegated responses.
 - 💎 `mcp_approval_request` only appears if `require_approval` isn't `never`;

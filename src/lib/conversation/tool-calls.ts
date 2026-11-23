@@ -7,8 +7,11 @@ import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
 import {
+	citedSources,
 	WEB_SEARCH_NAME,
+	WEB_SOURCES_NAME,
 	webSearchArgs,
+	webSearchFailed,
 	webSearchFailure,
 	webSearchLabel,
 	webSearchSources
@@ -76,6 +79,7 @@ export class ToolCallTracker {
 		else if (item.type === 'mcp_call' && (added || done)) this.trackMcp(item, done);
 		else if (item.type === 'mcp_list_tools' && done) this.listedTools(item);
 		else if (item.type === 'web_search_call' && (added || done)) this.trackWebSearch(item, done);
+		else if (item.type === 'message' && done) this.citations(item);
 	}
 
 	/** Waits for running function tools (used before the final save), at most `timeout`. */
@@ -95,8 +99,14 @@ export class ToolCallTracker {
 			type === 'mcp_list_tools' &&
 			envelope.eventType === 'response.output_item.done' &&
 			((item?.error ?? null) !== null || !Array.isArray(item?.tools) || item.tools.length === 0);
+		const cites =
+			type === 'message' &&
+			envelope.eventType === 'response.output_item.done' &&
+			item !== undefined &&
+			citedSources(item) !== null;
 		return (
 			failedList ||
+			cites ||
 			(type === 'function_call' && envelope.eventType === 'response.output_item.done') ||
 			((type === 'mcp_call' || type === 'web_search_call') &&
 				envelope.eventType === 'response.output_item.added')
@@ -239,7 +249,7 @@ export class ToolCallTracker {
 		const merged: JsonObject = { ...item, action: args };
 		const endMs = this.deps.sinceStart();
 		const message = errorOf(item.error);
-		if (message || item.status === 'failed') {
+		if (message || webSearchFailed(item)) {
 			this.update(id, {
 				args,
 				endMs,
@@ -256,6 +266,17 @@ export class ToolCallTracker {
 				result: webSearchSources(item)
 			});
 		}
+	}
+
+	/** A backend answer that cites web pages: a "Sources" line with links. */
+	private citations(item: JsonObject) {
+		const sources = citedSources(item);
+		const id = str(item.id);
+		if (sources === null || !id) return;
+		const callId = `${id}.sources`;
+		if (this.calls.has(callId)) return;
+		this.add({ callId, name: WEB_SOURCES_NAME, kind: 'builtin', args: {}, label: 'Sources' });
+		this.update(callId, { status: 'done', result: sources, endMs: this.deps.sinceStart() });
 	}
 
 	private add(fields: Pick<ToolCall, 'callId' | 'name' | 'kind' | 'args' | 'label'>): ToolCall {

@@ -12,6 +12,17 @@ export const WEB_SEARCH_DEFINITION = { type: 'web_search' } as const;
 
 /** The name stored on the tool call and shown as the activity line's tooltip. */
 export const WEB_SEARCH_NAME = 'web_search';
+/** The "Sources" line under an answer that cites web pages. */
+export const WEB_SOURCES_NAME = 'web_search.sources';
+
+/** A page shown as a link: an http(s) URL and, when known, its title. */
+export interface WebSource {
+	url: string;
+	title?: string;
+}
+
+/** Most links on one "Sources" line. */
+export const SOURCES_LIMIT = 8;
 
 export function webSearchTool(): ToolSpec {
 	return {
@@ -67,6 +78,11 @@ function redactJson(value: JsonValue): JsonValue {
 	return value;
 }
 
+/** Whether a done `web_search_call` failed: `failed` or `incomplete`. */
+export function webSearchFailed(item: JsonObject): boolean {
+	return item.status === 'failed' || item.status === 'incomplete';
+}
+
 /** The error line when the API reports a failed call without a message. */
 export function webSearchFailure(item: JsonObject): string {
 	const type = isObject(item.action) ? item.action.type : undefined;
@@ -84,10 +100,60 @@ export function webSearchFailure(item: JsonObject): string {
 export function webSearchSources(item: JsonObject): JsonValue {
 	const action = isObject(item.action) ? item.action : undefined;
 	if (!action || !Array.isArray(action.sources)) return null;
-	const urls = action.sources
-		.map((s) => (isObject(s) ? str(s.url) : undefined))
-		.filter((u): u is string => !!u);
-	return urls.length > 0 ? { sources: urls } : null;
+	return sourcesResult(action.sources);
+}
+
+/**
+ * The pages an answer cites: `url_citation` annotations on the backend's
+ * `message` item (`content[].annotations[]`). OpenAI asks apps that show
+ * web-search answers to show these as clickable links. ❓ Shape from the
+ * Responses API docs; not yet seen in a GPT-Live log.
+ */
+export function citedSources(item: JsonObject): JsonValue {
+	const content = Array.isArray(item.content) ? item.content : [];
+	const annotations = content.flatMap((c) =>
+		isObject(c) && Array.isArray(c.annotations) ? c.annotations : []
+	);
+	return sourcesResult(annotations.filter((a) => isObject(a) && a.type === 'url_citation'));
+}
+
+/** `{ sources: WebSource[] }` from raw source objects (http(s) only, deduplicated), or null. */
+function sourcesResult(raw: readonly JsonValue[]): JsonValue {
+	const seen = new Set<string>();
+	const sources: JsonObject[] = [];
+	for (const s of raw) {
+		if (!isObject(s)) continue;
+		const url = safeUrl(str(s.url));
+		if (!url || seen.has(url)) continue;
+		seen.add(url);
+		const title = str(s.title);
+		sources.push(title ? { url, title: redactText(title) } : { url });
+		if (sources.length >= SOURCES_LIMIT) break;
+	}
+	return sources.length > 0 ? { sources } : null;
+}
+
+/** The URL when it is http(s) and carries no secret; it may end up in an href. */
+function safeUrl(raw: string | undefined): string | undefined {
+	if (!raw) return undefined;
+	try {
+		const url = new URL(raw);
+		if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+		return redactText(url.href) === url.href ? url.href : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The links to show for a stored web-search call or sources line (re-checked: stored data). */
+export function linkSources(result: JsonValue | undefined): (WebSource & { label: string })[] {
+	if (!isObject(result) || !Array.isArray(result.sources)) return [];
+	return result.sources.flatMap((s) => {
+		const url = isObject(s) ? safeUrl(str(s.url)) : undefined;
+		if (!isObject(s) || !url) return [];
+		const title = str(s.title);
+		return [{ url, ...(title ? { title } : {}), label: title ?? site(url) }];
+	});
 }
 
 /**

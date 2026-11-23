@@ -407,6 +407,16 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   `include: ['web_search_call.action.sources']`, which the delegation config
   doesn't send (unknown whether GPT-Live accepts it), so `result` is usually
   null. Nothing is sent back. Searches
+  A `done` item with status `failed` or `incomplete` is an error line.
+- **Clickable sources:** OpenAI asks apps that show web-search answers to
+  show the cited pages as clickable links. A backend `message` item with
+  `url_citation` annotations (`content[].annotations[]`) becomes a "Sources"
+  line with links under the answer (name `web_search.sources`), and a search
+  whose sources are known lists them too. Only http(s) URLs without anything
+  that looks like a key become links, re-checked when shown (stored data);
+  they open in a new tab with `rel="noopener noreferrer"`. ❓ Whether GPT-Live
+  forwards the backend's message items with annotations is not yet seen in a
+  log; if not, no Sources line appears and the voice names the site.
   still running at session end are marked failed, like MCP calls.
 
 ### Session module (`src/lib/live`, #7)

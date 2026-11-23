@@ -8,6 +8,7 @@ import {
 	webSearchFailure,
 	webSearchLabel,
 	webSearchSources,
+	linkSources,
 	webSearchTool
 } from './web-search';
 
@@ -77,7 +78,7 @@ describe('web_search', () => {
 			}
 		};
 		expect(webSearchArgs(item)).toEqual({ type: 'search', query: 'x' });
-		expect(webSearchSources(item)).toEqual({ sources: ['https://a.example/'] });
+		expect(webSearchSources(item)).toEqual({ sources: [{ url: 'https://a.example/' }] });
 		expect(webSearchArgs({})).toEqual({});
 		expect(webSearchSources({ action: { type: 'search' } })).toBeNull();
 	});
@@ -94,5 +95,25 @@ describe('web_search', () => {
 			"Couldn't open the page."
 		);
 		expect(webSearchFailure({})).toBe('The web search failed.');
+	});
+
+	it('turns stored sources into safe links only', () => {
+		expect(
+			linkSources({
+				sources: [
+					{ url: 'https://www.svelte.dev/docs', title: 'Docs' },
+					{ url: 'https://example.com/a' },
+					{ url: 'javascript:alert(1)' },
+					{ url: 'https://x.dev/?t=ghp_abcdefghijklmnop' },
+					'https://plain.string/',
+					{ title: 'no url' }
+				]
+			})
+		).toEqual([
+			{ url: 'https://www.svelte.dev/docs', title: 'Docs', label: 'Docs' },
+			{ url: 'https://example.com/a', label: 'example.com' }
+		]);
+		expect(linkSources(null)).toEqual([]);
+		expect(linkSources(undefined)).toEqual([]);
 	});
 });
