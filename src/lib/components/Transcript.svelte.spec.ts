@@ -186,6 +186,17 @@ describe('Transcript', () => {
 			expect(scroller.scrollTop).toBe(410);
 		});
 
+		it('stays unpinned on a sideways scroll near the bottom', async () => {
+			const { scroller, grow } = await liveTranscript();
+			scroller.scrollTop = 390;
+			await fireEvent.scroll(scroller);
+			// A long link scrolled sideways: a scroll event with the same vertical position.
+			await fireEvent.scroll(scroller);
+			expect(jump()).not.toBeNull();
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(390);
+		});
+
 		it('leaves the bottom on a wheel turn up, before the scroll lands', async () => {
 			const { scroller, grow } = await liveTranscript();
 			await fireEvent.wheel(scroller, { deltaY: -40 });

@@ -74,10 +74,10 @@
 		if (gap <= 1) atBottom = true;
 		// Any move up leaves the bottom, even a pixel, so the next words don't snap it back.
 		else if (top < lastTop) atBottom = false;
-		// Scrolling down to near the bottom follows again, but only with the content height
+		// Scrolling down (not sideways) to near the bottom follows again, but only with the content height
 		// unchanged: when it changed, the browser moved the position (scroll anchoring after text
 		// above grew or reflowed), not the reader. That keeps the view as it was, pinned or not.
-		else if (gap <= BOTTOM_SLACK_PX && height === lastHeight) atBottom = true;
+		else if (top > lastTop && gap <= BOTTOM_SLACK_PX && height === lastHeight) atBottom = true;
 		lastTop = top;
 		lastHeight = height;
 	}
