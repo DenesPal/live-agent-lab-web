@@ -134,6 +134,10 @@
 			deleting = undefined;
 		}
 		confirming = undefined;
+		live.forget(c.id);
+		// Emptied first, so the same text again (two untitled ones) is announced again.
+		announcement = '';
+		await tick();
 		announcement = `Deleted conversation ${name}.`;
 		// The page shows a conversation that is gone: go to its project instead.
 		if (wasOpen) await goto(resolve('/p/[projectId]', { projectId: c.projectId }));
@@ -299,6 +303,7 @@
 										data-delete={c.id}
 										aria-label="Delete {label(c)}"
 										aria-disabled={isLiveCard}
+										aria-describedby={isLiveCard ? `delete-why-${c.id}` : undefined}
 										title={isLiveCard
 											? 'Stop the conversation to delete it'
 											: 'Delete conversation'}
@@ -306,6 +311,11 @@
 									>
 										<Trash2Icon class="size-4" aria-hidden="true" />
 									</button>
+								{/if}
+								{#if isLiveCard}
+									<span id="delete-why-{c.id}" class="sr-only">
+										Stop the conversation to delete it.
+									</span>
 								{/if}
 							</div>
 							{#if failure}

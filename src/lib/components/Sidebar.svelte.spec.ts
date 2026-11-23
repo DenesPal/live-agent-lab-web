@@ -15,6 +15,7 @@ interface FakeState {
 		projectId: string | undefined;
 		snapshot: { conversation?: { id: string }; muted?: boolean };
 		reset: () => void;
+		forget: (id: string) => void;
 		start: (settings: Settings, project: Project) => Promise<void>;
 	};
 	settings: { ready: boolean; current: Pick<Settings, 'openaiKey'> };
@@ -30,6 +31,7 @@ const state = vi.hoisted((): FakeState => ({
 		projectId: undefined,
 		snapshot: {},
 		reset: () => {},
+		forget: () => {},
 		start: () => Promise.resolve()
 	},
 	settings: { ready: true, current: { openaiKey: 'sk-test-key' } },
@@ -68,6 +70,7 @@ beforeEach(() => {
 	state.live.projectId = undefined;
 	state.live.snapshot = {};
 	state.live.reset = () => {};
+	state.live.forget = () => {};
 	state.live.start = () => Promise.resolve();
 	state.settings.ready = true;
 	state.page.params = {};
@@ -582,5 +585,45 @@ describe('Sidebar delete conversation', () => {
 		await fireEvent.click(deleteButton('Alpha follow-up'));
 
 		expect(screen.getByRole('group', { name: 'Delete Alpha follow-up?' })).toBeTruthy();
+	});
+});
+
+describe('Sidebar delete of the conversation the pane still shows', () => {
+	it('tells the live state, so the pane and its summary let go of it', async () => {
+		const forget = vi.fn();
+		state.live.forget = forget;
+		state.live.active = false;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+		await fireEvent.click(toggle('Alpha'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha follow-up' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => expect(forget).toHaveBeenCalledExactlyOnceWith('c2'));
+	});
+
+	it('does not tell it when the delete is refused', async () => {
+		const forget = vi.fn();
+		state.live.forget = forget;
+		state.conversations.remove = () => Promise.reject(new Error('running'));
+		render(Sidebar);
+		await fireEvent.click(toggle('Alpha'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha kickoff' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+		await screen.findByRole('alert');
+		expect(forget).not.toHaveBeenCalled();
+	});
+
+	it('explains the disabled icon of the running conversation to screen readers', () => {
+		state.live.active = true;
+		state.live.projectId = 'a';
+		state.live.snapshot = { conversation: { id: 'c2' } };
+		render(Sidebar);
+
+		const button = screen.getByRole('button', { name: 'Delete Alpha follow-up' });
+		const why = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+		expect(why?.textContent?.trim()).toBe('Stop the conversation to delete it.');
 	});
 });
