@@ -270,24 +270,24 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   repeat across sections. Where both added lines at one spot, the rewrite's
   come first, except a new section from the rewrite, which goes after the
   other writer's lines that continue the section above: plain lines, or a
-  subsection deeper than the new section's heading. A rewrite insertion is
-  split at its first heading. The other writer's lines from their first
-  heading at the level of the new sections' highest heading, or higher, go
-  after them. Blank lines before a heading stay with it. A line the user only
-  moved keeps the rewrite's rewording when the line diff sees the user's other
-  lines as the moved ones, since its text wasn't changed. Known limit: a line
-  the rewrite both moved and reworded counts as new, so after an edit
-  meanwhile both wordings can appear; duplicates are preferred over losing a
-  fact. Only rewordings are judged against a change made meanwhile: a new line
-  the rewrite added next to it is kept even if it repeats a word the user
-  removed, since dropping new lines on word overlap alone would lose real
-  facts. Where the rewrite deleted untouched lines around an insertion made
-  meanwhile, those deletions don't apply either: the stretch counts as changed
-  by both. If edits meanwhile plus the rewrite would empty a document, the
-  current text is kept. Documents too large to diff (over ~4M line pairs) keep
-  the current text and append the rewrite's new lines; with no edit meanwhile
-  the rewrite applies as is. "Memory updated" is shown only when the merge
-  changed the document.
+  subsection deeper than the highest heading the rewrite adds there. A rewrite
+  insertion is split at its first heading. The other writer's lines from their
+  first heading at that level or higher go after the rewrite's new sections.
+  Blank lines before a heading stay with it. A line the user only moved keeps
+  the rewrite's rewording when the line diff sees the user's other lines as
+  the moved ones, since its text wasn't changed. Known limit: a line the
+  rewrite both moved and reworded counts as new, so after an edit meanwhile
+  both wordings can appear; duplicates are preferred over losing a fact. Only
+  rewordings are judged against a change made meanwhile: a new line the
+  rewrite added next to it is kept even if it repeats a word the user removed,
+  since dropping new lines on word overlap alone would lose real facts. Where
+  the rewrite deleted untouched lines around an insertion made meanwhile,
+  those deletions don't apply either: the stretch counts as changed by both.
+  If edits meanwhile plus the rewrite would empty a document, the current text
+  is kept. Documents too large to diff (over ~4M line pairs) keep the current
+  text and append the rewrite's new lines; with no edit meanwhile the rewrite
+  applies as is. "Memory updated" is shown only when the merge changed the
+  document.
 - Global memory changes only when the model sets `global_memory_changed`
   **and** one of the user's own lines asks for it ("globally", "every
   project", "minden projekt"…): text the assistant relayed from an issue can't

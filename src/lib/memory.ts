@@ -155,9 +155,9 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   heading, which can repeat across sections.
  * - Where both added lines at one spot, the rewrite's come first, unless the
  *   rewrite starts a new section there and the other writer's lines continue
- *   the section above (plain lines, or a subsection deeper than the new
- *   section's heading). The other writer's lines from a heading at the level
- *   of the rewrite's highest new heading there, or higher, go after it.
+ *   the section above (plain lines, or a subsection deeper than the highest
+ *   heading the rewrite adds there). The other writer's lines from a heading
+ *   at that level or higher go after the rewrite's new sections.
  *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
@@ -315,21 +315,20 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 
 	// At one position: additions before a replaced range, the rewrite's before the other writer's.
 	// A new section from the rewrite goes after lines the other writer added to the section above:
-	// plain lines, or a subsection deeper than the new section's heading, which would otherwise
-	// end that subsection early. If the other writer's lines then start a section at the level of
-	// the new sections' highest heading or higher, that part goes after them.
+	// plain lines, or a subsection deeper than the highest heading in the new sections, which
+	// would otherwise end that subsection early. If the other writer's lines then start a section
+	// at that level or higher, that part goes after the new sections.
 	const deepest = new Map<number, number>(); // per position, the other writer's insertion level
 	for (const o of ours) {
 		if (o.start === o.end) deepest.set(o.start, Math.max(deepest.get(o.start) ?? 0, level(o)));
 	}
+	const highest = (h: Hunk) => h.lines.reduce((m, l) => Math.min(m, lineLevel(l)), 7);
 	const late = (h: Hunk) =>
-		h.start === h.end && level(h) <= 6 && (deepest.get(h.start) ?? 0) > level(h);
+		h.start === h.end && highest(h) <= 6 && (deepest.get(h.start) ?? 0) > highest(h);
 	// Per position, the highest heading level in the rewrite's late new sections there.
 	const newSection = new Map<number, number>();
 	for (const h of kept) {
-		if (!late(h)) continue;
-		const top = h.lines.reduce((m, l) => Math.min(m, lineLevel(l)), 7);
-		newSection.set(h.start, Math.min(newSection.get(h.start) ?? 7, top));
+		if (late(h)) newSection.set(h.start, Math.min(newSection.get(h.start) ?? 7, highest(h)));
 	}
 	const mine: { h: Hunk; after: boolean }[] = [];
 	for (const o of ours) {

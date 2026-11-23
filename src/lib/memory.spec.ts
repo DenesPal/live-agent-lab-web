@@ -303,6 +303,10 @@ describe('mergeMemory', () => {
 				'## A\n- a1\n### B\n- b\n## D\n- d\n'
 			)
 		).toBe('## A\n- a1\n- a2\n### C\n- c\n### B\n- b\n## D\n- d\n');
+		// The same when the subsection added meanwhile has the level of the rewrite's first heading.
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n### C\n- c\n', '## A\n- a1\n### B\n- b\n## D\n- d\n')
+		).toBe('## A\n- a1\n### C\n- c\n### B\n- b\n## D\n- d\n');
 		// Blank lines before a heading stay with that heading when an insertion is split.
 		expect(
 			mergeMemory(
