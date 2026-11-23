@@ -322,7 +322,7 @@
 					read-only (automatic); everything else none. There is no confirmation step: the model creates
 					and edits issues directly, so the token's scope is the safety limit. Project boards are out
 					of reach. GitHub calls run on OpenAI's side: when a project lists repositories, the token is
-					sent to OpenAI at each Start, so OpenAI can call GitHub for you.
+					sent to OpenAI (or your API base URL) at each Start, so OpenAI can call GitHub for you.
 				</small>
 			</Card.Content>
 		</Card.Root>
@@ -339,18 +339,25 @@
 		<Card.Header>
 			<Card.Title class="text-base"><h2>Data</h2></Card.Title>
 			<Card.Description>
-				Settings, keys, conversations and memory are stored only in this browser.
+				This app keeps settings, keys, conversations and memory only in this browser; it has no
+				server of its own.
 			</Card.Description>
 		</Card.Header>
 		<Card.Content class="grid justify-items-start gap-4">
-			<small class="text-muted-foreground">
-				While you use the app, OpenAI (or the API base URL you set) receives your OpenAI key with
-				each request; at Start, the prompts with your instructions, memory and the last
-				conversation's summary; then your voice; and after a conversation, its transcript and your
-				memory, to write the summary and update the memory. When the GitHub tools are on, your
-				GitHub token goes with the prompts at Start. Web searches and GitHub calls run on OpenAI's
-				side.
-			</small>
+			<div class="text-muted-foreground grid gap-1 text-sm">
+				<p>What OpenAI (or the server under API base URL) receives:</p>
+				<ul class="list-disc ps-5">
+					<li>Every request: your OpenAI key.</li>
+					<li>
+						At Start: your instructions, project and repository names, memory and the last summary.
+						If a project lists GitHub repositories and a token is set, also your GitHub token, so
+						OpenAI can call GitHub for you.
+					</li>
+					<li>While talking: your voice, and the results of the colleague's tools.</li>
+					<li>Afterwards: the transcript and memory, to write the summary and update memory.</li>
+				</ul>
+				<p>Web searches and GitHub calls run on OpenAI's side.</p>
+			</div>
 			<Button variant="destructive" onclick={clearAll}>
 				<Trash2Icon aria-hidden="true" />
 				Clear all data

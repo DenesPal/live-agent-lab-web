@@ -16,8 +16,9 @@ The PoC is **backend-less**, for personal use or one friend:
 - Each user pastes **their own** OpenAI API key (and GitHub token) in Settings.
   A ChatGPT subscription login can't stand in for the key: GPT-Live refuses
   it ([auth-spike-findings.md](auth-spike-findings.md), #51).
-- All state is stored in the browser. Using the app still sends data to
-  OpenAI, including the GitHub token when the GitHub tools are on (§2).
+- All state is stored in the browser; the app has no server of its own. Using
+  it still sends data to OpenAI, including the GitHub token when the GitHub
+  tools are on (§2).
 
 Out of scope for the PoC: multi-user, hosted backend, mobile, cross-device sync,
 reopening conversations, cost optimisation.
@@ -51,8 +52,10 @@ Browser (SvelteKit SPA)
   lists repos and a token is set, the GitHub token in the MCP tool's
   `headers.Authorization`; the microphone audio over WebRTC; after a
   conversation, its transcript, tool calls and both memory docs for the stop
-  hook. OpenAI makes the GitHub MCP calls (`api.githubcopilot.com`) and web
-  searches; the browser talks to nothing else.
+  hook (at once, or on the next app open after a reload cut it off). OpenAI
+  may keep what it receives under its own data policies. OpenAI makes the
+  GitHub MCP calls (`api.githubcopilot.com`) and web searches; the browser
+  talks to nothing else.
 - The API base URL is a setting (default `https://api.openai.com`); it must be
   https (plain http only for localhost), because the key is sent there.
 - Production upgrade path: a SvelteKit server endpoint that does only the
@@ -624,8 +627,8 @@ prompt names the tools (§7). Confirmed with a follow-up run on 2026-11-22.
 - ❗ API key in IndexedDB: anyone with the browser profile or an XSS gets it.
   Use a **separate OpenAI project with a spend cap**; never share your key.
 - ❗ GitHub token in the browser and sent to OpenAI in the session config at
-  each Start, and no write gate: a misheard request can create or edit issues. Scope the token to a throwaway
-  test repo (§8).
+  each Start, and no write gate: a misheard request can create or edit issues.
+  Scope the token to a throwaway test repo (§8).
 - ❗ Memory is per device until a sync backend exists.
 - ❗ Web pages are untrusted input to a model with private memory, repo
   access and write tools (prompt injection). Only prompt rules guard against

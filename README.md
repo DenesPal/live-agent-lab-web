@@ -12,13 +12,18 @@ agents: [AGENTS.md](AGENTS.md).
 > ⚠️ Your OpenAI key is stored in this browser. Use a separate OpenAI project
 > with a spend cap, and never share the key.
 
-Stored only in the browser doesn't mean nothing leaves it. OpenAI (or the API
-base URL set in Settings) receives your OpenAI key with each request; at Start,
-the prompts with your instructions, memory and the last conversation's
-summary; then your voice; and after a conversation, its transcript and your
-memory, to write the summary and update the memory. When the GitHub tools are
-on, your GitHub token goes with the prompts at Start, because OpenAI makes the
-GitHub calls. Web searches also run on OpenAI's side.
+The app has no server of its own, but data still leaves the browser. OpenAI
+(or the server set as API base URL in Settings) receives:
+
+- **Every request:** your OpenAI key.
+- **At Start:** your instructions, project and repository names, memory and
+  the last summary. If a project lists GitHub repositories and a token is set,
+  also your GitHub token, because OpenAI makes the GitHub calls.
+- **While talking:** your voice, and the results of the colleague's tools.
+- **Afterwards** (or on the next app open, if a reload cut the conversation
+  off): the transcript and memory, to write the summary and update memory.
+
+Web searches also run on OpenAI's side.
 
 ## Requirements
 
@@ -31,8 +36,8 @@ GitHub calls. Web searches also run on OpenAI's side.
 The app needs an OpenAI API key; a GitHub token is optional. You paste both in
 **Settings** (the link at the bottom of the sidebar), and they're stored in
 this browser. The OpenAI key goes to OpenAI with each request; the GitHub token
-goes to OpenAI at Start (see below). Screens change often, so each step links the official docs (checked
-2026-11-23).
+goes to OpenAI at Start (see below). Screens change often, so each step links
+the official docs (checked 2026-11-23).
 
 ### 1. OpenAI API key
 
@@ -124,8 +129,9 @@ through OpenAI with your token
   switch on when both are set.
 - **What OpenAI gets.** GitHub calls run on OpenAI's side, so when the tools
   are on, the app sends the token to OpenAI in the session setup at each
-  Start, and OpenAI calls GitHub's MCP server with it. That's another reason
-  to keep the token fine-grained and limited to the repos you list.
+  Start (or to your API base URL, if you changed it), and OpenAI calls GitHub's
+  MCP server with it. That's another reason to keep the token fine-grained and
+  limited to the repos you list.
 
 ## Develop
 
