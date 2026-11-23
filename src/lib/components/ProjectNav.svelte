@@ -6,7 +6,7 @@
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 
-	export type ProjectTab = 'conversation' | 'memory' | 'settings';
+	type ProjectTab = 'conversation' | 'memory' | 'settings';
 
 	let {
 		projectId,
