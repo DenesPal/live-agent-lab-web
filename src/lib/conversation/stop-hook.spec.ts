@@ -233,6 +233,34 @@ describe('runStopHook', () => {
 		expect((await store.getMemory('p1')).body).toBe('- uses SvelteKit\n');
 	});
 
+	it('marks failures that would fail every conversation as retryable', async () => {
+		const store = await seeded();
+		const failure = async (fetchFn: typeof fetch) => {
+			try {
+				await runStopHook(deps(store, fetchFn), 'c1', project);
+			} catch (e) {
+				return e instanceof StopHookError ? e.retryable : undefined;
+			}
+			return undefined;
+		};
+		const status = (code: number) => api(() => new Response('{}', { status: code })).fetch;
+		for (const code of [400, 401, 403, 404, 408, 429, 500, 503]) {
+			expect(await failure(status(code)), `HTTP ${code}`).toBe(true);
+		}
+		expect(await failure(() => Promise.reject(new TypeError('Failed to fetch')))).toBe(true);
+		// Too long: the same conversation would fail again.
+		expect(await failure(status(413))).toBe(false);
+		const tooLong = api(
+			() =>
+				new Response('{"error":{"message":"too long","code":"context_length_exceeded"}}', {
+					status: 400
+				})
+		);
+		expect(await failure(tooLong.fetch)).toBe(false);
+		const malformed = api(() => new Response(JSON.stringify({ output_text: '{"summary": 1}' })));
+		expect(await failure(malformed.fetch)).toBe(false);
+	});
+
 	it('rejects malformed output', async () => {
 		const store = await seeded();
 		const a = api(() => new Response(JSON.stringify({ output_text: '{"summary": 1}' })));
@@ -396,5 +424,9 @@ describe('helpers', () => {
 		};
 		expect(parseSummary(JSON.stringify(ok))).toEqual(ok);
 		expect(() => parseSummary('nope')).toThrow('not valid JSON');
+		// Valid JSON but not an object: the conversation's problem, not a crash.
+		for (const text of ['null', '42', '"text"']) {
+			expect(() => parseSummary(text)).toThrow(StopHookError);
+		}
 	});
 });

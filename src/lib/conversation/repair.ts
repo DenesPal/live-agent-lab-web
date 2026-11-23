@@ -1,6 +1,7 @@
 // Conversations left unfinished by a reload or a closed tab: on startup,
-// delete the empty ones and mark the rest as dropped. Conversations still live
-// in another tab (`isLive`) are left alone.
+// delete the empty ones and mark the rest as dropped, with `summaryPending` so
+// the stop hook runs for them afterwards (#33, `catch-up.ts`). Conversations
+// still live in another tab (`isLive`) are left alone.
 import { titleFrom } from './transcript';
 import type { Store } from '#lib/store/index.ts';
 
@@ -31,7 +32,8 @@ export async function repairUnfinished(
 				endedAt: Math.min(now, c.startedAt + last),
 				endReason: 'dropped',
 				error: 'The page was closed or reloaded during the conversation.',
-				title: c.title ?? titleFrom(fragments)
+				title: c.title ?? titleFrom(fragments),
+				summaryPending: true
 			});
 		}
 		repaired++;

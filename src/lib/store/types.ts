@@ -144,6 +144,11 @@ export interface Conversation {
 	/** Error message when the session failed. */
 	error?: string;
 	summary?: string;
+	/**
+	 * Startup repair cut this conversation off (reload or closed tab) and its
+	 * stop hook hasn't run yet (#33). Cleared once a summary attempt finishes.
+	 */
+	summaryPending?: boolean;
 	/** Usage as reported by the API (`session.closed`), kept verbatim. */
 	usage?: JsonValue;
 }

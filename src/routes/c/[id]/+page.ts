@@ -4,7 +4,10 @@ import { live } from '#lib/state/live.svelte.ts';
 import { getStore } from '#lib/store/index.ts';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ params }) => {
+export const load: PageLoad = async ({ params, parent, depends }) => {
+	// Startup repair (in the layout) must finish first, or a cut-off conversation shows as unfinished.
+	await parent();
+	depends('app:conversation');
 	// The running conversation lives in the conversation pane, not the read-only view.
 	if (live.active && live.snapshot.conversation?.id === params.id) redirect(307, resolve('/'));
 	const store = getStore();

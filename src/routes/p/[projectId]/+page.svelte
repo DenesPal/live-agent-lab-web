@@ -101,6 +101,12 @@
 		</p>
 	{/if}
 
+	{#if live.waitingForSummary}
+		<p class="hook running" role="status">
+			Finishing the summary of a conversation a reload cut off, then starting…
+		</p>
+	{/if}
+
 	{#if busyElsewhere && live.projectId}
 		<p class="notice">
 			A conversation is running in
