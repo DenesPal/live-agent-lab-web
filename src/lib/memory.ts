@@ -336,6 +336,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		}
 		// Both changed this stretch: keep the other writer's version, take the rewrite's lines one by one.
 		const theirLines = overlapping.flatMap((o) => o.lines);
+		const theirLevels = overlapping.flatMap((o) => o.levels);
 		const fresh: { line: string; level: number; w: Set<string> }[] = [];
 		const added: Hunk = { start: 0, end: 0, lines: [], levels: [] };
 		const add = (line: string, level: number) => {
@@ -356,14 +357,24 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			if (block) {
 				blockEnd = block.end;
 				const lines = h.lines.slice(block.start, block.end);
-				const at = theirLines.findIndex((_, i) => lines.every((l, j) => theirLines[i + j] === l));
-				if (at >= 0) theirLines.splice(at, lines.length);
-				else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
+				// Same text and same fence roles there: lines inside a longer block are not a copy.
+				const at = theirLines.findIndex((_, i) =>
+					lines.every(
+						(l, j) => theirLines[i + j] === l && theirLevels[i + j] === h.levels[block.start + j]
+					)
+				);
+				if (at >= 0) {
+					theirLines.splice(at, lines.length);
+					theirLevels.splice(at, lines.length);
+				} else lines.forEach((l, j) => add(l, h.levels[block.start + j]));
 			}
 			if (k < blockEnd) return;
 			const same = theirLines.indexOf(line);
-			if (same >= 0)
-				theirLines.splice(same, 1); // the same change on both sides
+			if (same >= 0) {
+				// The same change on both sides.
+				theirLines.splice(same, 1);
+				theirLevels.splice(same, 1);
+			}
 			// A line already in either document is a move: added, and the count pass keeps one copy.
 			else if (baseSet.has(line) || currentSet.has(line)) add(line, level);
 			else fresh.push({ line, level, w: words(line) });
@@ -548,10 +559,10 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	const blockCounts = (lines: readonly string[], levels: readonly number[]) =>
 		counts(fencedBlocks(lines, levels).map((f) => f.key));
 	const [bb, bc, bp] = [blockCounts(b, lb), blockCounts(c, lc), blockCounts(p, lp)];
-	const outBlocks = fencedBlocks(
-		out.map((o) => o.text),
-		out.map((o) => o.level)
-	);
+	// Blocks of the assembled document, whose fences may differ from those the lines had.
+	const texts = out.map((o) => o.text);
+	const outLevels = headingLevels(texts);
+	const outBlocks = fencedBlocks(texts, outLevels);
 	const blockTotal = counts(outBlocks.map((f) => f.key));
 	for (let k = outBlocks.length - 1; k >= 0; k--) {
 		const { start, end, key } = outBlocks[k];
@@ -570,7 +581,8 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		counts(lines.filter((l, i) => !isFence(levels[i]) && !(plainOnly && isHeading(levels[i]))));
 	const [ob, oc, op] = [counted(b, lb, false), counted(c, lc, false), counted(p, lp, false)];
 	const [pb, pc, pp] = [counted(b, lb, true), counted(c, lc, true), counted(p, lp, true)];
-	const live = out.filter((o, i) => !drop.has(i) && !isFence(o.level));
+	const inBlock = (i: number) => out[i].level >= FENCED || outLevels[i] >= FENCED;
+	const live = out.filter((o, i) => !drop.has(i) && !isFence(o.level) && !isFence(outLevels[i]));
 	const outHeadings = counts(live.filter((o) => isHeading(o.level)).map((o) => o.text));
 	// Per text: extra heading copies, extra other copies, and any rest, which only a line
 	// fenced or unfenced between the documents can leave. When a kind's extra copies aren't
@@ -593,7 +605,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	for (const pass of ['by kind', 'rest'] as const) {
 		for (let i = out.length - 1; i >= 0; i--) {
 			const e = extra.get(out[i].text);
-			if (!e || out[i].level >= FENCED || !out[i].rewrite || drop.has(i)) continue;
+			if (!e || inBlock(i) || !out[i].rewrite || drop.has(i)) continue;
 			const key = pass === 'rest' ? 'rest' : isHeading(out[i].level) ? 'heading' : 'plain';
 			if (e[key] > 0) {
 				drop.add(i);

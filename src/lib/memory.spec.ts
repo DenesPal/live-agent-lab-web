@@ -688,6 +688,24 @@ describe('mergeMemory', () => {
 			).toBe('````\n- launch on Monday\n~~~\n````\n');
 		});
 
+		it('does not take lines inside a longer block for a copy of a block', () => {
+			// The rewrite's standalone block is not the nested one inside the other writer's block.
+			expect(mergeMemory('old\n', '````\n```\nx\n```\n````\n', '```\nx\n```\n')).toBe(
+				'````\n```\nx\n```\n````\n```\nx\n```\n'
+			);
+		});
+
+		it('counts a block as the merged document has it, also when a line was edited around it', () => {
+			// `x` was a plain line in the base, so the kept block has it at its old level.
+			expect(
+				mergeMemory(
+					'x\n- old\n## A\n- a\n',
+					'```\nx\n```\n- mine\n## A\n- a\n',
+					'## A\n- a\n```\nx\n```\n'
+				)
+			).toBe('```\nx\n```\n- mine\n## A\n- a\n');
+		});
+
 		it('keeps a block both added in different places once, as a whole', () => {
 			const base = '## A\n- a\n## B\n- b\n';
 			expect(
