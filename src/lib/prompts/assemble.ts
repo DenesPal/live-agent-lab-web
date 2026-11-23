@@ -17,7 +17,7 @@ import {
 
 /** A tool offered to the backend, with the lines that tell each model about it. */
 export interface ToolSpec {
-	/** The Responses API tool definition (function or MCP). */
+	/** The Responses API tool definition (function, MCP or built-in). */
 	definition: JsonObject;
 	/** For the voice prompt: the tool and the phrases that should trigger it. */
 	voiceHint: string;
@@ -96,9 +96,10 @@ export function assembleSessionConfig(ctx: PromptContext): LiveSessionConfig {
 		instructions: voicePrompt(ctx),
 		delegation: { type: 'responses', responses }
 	};
-	// ❓ The voice field's name and place aren't confirmed for GPT-Live; only sent when set.
+	// GPT-Live takes the voice at `session.audio.output.voice` (docs/gpt-live-protocol.md §2);
+	// a top-level `session.voice` is rejected with HTTP 400. Left out when empty: provider default.
 	const voice = ctx.settings.voice.trim();
-	if (voice) config.voice = voice;
+	if (voice) config.audio = { output: { voice } };
 	return config;
 }
 

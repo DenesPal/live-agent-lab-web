@@ -1,5 +1,5 @@
 // The tool registry: name → definition (for the session config) + handler (run
-// by the page). Hosted MCP tools have a definition only; OpenAI runs them.
+// by the page). Hosted MCP and built-in tools have a definition only; OpenAI runs them.
 import type { JsonValue } from '#lib/store/index.ts';
 import type { ToolSpec } from '#lib/prompts/assemble.ts';
 

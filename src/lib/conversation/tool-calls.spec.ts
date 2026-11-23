@@ -176,6 +176,165 @@ describe('ToolCallTracker answers', () => {
 		expect(t.tracker.list()[0]).toMatchObject({ status: 'done', label: 'Echoing' });
 	});
 
+	it('tracks built-in web searches from added to done, filling in the query on done', () => {
+		const t = setup();
+		t.tracker.handle(added({ type: 'web_search_call', id: 'ws_1', status: 'in_progress' }));
+		expect(t.tracker.list()[0]).toMatchObject({
+			callId: 'ws_1',
+			name: 'web_search',
+			kind: 'builtin',
+			status: 'running',
+			label: 'Searching the web…'
+		});
+		t.tick(900);
+		const item = {
+			type: 'web_search_call',
+			id: 'ws_1',
+			status: 'completed',
+			action: {
+				type: 'search',
+				query: 'svelte runes',
+				sources: [{ type: 'url', url: 'https://svelte.dev/' }]
+			}
+		};
+		t.tracker.handle(done(item));
+		t.tracker.handle(done(item)); // delivered twice: no change
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'done',
+			label: 'Searched the web for “svelte runes”',
+			args: { type: 'search', query: 'svelte runes' },
+			result: { sources: [{ url: 'https://svelte.dev/' }] },
+			endMs: 900
+		});
+		expect(t.sent).toEqual([]); // OpenAI runs it: nothing goes back
+	});
+
+	it('keeps the action from added when done arrives without one', () => {
+		const t = setup();
+		t.tracker.handle(
+			added({ type: 'web_search_call', id: 'ws_1', action: { type: 'search', query: 'x' } })
+		);
+		expect(t.tracker.list()[0]?.label).toBe('Searching the web for “x”…');
+		t.tracker.handle(done({ type: 'web_search_call', id: 'ws_1', status: 'completed' }));
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'done',
+			label: 'Searched the web for “x”',
+			args: { type: 'search', query: 'x' }
+		});
+	});
+
+	it('keeps known action fields when done has only some of them', () => {
+		const t = setup();
+		t.tracker.handle(
+			added({
+				type: 'web_search_call',
+				id: 'ws_1',
+				action: { type: 'open_page', url: 'https://example.com/page' }
+			})
+		);
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_1',
+				status: 'completed',
+				action: { type: 'open_page', url: null }
+			})
+		);
+		expect(t.tracker.list()[0]).toMatchObject({
+			label: 'Read example.com',
+			args: { type: 'open_page', url: 'https://example.com/page' }
+		});
+		// A different action type replaces the earlier one.
+		t.tracker.handle(
+			added({ type: 'web_search_call', id: 'ws_2', action: { type: 'search', query: 'a' } })
+		);
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_2',
+				status: 'completed',
+				action: { type: 'open_page', url: 'https://b.dev/' }
+			})
+		);
+		expect(t.tracker.list()[1]?.args).toEqual({ type: 'open_page', url: 'https://b.dev/' });
+	});
+
+	it('records an incomplete web search as an error', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_1',
+				status: 'incomplete',
+				action: { type: 'search', query: 'x' }
+			})
+		);
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'error',
+			error: 'The web search failed.'
+		});
+	});
+
+	it('adds a Sources line for an answer that cites web pages, once', () => {
+		const t = setup();
+		const message: JsonObject = {
+			type: 'message',
+			id: 'msg_1',
+			content: [
+				{
+					type: 'output_text',
+					text: 'SvelteKit 3 is out.',
+					annotations: [
+						{ type: 'url_citation', url: 'https://svelte.dev/blog', title: 'Svelte blog' },
+						{ type: 'url_citation', url: 'javascript:alert(1)', title: 'bad' },
+						{ type: 'file_citation', file_id: 'f' }
+					]
+				}
+			]
+		};
+		expect(ToolCallTracker.startsCall(done(message))).toBe(true);
+		t.tracker.handle(done(message));
+		t.tracker.handle(done(message));
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.tracker.list()[0]).toMatchObject({
+			callId: 'msg_1.sources',
+			name: 'web_search.sources',
+			kind: 'builtin',
+			status: 'done',
+			label: 'Sources',
+			result: { sources: [{ url: 'https://svelte.dev/blog', title: 'Svelte blog' }] }
+		});
+		// No citations: no line.
+		const plain = { type: 'message', id: 'msg_2', content: [{ type: 'output_text', text: 'Hi' }] };
+		expect(ToolCallTracker.startsCall(done(plain))).toBe(false);
+		t.tracker.handle(done(plain));
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(t.sent).toEqual([]);
+	});
+
+	it('records failed web searches and ends running ones at session end', () => {
+		const t = setup();
+		t.tracker.handle(
+			done({
+				type: 'web_search_call',
+				id: 'ws_1',
+				status: 'failed',
+				action: { type: 'open_page', url: 'https://x.dev/a' }
+			})
+		);
+		expect(t.tracker.list()[0]).toMatchObject({
+			status: 'error',
+			label: 'Reading x.dev…',
+			error: "Couldn't open the page."
+		});
+		t.tracker.handle(added({ type: 'web_search_call', id: 'ws_2' }));
+		t.tracker.handle(added({ type: 'web_search_call' })); // no id: ignored
+		t.tracker.endRunning('ended');
+		expect(t.tracker.list()).toHaveLength(2);
+		expect(t.tracker.list()[1]).toMatchObject({ status: 'error', error: 'ended' });
+	});
+
 	it('starts an activity line only for added MCP calls and done function calls', () => {
 		const fn = fnCall('a', 'echo', '{}');
 		const mcp = { type: 'mcp_call', id: 'm' };
@@ -183,6 +342,9 @@ describe('ToolCallTracker answers', () => {
 		expect(ToolCallTracker.startsCall(added(fn))).toBe(false);
 		expect(ToolCallTracker.startsCall(added(mcp))).toBe(true);
 		expect(ToolCallTracker.startsCall(done(mcp))).toBe(false);
+		const search = { type: 'web_search_call', id: 'ws' };
+		expect(ToolCallTracker.startsCall(added(search))).toBe(true);
+		expect(ToolCallTracker.startsCall(done(search))).toBe(false);
 	});
 });
 

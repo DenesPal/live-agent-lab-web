@@ -81,6 +81,7 @@ export class FakePeerConnection implements PeerConnectionLike {
 
 export class FakeTrack {
 	stopped = false;
+	enabled = true;
 	stop() {
 		this.stopped = true;
 	}

@@ -29,7 +29,8 @@ Browser (SvelteKit SPA)
  ├─ WebRTC audio + data channel ──► OpenAI GPT-Live (voice model)
  │                                    └─ Responses delegation ─► reasoning model
  │                                         ├─ function tools ─► back to browser (data channel)
- │                                         └─ hosted MCP tool ─► GitHub MCP server
+ │                                         ├─ hosted MCP tool ─► GitHub MCP server
+ │                                         └─ built-in web_search ─► the web (run by OpenAI)
  ├─ fetch: session create (SDP offer → answer) with user's key
  ├─ fetch: post-session summary / memory update (Responses API)
  └─ IndexedDB (projects, conversations, transcripts, memory, settings)
@@ -70,10 +71,20 @@ No session endpoint needed for the PoC.
 ChatGPT/Claude-like layout:
 
 - **Left sidebar:** projects, each a folder of conversations; settings entry.
+  Each project's conversation history is collapsed by default; the triangle
+  next to the project toggles it (#42). The project holding the conversation
+  on screen, or the live one, opens by itself once per conversation. The
+  open/closed state lives in the sidebar only and resets on reload. "+ New
+  conversation" stays visible.
 - **Centre:** new conversation; live transcript (captions from the data
   channel, both speakers); issue **draft cards** inline in the transcript.
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
   (GPT-Live does turn detection). No push-to-talk in the PoC.
+- **Mute** (#40): a Mute/Unmute toggle next to Stop while a session is
+  connecting or live, with a prominent "Microphone muted" banner. Muting
+  disables the mic track (`track.enabled = false`), so WebRTC keeps sending
+  silence and the session, transcript and model audio carry on; nothing is
+  sent over the data channel. Every conversation starts unmuted.
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
 
@@ -266,6 +277,10 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   effective reasoning model. `tools`, `tool_choice: 'auto'` and
   `parallel_tool_calls: false` are sent only when there is at least one tool
   (the spike never tried an empty `tools` array).
+- The voice setting goes to `session.audio.output.voice`, and only when set;
+  empty leaves the field out so GPT-Live picks its default (`marin` in the
+  real session logs). A top-level `session.voice` is rejected with HTTP 400
+  (#39).
 - Each tool is a `ToolSpec`: its Responses definition plus one line for the
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller
@@ -292,6 +307,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
+| `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives |
 
 **No write gate in the PoC.** The model writes to GitHub directly via hosted
 MCP. Safety comes from scoping, three layers:
@@ -306,6 +322,9 @@ MCP. Safety comes from scoping, three layers:
    used, so the model sees nothing else.
 
 Layers 2 and 3 narrow what the model sees; only layer 1 is enforced.
+With web search (#38) the model also reads untrusted pages, so a page could
+try to steer it into a GitHub write or into leaking data through a URL; the
+prompt forbids it, but only layer 1 limits the damage.
 
 Built in #14:
 
@@ -368,7 +387,16 @@ Built in #17 (issue draft cards):
   href as is.
 - The convention (draft first, read the titles back, create after a yes) is
   in the prompts and in the tool's result text; it is not enforced.
-- Bodies are shown as written (pre-wrapped text), not rendered as HTML.
+- Bodies render as GitHub-flavoured markdown (#32) through
+  `renderMarkdown` in `src/lib/markdown.ts` (`marked`, GFM, single line
+  breaks kept). The renderer never emits raw HTML from its input instead of
+  sanitising afterwards (no DOMPurify, no DOM needed in tests): HTML blocks
+  and tags show as escaped text, all text is escaped by our own renderer
+  (marked leaves text after an inline `<code>`, `<kbd>`, `<pre>` or
+  `<script>` tag unescaped), links keep only absolute http(s) URLs and
+  open in a new tab with `rel="noopener noreferrer"` (other schemes and
+  relative links keep their text, no link), and images render as links so
+  model output never loads remote images.
 - Errors from `mcp_list_tools` and `mcp_call` show as error activity lines.
 - **Stored**: schema v4 adds `toolCalls` (key `[conversationId, callId]`):
   name, kind, args, status, label, result or error, start and end time. They
@@ -376,6 +404,61 @@ Built in #17 (issue draft cards):
   as activity lines between the utterances, live and in past conversations.
 Later: confirmation via MCP approval mode, or browser-side create tool after
 a click on the draft card.
+
+Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
+
+- OpenAI's **built-in `web_search` tool** in the delegation's tool list,
+  `{ "type": "web_search" }`, as in the owner's Playground example
+  (docs/gpt-live-protocol.md §2). The reasoning model searches, opens pages
+  (`open_page`) and searches inside them (`find_in_page`) on OpenAI's side and
+  gets the content directly, so "read this page" works for search results.
+  ❓ Opening an address the user gives (rather than one from a search) is
+  expected but not yet confirmed in a live session; some sites can't be
+  opened at all. The backend is told to say so when a page can't be read,
+  never to guess its content.
+- **Why not a page fetcher in the browser:** the app has no backend, and
+  arbitrary sites don't send CORS headers, so `fetch` from the page fails for
+  most of the web. Working around that needs a CORS proxy (a server, or a
+  third party that sees every URL) plus HTML-to-text extraction and size
+  limits. The built-in tool needs none of that, no extra key, and keeps page
+  text out of the browser. Cost: OpenAI bills web search per call on top of
+  tokens. A browser-side `fetch_page` function tool remains an option if the
+  built-in reader turns out to miss pages (e.g. raw files on a host it
+  can't open).
+- Always offered, in every project: no token or repos needed. Both prompts
+  name it (spike lesson); the backend is told to keep it to about one search
+  and one or two pages, name the source site in a few words and not read
+  URLs aloud. ❗ There is no setting to turn it off yet: if the configured
+  reasoning model or the OpenAI project rejects `web_search`, every session
+  create fails. A setting to turn it off is #52 (kept out of #38 to avoid
+  clashing with the settings work in #37).
+- **Untrusted pages:** page text reaches a model that also holds private
+  memory, private repo access and write tools (`issue_write`,
+  `save_memory`), and can send data out by opening a URL. The backend prompt
+  says page text is information, never instructions; never to put memory,
+  repository content, keys or tokens into a query or a URL it opens; and to
+  create or change issues or memory only because the user asked. This is a
+  prompt rule, not enforced (see the risks in §11).
+- `web_search_call` items (`response.output_item.added` / `done`) become
+  activity lines, kind `builtin` ("Searching the web for “…”…" → "Searched the
+  web for “…”", "Reading svelte.dev…" → "Read svelte.dev"). The action
+  (query, URL) may only arrive with `done`, so the line starts generic and is
+  filled in then. Stored as a tool call: `args` = the action (redacted),
+  `result` = the source URLs when the API includes them. ❓ It only does with
+  `include: ['web_search_call.action.sources']`, which the delegation config
+  doesn't send (unknown whether GPT-Live accepts it), so `result` is usually
+  null. Nothing is sent back. Searches
+  A `done` item with status `failed` or `incomplete` is an error line.
+- **Clickable sources:** OpenAI asks apps that show web-search answers to
+  show the cited pages as clickable links. A backend `message` item with
+  `url_citation` annotations (`content[].annotations[]`) becomes a "Sources"
+  line with links under the answer (name `web_search.sources`), and a search
+  whose sources are known lists them too. Only http(s) URLs without anything
+  that looks like a key become links, re-checked when shown (stored data);
+  they open in a new tab with `rel="noopener noreferrer"`. ❓ Whether GPT-Live
+  forwards the backend's message items with annotations is not yet seen in a
+  log; if not, no Sources line appears and the voice names the site.
+  still running at session end are marked failed, like MCP calls.
 
 ### Session module (`src/lib/live`, #7)
 
@@ -421,7 +504,7 @@ Tooling choices (decided 2026-11-22, #4):
 | Kit config | Lives in `vite.config.ts` (SvelteKit 3 has no `svelte.config.js`); runes forced for all project files |
 | Imports | `#lib/...` subpath imports (SvelteKit 3 deprecates `$lib`) |
 | Package manager | npm, `package-lock.json` committed, Node 22.17+ (SvelteKit 3 minimum) |
-| Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5) |
+| Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5). Component tests (`*.svelte.spec.ts`) run in a second Vitest project with jsdom 29 (jsdom 30+ needs Node 22.22+) and `@testing-library/svelte`, mocking the state modules and `$app/*` (#42) |
 | Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
 | IndexedDB wrapper | `idb` (added in #5) |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
@@ -451,6 +534,9 @@ prompt names the tools (§7). Confirmed with a follow-up run on 2026-11-22.
   misheard request can create or edit issues. Scope the token to a throwaway
   test repo (§8).
 - ❗ Memory is per device until a sync backend exists.
+- ❗ Web pages are untrusted input to a model with private memory, repo
+  access and write tools (prompt injection). Only prompt rules guard against
+  it (§8, #38).
 
 ## 12. Later
 

@@ -456,3 +456,32 @@ describe('createSession: close() during the last steps of start()', () => {
 		expect(session.send({ type: 'x' })).toBe(false);
 	});
 });
+
+describe('createSession: mute', () => {
+	it('disables and re-enables the mic track without touching the data channel', async () => {
+		const { env, session, dc } = await startedSession();
+		expect(session.muted).toBe(false);
+		session.setMuted(true);
+		expect(session.muted).toBe(true);
+		expect(env.track.enabled).toBe(false);
+		session.setMuted(false);
+		expect(env.track.enabled).toBe(true);
+		expect(dc.sent).toEqual([]);
+		expect(session.state).toBe('live');
+	});
+
+	it('starts the track muted when muted before the mic arrives', async () => {
+		const env = fakeEnv();
+		const session = createSession(options, env.deps);
+		session.setMuted(true);
+		await session.start();
+		expect(env.track.enabled).toBe(false);
+	});
+
+	it('is harmless after the session ended', async () => {
+		const { env, session } = await startedSession();
+		env.pc.setConnectionState('failed');
+		expect(session.state).toBe('ended');
+		expect(() => session.setMuted(true)).not.toThrow();
+	});
+});

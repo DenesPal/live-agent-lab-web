@@ -16,6 +16,8 @@
 	const busyElsewhere = $derived(live.active && !mine);
 	const snapshot = $derived(mine ? live.snapshot : IDLE);
 	const status = $derived(snapshot.status);
+	/** Show the muted banner only while this project's session runs. */
+	const muted = $derived(mine && live.active && snapshot.muted);
 	const otherProject = $derived(live.projectId ? projects.get(live.projectId) : undefined);
 
 	const statusText: Record<typeof status, string> = {
@@ -56,8 +58,30 @@
 			</p>
 			<h1>{status === 'idle' ? 'New conversation' : 'Conversation'}</h1>
 		</div>
-		<span class={['status', status]} role="status">{statusText[status]}</span>
+		<span class={['status', status]} role="status">
+			{#if muted && status === 'live'}
+				Live: microphone muted
+			{:else if muted}
+				{statusText[status]} (microphone muted)
+			{:else}
+				{statusText[status]}
+			{/if}
+		</span>
 	</header>
+
+	{#if muted}
+		<p class="muted-banner">
+			<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+				<path
+					fill="currentColor"
+					d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-8.6 3.5l-1.4 1.4A7 7 0 0 0 11 17.9V21h2v-3.1A7 7 0 0 0 19 11h-2ZM3.3 2.3 2 3.7l18.3 18.3 1.4-1.4L3.3 2.3Z"
+				/>
+			</svg>
+			<span>
+				<strong>Microphone muted.</strong> The colleague can't hear you. Press Unmute to talk.
+			</span>
+		</p>
+	{/if}
 
 	{#if snapshot.error}
 		<p class="error" role="alert">{snapshot.error}</p>
@@ -98,6 +122,7 @@
 			toolCalls={snapshot.toolCalls}
 			drafts={snapshot.drafts}
 			live={live.active}
+			{muted}
 		/>
 	{:else}
 		<div class="intro">
@@ -118,6 +143,14 @@
 				disabled={status === 'closing'}
 			>
 				Stop
+			</button>
+			<button
+				type="button"
+				class={['mute', { on: muted }]}
+				onclick={() => live.toggleMute()}
+				disabled={status === 'closing'}
+			>
+				{muted ? 'Unmute' : 'Mute'}
 			</button>
 		{:else if status === 'ended' || status === 'error'}
 			<button type="button" onclick={() => live.reset()}>New conversation</button>
@@ -206,6 +239,27 @@
 	.stop {
 		background: var(--danger);
 		border-color: var(--danger);
+	}
+	.mute.on {
+		background: var(--warning-bg);
+		color: var(--warning-fg);
+		border-color: var(--warning-fg);
+		font-weight: 600;
+	}
+	.muted-banner {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		margin: 0.25rem 0 0.75rem;
+		padding: 0.75rem 1rem;
+		font-size: 1.05rem;
+		background: var(--warning-bg);
+		color: var(--warning-fg);
+		border: 2px solid var(--warning-fg);
+		border-radius: var(--radius);
+	}
+	.muted-banner svg {
+		flex: none;
 	}
 	.hook {
 		font-size: 0.9rem;

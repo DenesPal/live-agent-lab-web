@@ -35,6 +35,8 @@ export interface RecorderSnapshot {
 	toolCalls: readonly ToolCall[];
 	/** Issue draft cards, in the order drafted. */
 	drafts: readonly IssueDraft[];
+	/** The microphone is muted (the session stays open). */
+	muted: boolean;
 }
 
 /** What a tool factory gets about the conversation it serves. */
@@ -65,7 +67,8 @@ export const IDLE: RecorderSnapshot = Object.freeze({
 	status: 'idle',
 	fragments: [],
 	toolCalls: [],
-	drafts: []
+	drafts: [],
+	muted: false
 });
 
 export class ConversationRecorder {
@@ -82,6 +85,8 @@ export class ConversationRecorder {
 	private releaseLock: (() => void) | undefined;
 	private toolCalls: ToolCallTracker | undefined;
 	private drafts: DraftBook | undefined;
+	/** Kept here too, so a mute pressed before the session existed still applies. */
+	private muted = false;
 
 	constructor(
 		private readonly deps: RecorderDeps,
@@ -99,7 +104,8 @@ export class ConversationRecorder {
 			conversation: this.conversation && { ...this.conversation },
 			fragments: [...(this.transcript?.fragments ?? [])],
 			toolCalls: this.toolCalls?.list() ?? [],
-			drafts: this.drafts?.list() ?? []
+			drafts: this.drafts?.list() ?? [],
+			muted: this.muted
 		};
 	}
 
@@ -175,6 +181,7 @@ export class ConversationRecorder {
 			return;
 		}
 		this.session = session;
+		session.setMuted(this.muted);
 		session.on((event) => this.onEvent(event));
 		try {
 			await session.start();
@@ -200,6 +207,15 @@ export class ConversationRecorder {
 		}
 		await this.session.close();
 		await this.finished;
+	}
+
+	/** Mutes or unmutes the microphone while connecting or live. */
+	setMuted(muted: boolean): void {
+		if (this.status !== 'connecting' && this.status !== 'live') return;
+		if (this.muted === muted) return;
+		this.muted = muted;
+		this.session?.setMuted(muted);
+		this.changed();
 	}
 
 	private onEvent(event: LiveEvent) {
@@ -265,7 +281,7 @@ export class ConversationRecorder {
 	private async saveOutcome(reason: 'stopped' | 'dropped' | 'error', detail?: string) {
 		const conversation = this.conversation;
 		if (!conversation) return;
-		// Hosted calls can't report back any more; local tools finish (they're quick and local).
+		// Hosted and built-in calls can't report back any more; local tools finish (they're quick and local).
 		this.toolCalls?.endRunning('The session ended before the call finished.');
 		const sleep = (ms: number) =>
 			this.deps.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms));

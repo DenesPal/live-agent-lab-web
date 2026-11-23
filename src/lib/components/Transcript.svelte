@@ -1,17 +1,21 @@
 <script lang="ts">
 	import type { IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+	import { linkSources } from '#lib/tools/web-search.ts';
 	import DraftCard from './DraftCard.svelte';
 
 	let {
 		fragments,
 		toolCalls = [],
 		drafts = [],
-		live = false
+		live = false,
+		muted = false
 	}: {
 		fragments: readonly TranscriptFragment[];
 		toolCalls?: readonly ToolCall[];
 		drafts?: readonly IssueDraft[];
 		live?: boolean;
+		/** The mic is muted: the empty state shouldn't invite talking. */
+		muted?: boolean;
 	} = $props();
 
 	type Entry =
@@ -54,6 +58,8 @@
 
 	const label = (speaker: TranscriptFragment['speaker']) =>
 		speaker === 'user' ? 'You' : 'Colleague';
+	/** Between source links; an expression, so the spaces survive whitespace trimming. */
+	const SEPARATOR = ' · ';
 	const icon: Record<ToolCall['status'], string> = { running: '⏳', done: '✓', error: '⚠' };
 </script>
 
@@ -67,17 +73,34 @@
 		{:else if entry.kind === 'draft'}
 			<DraftCard draft={entry.draft} />
 		{:else}
+			<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
+			{@const links = entry.call.kind === 'builtin' ? linkSources(entry.call.result) : []}
 			<p class="activity {entry.call.status}" title={entry.call.name}>
 				<span aria-hidden="true">{icon[entry.call.status]}</span>
 				{#if entry.call.status === 'error'}
 					{entry.call.label.replace(/…$/, '')}: {entry.call.error ?? 'failed'}
 				{:else}
-					{entry.call.label}
+					{entry.call.label}{#if links.length > 0}:{/if}
 				{/if}
+				{#each links as source, i (source.url)}
+					{#if i > 0}{SEPARATOR}{/if}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external web page -->
+					<a href={source.url} target="_blank" rel="noopener noreferrer" title={source.url}>
+						{source.label}
+					</a>
+				{/each}
 			</p>
 		{/if}
 	{:else}
-		<p class="empty">{live ? 'Listening… say something.' : 'No transcript.'}</p>
+		<p class="empty">
+			{#if !live}
+				No transcript.
+			{:else if muted}
+				Microphone muted. Press Unmute to talk.
+			{:else}
+				Listening… say something.
+			{/if}
+		</p>
 	{/each}
 </div>
 
@@ -110,6 +133,9 @@
 		color: var(--fg-muted);
 		border-left: 2px solid var(--border);
 		padding-left: 0.6rem;
+	}
+	.activity a {
+		color: var(--accent);
 	}
 	.activity.error {
 		color: var(--danger);
