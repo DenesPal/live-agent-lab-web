@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Conversation, Project } from '#lib/store/index.ts';
+import type { Conversation, Project, Settings } from '#lib/store/index.ts';
 import Sidebar from './Sidebar.svelte';
 
 // Plain stand-ins for the app's state modules and SvelteKit's $app modules, so
@@ -14,20 +14,30 @@ interface FakeState {
 		projectId: string | undefined;
 		snapshot: { conversation?: { id: string }; muted?: boolean };
 		reset: () => void;
+		start: (settings: Settings, project: Project) => Promise<void>;
 	};
+	settings: { ready: boolean; current: Pick<Settings, 'openaiKey'> };
 	page: { params: Record<string, string> };
 }
 
 const state = vi.hoisted((): FakeState => ({
 	projects: { list: [], create: () => Promise.resolve() },
 	conversations: { list: [] },
-	live: { active: false, projectId: undefined, snapshot: {}, reset: () => {} },
+	live: {
+		active: false,
+		projectId: undefined,
+		snapshot: {},
+		reset: () => {},
+		start: () => Promise.resolve()
+	},
+	settings: { ready: true, current: { openaiKey: 'sk-test-key' } },
 	page: { params: {} }
 }));
 
 vi.mock('#lib/state/projects.svelte.ts', () => ({ projects: state.projects }));
 vi.mock('#lib/state/conversations.svelte.ts', () => ({ conversations: state.conversations }));
 vi.mock('#lib/state/live.svelte.ts', () => ({ live: state.live }));
+vi.mock('#lib/state/settings.svelte.ts', () => ({ settings: state.settings }));
 vi.mock('$app/navigation', () => ({ goto: () => Promise.resolve() }));
 vi.mock('$app/state', () => ({ page: state.page }));
 vi.mock('$app/paths', () => ({
@@ -54,6 +64,8 @@ beforeEach(() => {
 	state.live.projectId = undefined;
 	state.live.snapshot = {};
 	state.live.reset = () => {};
+	state.live.start = () => Promise.resolve();
+	state.settings.ready = true;
 	state.page.params = {};
 });
 
@@ -158,6 +170,99 @@ describe('Sidebar conversation histories', () => {
 		await fireEvent.click(alpha);
 		expect(reset).toHaveBeenCalledTimes(1);
 		expect(onnavigate).toHaveBeenCalledTimes(2);
+	});
+
+	it('starts the conversation when New conversation is pressed', async () => {
+		const start = vi.fn(() => Promise.resolve());
+		const onnavigate = vi.fn();
+		state.live.start = start;
+		render(Sidebar, { onnavigate });
+
+		await fireEvent.click(newConversation('Beta'));
+
+		expect(start).toHaveBeenCalledTimes(1);
+		expect(start).toHaveBeenCalledWith(state.settings.current, state.projects.list[1]);
+		expect(onnavigate).toHaveBeenCalledTimes(1);
+	});
+
+	it('resets the old view before it starts a new conversation', async () => {
+		const calls: string[] = [];
+		state.live.projectId = 'a';
+		state.live.reset = () => calls.push('reset');
+		state.live.start = () => {
+			calls.push('start');
+			return Promise.resolve();
+		};
+		render(Sidebar);
+
+		await fireEvent.click(newConversation('Alpha'));
+
+		expect(calls).toEqual(['reset', 'start']);
+	});
+
+	it('only opens the screen when the settings are not ready', async () => {
+		const start = vi.fn(() => Promise.resolve());
+		const onnavigate = vi.fn();
+		state.live.start = start;
+		state.settings.ready = false;
+		render(Sidebar, { onnavigate });
+
+		await fireEvent.click(newConversation('Alpha'));
+
+		expect(start).not.toHaveBeenCalled();
+		expect(onnavigate).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not start a second conversation while one is running', async () => {
+		const start = vi.fn(() => Promise.resolve());
+		state.live.start = start;
+		state.live.active = true;
+		state.live.projectId = 'a';
+		render(Sidebar);
+
+		// Alpha's button shows the running conversation, so it is labelled Live.
+		await fireEvent.click(screen.getByRole('link', { name: 'Live conversation in Alpha' }));
+		await fireEvent.click(newConversation('Beta'));
+
+		expect(start).not.toHaveBeenCalled();
+	});
+
+	it('starts nothing on a modified click that opens a new tab', async () => {
+		const start = vi.fn(() => Promise.resolve());
+		const reset = vi.fn();
+		const onnavigate = vi.fn();
+		state.live.start = start;
+		state.live.reset = reset;
+		state.live.projectId = 'a';
+		render(Sidebar, { onnavigate });
+
+		const button = newConversation('Alpha');
+		await fireEvent.click(button, { ctrlKey: true });
+		await fireEvent.click(button, { metaKey: true });
+		await fireEvent.click(button, { shiftKey: true });
+		await fireEvent.click(button, { button: 1 });
+
+		expect(start).not.toHaveBeenCalled();
+		expect(reset).not.toHaveBeenCalled();
+		expect(onnavigate).not.toHaveBeenCalled();
+	});
+
+	it('keeps the project name as it was: it opens the screen without starting', async () => {
+		const start = vi.fn(() => Promise.resolve());
+		const reset = vi.fn();
+		const onnavigate = vi.fn();
+		state.live.start = start;
+		state.live.reset = reset;
+		state.live.projectId = 'a';
+		render(Sidebar, { onnavigate });
+
+		const name = screen.getByRole('link', { name: 'Alpha' });
+		expect(name.getAttribute('href')).toBe('/p/a');
+		await fireEvent.click(name);
+
+		expect(start).not.toHaveBeenCalled();
+		expect(reset).toHaveBeenCalledTimes(1);
+		expect(onnavigate).toHaveBeenCalledTimes(1);
 	});
 
 	it('opens the history holding the conversation on screen', () => {
