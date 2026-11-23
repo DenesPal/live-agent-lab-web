@@ -44,13 +44,14 @@ Browser (SvelteKit SPA)
   the page executes them and returns results.
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list
   as the function tools. The GitHub token is sent in the session config.
-- **What leaves the browser** (all to the API base URL, default OpenAI; the
+- **What leaves the browser** (requests go to the API base URL, default OpenAI; the
   Settings Data card and the README say the same, #75): the API key on every
   request (`/v1/models`, `/v1/live/sessions`, `/v1/responses`); at Start, the
   session config with both prompts (standing and project instructions, repo
   names, global and project memory, the last recap) and, when the project
   lists repos and a token is set, the GitHub token in the MCP tool's
-  `headers.Authorization`; the microphone audio over WebRTC; after a
+  `headers.Authorization`; the microphone audio over WebRTC (to the endpoint
+  in the SDP answer, usually OpenAI's even behind a custom API base); after a
   conversation, its transcript, tool calls and both memory docs for the stop
   hook (at once, or on the next app open after a reload cut it off). OpenAI
   may keep what it receives under its own data policies. OpenAI makes the

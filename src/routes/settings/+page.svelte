@@ -345,7 +345,7 @@
 		</Card.Header>
 		<Card.Content class="grid justify-items-start gap-4">
 			<div class="text-muted-foreground grid gap-1 text-sm">
-				<p>What OpenAI (or the server under API base URL) receives:</p>
+				<p>What OpenAI receives:</p>
 				<ul class="list-disc ps-5">
 					<li>Every request: your OpenAI key.</li>
 					<li>
@@ -354,9 +354,16 @@
 						OpenAI can call GitHub for you.
 					</li>
 					<li>While talking: your voice, and the results of the colleague's tools.</li>
-					<li>Afterwards: the transcript and memory, to write the summary and update memory.</li>
+					<li>
+						Afterwards (or on the next app open, if a reload cut the conversation off): the
+						transcript and memory, to write the summary and update memory.
+					</li>
 				</ul>
-				<p>Web searches and GitHub calls run on OpenAI's side.</p>
+				<p>
+					Web searches and GitHub calls run on OpenAI's side. With a custom API base URL, that
+					server gets the requests instead, and your voice goes wherever its reply points (usually
+					OpenAI).
+				</p>
 			</div>
 			<Button variant="destructive" onclick={clearAll}>
 				<Trash2Icon aria-hidden="true" />

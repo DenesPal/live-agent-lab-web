@@ -13,7 +13,7 @@ agents: [AGENTS.md](AGENTS.md).
 > with a spend cap, and never share the key.
 
 The app has no server of its own, but data still leaves the browser. OpenAI
-(or the server set as API base URL in Settings) receives:
+receives:
 
 - **Every request:** your OpenAI key.
 - **At Start:** your instructions, project and repository names, memory and
@@ -23,7 +23,9 @@ The app has no server of its own, but data still leaves the browser. OpenAI
 - **Afterwards** (or on the next app open, if a reload cut the conversation
   off): the transcript and memory, to write the summary and update memory.
 
-Web searches also run on OpenAI's side.
+Web searches also run on OpenAI's side. If you change the API base URL in
+Settings, that server gets the requests instead, and your voice goes wherever
+its reply to the session setup points (usually OpenAI).
 
 ## Requirements
 
