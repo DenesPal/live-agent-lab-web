@@ -52,6 +52,7 @@ await pc.setRemoteDescription({ type: 'answer', sdp: json.transport.sdp });
 const session = {
   model: 'gpt-live-1.1',
   instructions: voicePrompt,                 // short; MUST name the tools
+  audio: { output: { voice: 'marin' } },     // optional; omit for the default
   delegation: {
     type: 'responses',
     responses: {
@@ -64,6 +65,11 @@ const session = {
   },
 };
 ```
+
+✅ The voice goes under `session.audio.output.voice` (Playground example
+below; the real session logs echo `"audio":{"output":{"voice":"marin"}}` when
+none was sent). A top-level `session.voice` fails with
+`HTTP 400: Unknown parameter: 'session.voice'.` (#39).
 
 💎 `session.update` with changes under `session.delegation.responses` updates
 these mid-session; the delegation mode itself can't change.

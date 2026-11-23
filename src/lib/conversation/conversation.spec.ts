@@ -433,6 +433,26 @@ describe('ConversationRecorder', () => {
 		expect(JSON.stringify(body.session)).toContain('Speak Hungarian');
 	});
 
+	it('posts a set voice as session.audio.output.voice (#39)', async () => {
+		const t = setup();
+		await t.recorder.start({ ...settings, voice: 'marin' }, project);
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: Record<string, unknown>;
+		};
+		expect(body.session.audio).toEqual({ output: { voice: 'marin' } });
+		expect(body.session).not.toHaveProperty('voice');
+	});
+
+	it('posts no voice field when none is set (provider default)', async () => {
+		const t = setup();
+		await t.recorder.start(settings, project);
+		const body = JSON.parse(t.env.requests[0].init?.body as string) as {
+			session: Record<string, unknown>;
+		};
+		expect(body.session).not.toHaveProperty('audio');
+		expect(body.session).not.toHaveProperty('voice');
+	});
+
 	it('streams the transcript into snapshots and the store', async () => {
 		const t = await live();
 		t.tick(500);
