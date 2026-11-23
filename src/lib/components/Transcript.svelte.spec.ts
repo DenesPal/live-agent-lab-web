@@ -162,6 +162,30 @@ describe('Transcript', () => {
 			expect(scroller.tabIndex).toBe(0);
 		});
 
+		it('leaves the bottom on one-pixel scroll steps up', async () => {
+			const { scroller, grow } = await liveTranscript();
+			for (const top of [399, 398, 397]) {
+				scroller.scrollTop = top;
+				await fireEvent.scroll(scroller);
+			}
+			expect(jump()).not.toBeNull();
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(397);
+		});
+
+		it('stays unpinned when the browser moves the position after text above grew', async () => {
+			const { scroller, reflow, grow } = await liveTranscript();
+			scroller.scrollTop = 390;
+			await fireEvent.scroll(scroller);
+			// Text above the reader grows by 20px; scroll anchoring keeps their line in place.
+			reflow(520);
+			scroller.scrollTop = 410;
+			await fireEvent.scroll(scroller);
+			expect(jump()).not.toBeNull();
+			await grow('Hello there, friend');
+			expect(scroller.scrollTop).toBe(410);
+		});
+
 		it('leaves the bottom on a wheel turn up, before the scroll lands', async () => {
 			const { scroller, grow } = await liveTranscript();
 			await fireEvent.wheel(scroller, { deltaY: -40 });

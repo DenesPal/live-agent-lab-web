@@ -55,8 +55,9 @@
 	let atBottom = $state(true);
 	/** How close to the bottom counts as back at the bottom when scrolling down. */
 	const BOTTOM_SLACK_PX = 24;
-	/** The scroll position at the last scroll event, to tell scrolling up from layout shifts. */
+	/** Position and content height at the last scroll event, to tell the reader from layout. */
 	let lastTop = 0;
+	let lastHeight = 0;
 
 	const fromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 
@@ -67,15 +68,18 @@
 	function onScroll() {
 		if (!container) return;
 		const top = container.scrollTop;
+		const height = container.scrollHeight;
 		const gap = fromBottom(container);
 		// Right at the bottom (also where a taller view clamps the position to).
 		if (gap <= 1) atBottom = true;
-		// Any move up leaves the bottom, even a few pixels, so the next words don't snap it back.
-		else if (top < lastTop - 1) atBottom = false;
-		// Scrolling down to near the bottom follows again. Text reflowing on a resize can push the
-		// position down (scroll anchoring) without the reader doing anything: that keeps following.
-		else if (gap <= BOTTOM_SLACK_PX) atBottom = true;
+		// Any move up leaves the bottom, even a pixel, so the next words don't snap it back.
+		else if (top < lastTop) atBottom = false;
+		// Scrolling down to near the bottom follows again, but only with the content height
+		// unchanged: when it changed, the browser moved the position (scroll anchoring after text
+		// above grew or reflowed), not the reader. That keeps the view as it was, pinned or not.
+		else if (gap <= BOTTOM_SLACK_PX && height === lastHeight) atBottom = true;
 		lastTop = top;
+		lastHeight = height;
 	}
 
 	/** A wheel turn up unpins before its scroll event lands, so a delta can't snap it back. */
@@ -93,6 +97,7 @@
 		if (!container) return;
 		container.scrollTop = container.scrollHeight;
 		lastTop = container.scrollTop;
+		lastHeight = container.scrollHeight;
 		atBottom = true;
 	}
 
