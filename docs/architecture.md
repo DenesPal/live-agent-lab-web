@@ -256,9 +256,11 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
     the edit removed that the document no longer has (it contradicts the edit:
     "Tuesday" after the user wrote "Wednesday"). Otherwise it is added after
     the edit when it has words neither version has (a new fact), and dropped
-    when it has none. An edit that negates the line (adds "not", "never",
-    "nem"…) overrules any rewording of it. A line only moved meanwhile counts
-    as edited into itself;
+    when it has none. An edit that negates the line overrules any rewording of
+    it that doesn't keep the negation: it adds "not", "never", "can't", "nem"…
+    right before a word of the line ("Do not deploy on Friday"); a "no" or
+    "Don" elsewhere doesn't count. A line only moved meanwhile counts as
+    edited into itself;
   - anything else is added after the stretch.
 
   When undoing the other writer's change and losing a rewrite's fact are the

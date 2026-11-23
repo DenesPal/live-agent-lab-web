@@ -241,6 +241,27 @@ describe('mergeMemory', () => {
 				'- Deploy on Friday at 5pm\n- b\n'
 			)
 		).toBe('- Do not deploy on Friday\n- b\n');
+		for (const negated of ["- Can't deploy on Friday", '- We cannot deploy on Friday']) {
+			expect(
+				mergeMemory(
+					'- Deploy on Friday\n- b\n',
+					`${negated}\n- b\n`,
+					'- Deploy on Friday at 5pm\n- b\n'
+				)
+			).toBe(`${negated}\n- b\n`);
+		}
+	});
+
+	it('keeps a new fact when an edit made meanwhile only uses a negation-like word', () => {
+		const cases: [string, string, string][] = [
+			['- Call the vendor', '- Call the vendor with Don', '- Call the vendor by Friday'],
+			['- ACME contract', '- ACME contract won', '- ACME contract, due Dec 1'],
+			['- Deploy on Friday', '- Deploy on Friday, no hotfixes after', '- Deploy on Friday at 5pm'],
+			['- Meeting at 3', '- Meeting at 3 in room no 5', '- Meeting at 3 with Bob']
+		];
+		for (const [b, c, p] of cases) {
+			expect(mergeMemory(`${b}\n- b\n`, `${c}\n- b\n`, `${p}\n- b\n`)).toBe(`${c}\n${p}\n- b\n`);
+		}
 	});
 
 	it('keeps a line added meanwhile in its section when the rewrite starts a new one there', () => {

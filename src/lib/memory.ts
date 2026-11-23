@@ -123,20 +123,29 @@ const COVERS = 0.75;
 
 const isHeading = (line: string) => /^#{1,6}\s/.test(line);
 
-/** Words that flip a line's meaning when an edit adds them (English and Hungarian). */
-const NEGATIONS = new Set([
-	'not',
-	'no',
-	'never',
-	'don',
-	'dont',
-	'doesn',
-	'won',
-	'nem',
-	'ne',
-	'soha',
-	'sose'
+/** Words that negate what follows (English and Hungarian). */
+const NEGATIONS = new Set(['not', 'no', 'never', 'cannot', 'nem', 'ne', 'soha', 'sose']);
+/** Contraction stems that negate when followed by "t" (`don't` is `don` + `t`). */
+const NEGATED_STEMS = new Set([
+	...['don', 'doesn', 'didn', 'won', 'can', 'isn', 'aren', 'wasn', 'weren'],
+	...['shouldn', 'couldn', 'wouldn', 'mustn', 'haven', 'hasn', 'hadn']
 ]);
+
+/**
+ * Whether `edited` negates the base line: a negation it adds sits right
+ * before a word of the base line ("Do not deploy", "can't deploy").
+ */
+function negates(edited: string, base: ReadonlySet<string>): boolean {
+	const tokens = edited.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+	for (let k = 0; k < tokens.length; k++) {
+		let next = k + 1;
+		if (NEGATED_STEMS.has(tokens[k]) && tokens[next] === 't') next++;
+		else if (!NEGATIONS.has(tokens[k])) continue;
+		if (next === k + 1 && base.has(tokens[k])) continue; // already in the base line
+		if (next < tokens.length && base.has(tokens[next])) return true;
+	}
+	return false;
+}
 
 /** How likely `line` (its words) rewords the base line `bw`: word overlap, or covering most of it. */
 function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading: boolean): number {
@@ -163,11 +172,16 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   rewords: a rewording of an untouched line replaces it, a rewording (or
  *   split) of a line deleted meanwhile is dropped, a rewording of a line
  *   edited meanwhile is dropped if it brings back a word the edit removed
- *   and the document no longer has (it contradicts the edit) or adds no words neither version has, and is
- *   added otherwise (a new fact). Anything else is added after the stretch.
+ *   and the document no longer has (it contradicts the edit), if the edit
+ *   negates the line ("Do not deploy…"), or if it adds no words neither
+ *   version has; otherwise it is added (a new fact). Anything else is added
+ *   after the stretch.
  * - A line moved by the rewrite appears once, and not at all if it was
  *   edited or deleted meanwhile. A line both added appears once, except a
  *   heading, which can repeat across sections.
+ * - Where both added lines at one spot, the rewrite's come first, unless the
+ *   rewrite starts a new section there and the other writer's lines continue
+ *   the section above.
  *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
@@ -301,7 +315,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			const vw = words(version);
 			if ([...baseWords[i]].some((w) => !vw.has(w) && !currentWords.has(w) && f.w.has(w))) return;
 			// An edit that negates the line ("Do not deploy on Friday") overrules any rewording of it.
-			if ([...vw].some((w) => NEGATIONS.has(w) && !baseWords[i].has(w) && !f.w.has(w))) return;
+			if (negates(version, baseWords[i]) && !negates(f.line, baseWords[i])) return;
 			if ([...f.w].some((w) => !baseWords[i].has(w) && !vw.has(w))) added.push(f.line);
 		});
 		if (added.length > 0) {
