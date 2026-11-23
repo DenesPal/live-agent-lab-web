@@ -21,6 +21,7 @@ import { effectiveSettings } from '#lib/projects.ts';
 import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
+import { Farewell } from './farewell';
 import { IssueBook } from './issue-cards';
 import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
@@ -49,6 +50,8 @@ export interface RecorderSnapshot {
 export interface ToolContext {
 	drafts: DraftBook;
 	issues: IssueBook;
+	/** The user asked to end the conversation: it closes once the goodbye is spoken (#115). */
+	endSession(): void;
 }
 
 export interface RecorderDeps {
@@ -99,6 +102,8 @@ export class ConversationRecorder {
 	private toolCalls: ToolCallTracker | undefined;
 	private drafts: DraftBook | undefined;
 	private issues: IssueBook | undefined;
+	/** Ends the conversation after a spoken goodbye, when end_session was called (#115). */
+	private farewell: Farewell | undefined;
 	/** Kept here too, so a mute pressed before the session existed still applies. */
 	private muted = false;
 
@@ -176,14 +181,28 @@ export class ConversationRecorder {
 				warn: (m) => this.deps.warn?.(m)
 			});
 			this.issues = issues;
-			const registry = this.deps.tools?.(project, settings, { drafts, issues }) ?? EMPTY_REGISTRY;
+			const farewell = new Farewell({
+				sleep: (ms) => this.sleep(ms),
+				end: () => void this.stop()
+			});
+			this.farewell = farewell;
+			const registry =
+				this.deps.tools?.(project, settings, {
+					drafts,
+					issues,
+					endSession: () => farewell.request()
+				}) ?? EMPTY_REGISTRY;
 			this.toolCalls = new ToolCallTracker({
 				conversationId: conversation.id,
 				registry,
 				sinceStart: () => this.deps.now() - startedAt,
 				// Only while live: after session.close a result could start a new response.
-				sendResult: (callId, output) =>
-					this.session?.state === 'live' && this.session.sendFunctionResult(callId, output),
+				sendResult: (callId, output) => {
+					const sent =
+						this.session?.state === 'live' && this.session.sendFunctionResult(callId, output);
+					if (sent) farewell.resultSent();
+					return sent;
+				},
 				save: (call) => this.deps.store.saveToolCall(call),
 				onChange: () => this.changed(),
 				debug: (m) => this.deps.debug?.(m),
@@ -268,6 +287,7 @@ export class ConversationRecorder {
 				break;
 			case 'transcriptDelta': {
 				if (!this.transcript) return;
+				if (event.speaker === 'assistant') this.farewell?.assistantWords();
 				const fragment = this.transcript.applyDelta(event.speaker, event.text, this.deps.now());
 				this.writer.write(fragment);
 				this.changed();
@@ -295,6 +315,7 @@ export class ConversationRecorder {
 				// Words after the activity line start a new utterance, so the line sits between them.
 				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
 				this.toolCalls?.handle(event.envelope);
+				this.farewell?.backendEvent(event.envelope.eventType);
 				// An issue created through GitHub turns its draft card into a link; one created
 				// without a draft, and one the model reads, go to the issue cards.
 				if (!this.drafts?.observe(event.envelope)) this.issues?.observe(event.envelope);
@@ -336,6 +357,7 @@ export class ConversationRecorder {
 	}
 
 	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
+		this.farewell?.cancel();
 		try {
 			await this.saveOutcome(reason, detail);
 		} finally {
@@ -362,9 +384,7 @@ export class ConversationRecorder {
 		if (!conversation) return;
 		// Hosted and built-in calls can't report back any more; local tools finish (they're quick and local).
 		this.toolCalls?.endRunning('The session ended before the call finished.');
-		const sleep = (ms: number) =>
-			this.deps.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms));
-		await this.toolCalls?.settled(sleep(TOOL_SETTLE_MS));
+		await this.toolCalls?.settled(this.sleep(TOOL_SETTLE_MS));
 		this.toolCalls?.endRunning('The call did not finish before the session ended.', ['function']);
 		await this.writer.flush();
 		await this.drafts?.flush();
@@ -413,6 +433,10 @@ export class ConversationRecorder {
 		if (reason === 'stopped') this.error = undefined;
 		this.status = reason === 'error' ? 'error' : 'ended';
 		this.changed();
+	}
+
+	private sleep(ms: number): Promise<void> {
+		return this.deps.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms));
 	}
 
 	/** Page is going away (reload, tab close): tell the server, best effort, without waiting. */

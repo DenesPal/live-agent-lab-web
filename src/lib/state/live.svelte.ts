@@ -6,6 +6,7 @@ import { runStopHook, StopHookError, type StopHookDeps } from '#lib/conversation
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { apiBaseProblem } from '#lib/settings.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
+import { endSessionTool } from '#lib/tools/end-session.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
 import { showIssueTool } from '#lib/tools/show-issue.ts';
 import { githubTool } from '#lib/tools/github.ts';
@@ -140,7 +141,8 @@ class LiveConversationState {
 				newId,
 				lock: holdConversationLock,
 				// Through the shared memory state, so an open memory view updates at once.
-				tools: (p, effective, { drafts, issues: issueBook }) => {
+				tools: (p, effective, context) => {
+					const { drafts, issues: issueBook } = context;
 					const github = githubTool(effective.githubToken, p.repos);
 					return createRegistry(
 						[
@@ -161,7 +163,9 @@ class LiveConversationState {
 							// Showing a read issue needs the GitHub tool to have read it.
 							...(github !== undefined
 								? [showIssueTool({ repos: p.repos, show: (repo, n) => issueBook.show(repo, n) })]
-								: [])
+								: []),
+							// Always offered: leaving by voice doesn't depend on any setting (#115).
+							endSessionTool({ end: () => context.endSession() })
 						],
 						hostedTools(effective, github)
 					);

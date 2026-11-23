@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { assembleSessionConfig, type PromptContext } from '#lib/prompts/assemble.ts';
+import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
+import { END_SESSION_DEFINITION, endSessionTool } from './end-session';
+
+describe('end_session', () => {
+	it('is a strict function tool without arguments', () => {
+		expect(END_SESSION_DEFINITION).toMatchObject({
+			type: 'function',
+			name: 'end_session',
+			strict: true,
+			parameters: { properties: {}, required: [], additionalProperties: false }
+		});
+	});
+
+	it('asks to end the session and tells the model to say goodbye', async () => {
+		let ended = 0;
+		const tool = endSessionTool({ end: () => ended++ });
+		expect(tool.label({})).toBe('Ending the session…');
+		const result = (await tool.run({})) as { ending: boolean; next: string };
+		expect(ended).toBe(1);
+		expect(result.ending).toBe(true);
+		expect(result.next).toContain('goodbye');
+	});
+});
+
+// What the models are told, because recognising the intention is theirs (#115):
+// the voice prompt names the tool with several phrasings and with the look-alikes
+// that must not end the session.
+describe('end_session prompts', () => {
+	const ctx: PromptContext = {
+		settings: DEFAULT_SETTINGS,
+		project: defaultProject(),
+		globalMemory: '',
+		projectMemory: '',
+		tools: [endSessionTool({ end: () => {} }).spec]
+	};
+	const config = assembleSessionConfig(ctx);
+	const voice = config.instructions;
+	const backend = (config.delegation as { responses: { instructions: string } }).responses
+		.instructions;
+
+	it('names the tool in both prompts and offers it to the backend', () => {
+		expect(voice).toContain('end_session');
+		expect(backend).toContain('end_session');
+		expect(JSON.stringify(config.delegation)).toContain('"name":"end_session"');
+	});
+
+	it.each([
+		'end the session',
+		'close the session',
+		'stop listening',
+		"that's all, bye",
+		"we're done for today",
+		'hang up',
+		'viszlát'
+	])('gives "%s" as a way to say it', (phrase) => {
+		expect(voice).toContain(phrase);
+	});
+
+	it.each([
+		'"stop" or "wait" while you are talking',
+		'close issue 12',
+		"that's all for this issue"
+	])('names %s as not ending the session', (phrase) => {
+		expect(voice).toContain(phrase);
+	});
+
+	it('tells both models to ask when it is unclear', () => {
+		expect(voice).toContain('ask first');
+		expect(backend).toContain('ask "Shall I end the session?"');
+	});
+});
