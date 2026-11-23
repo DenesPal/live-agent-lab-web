@@ -220,6 +220,22 @@
 					Leave as https://api.openai.com unless you run a session endpoint.
 				</small>
 			</div>
+			<div class="field">
+				<label class="check">
+					<input
+						type="checkbox"
+						bind:checked={draft.webSearch}
+						aria-describedby="web-search-help"
+					/>
+					Web search
+				</label>
+				<small id="web-search-help">
+					Lets the colleague search the web and read pages (OpenAI's built-in tool). OpenAI bills
+					each search on top of tokens. Turn it off if your reasoning model or OpenAI project
+					doesn't support web search; otherwise conversations fail to start. Projects can override
+					this.
+				</small>
+			</div>
 		</section>
 
 		<section>
@@ -304,6 +320,11 @@
 		display: block;
 		font-weight: 600;
 		margin-bottom: 0.25rem;
+	}
+	label.check {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
 	}
 	small {
 		display: block;

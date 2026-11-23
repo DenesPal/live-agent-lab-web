@@ -17,7 +17,12 @@
 		instructions: string;
 		reasoningModel: string;
 		conversationLanguage: string;
+		/** '' uses the global setting. */
+		webSearch: '' | 'on' | 'off';
 	}
+
+	const onOff = (v: boolean | undefined): Draft['webSearch'] =>
+		v === undefined ? '' : v ? 'on' : 'off';
 
 	function toDraft(): Draft {
 		const p = projects.get(data.projectId);
@@ -26,7 +31,8 @@
 			repos: (p?.repos ?? []).join('\n'),
 			instructions: p?.instructions ?? '',
 			reasoningModel: p?.reasoningModel ?? '',
-			conversationLanguage: p?.conversationLanguage ?? ''
+			conversationLanguage: p?.conversationLanguage ?? '',
+			webSearch: onOff(p?.webSearch)
 		};
 	}
 
@@ -63,7 +69,8 @@
 			repos: parsedRepos,
 			instructions: draft.instructions.trim(),
 			reasoningModel: optional(draft.reasoningModel),
-			conversationLanguage: optional(draft.conversationLanguage)
+			conversationLanguage: optional(draft.conversationLanguage),
+			webSearch: draft.webSearch === '' ? undefined : draft.webSearch === 'on'
 		});
 		draft = toDraft();
 		status = 'Saved.';
@@ -159,6 +166,17 @@
 					placeholder={settings.current.conversationLanguage || 'The model decides'}
 				/>
 			</label>
+			<div class="field">
+				<label for="web-search">Web search</label>
+				<select id="web-search" bind:value={draft.webSearch} aria-describedby="web-search-help">
+					<option value="">Global setting ({settings.current.webSearch ? 'on' : 'off'})</option>
+					<option value="on">On</option>
+					<option value="off">Off</option>
+				</select>
+				<small id="web-search-help">
+					Searching the web and reading pages; OpenAI bills each search.
+				</small>
+			</div>
 		</fieldset>
 
 		<div class="actions">

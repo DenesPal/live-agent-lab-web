@@ -115,8 +115,8 @@ storage interface so Google Drive or a backend can replace it later.
 
 | Entity | Fields (initial) |
 |---|---|
-| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage |
-| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, createdAt |
+| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage, webSearch |
+| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage |
 | `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
@@ -125,6 +125,8 @@ storage interface so Google Drive or a backend can replace it later.
 Project-level `reasoningModel` and `conversationLanguage` override the global
 defaults when set (`effectiveSettings()` in `src/lib/projects.ts`; blank means
 "use the global").
+Project-level `webSearch` (on, off, or unset = "use the global") overrides the
+global web search switch the same way (#52, see §8).
 
 Model dropdowns (#37): the voice, reasoning and summary models in global
 settings and the project's reasoning override are dropdowns of the models the
@@ -299,7 +301,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `save_memory` | browser (function tool) | scope project/global |
 | `draft_issues` | browser (function tool) | shows draft cards |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
-| `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives |
+| `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
 **No write gate in the PoC.** The model writes to GitHub directly via hosted
 MCP. Safety comes from scoping, three layers:
@@ -417,13 +419,18 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   tokens. A browser-side `fetch_page` function tool remains an option if the
   built-in reader turns out to miss pages (e.g. raw files on a host it
   can't open).
-- Always offered, in every project: no token or repos needed. Both prompts
+- Offered in every project by default: no token or repos needed. Both prompts
   name it (spike lesson); the backend is told to keep it to about one search
   and one or two pages, name the source site in a few words and not read
-  URLs aloud. ❗ There is no setting to turn it off yet: if the configured
-  reasoning model or the OpenAI project rejects `web_search`, every session
-  create fails. A setting to turn it off is #52 (kept out of #38 to avoid
-  clashing with the settings work in #37).
+  URLs aloud.
+- **Off switch (#52):** the global setting "Web search" (on by default) and a
+  per-project override (global / on / off) decide whether the tool goes into
+  the delegation (`hostedTools()` in `src/lib/tools/hosted.ts`, from the
+  effective settings). Off leaves out both the tool definition and its two
+  prompt hints, so neither model mentions it. Turn it off when the reasoning
+  model or the OpenAI project rejects `web_search` (every session create
+  fails otherwise) or to avoid its per-call cost. Settings saved before #52
+  have no value and get the default (on).
 - **Untrusted pages:** page text reaches a model that also holds private
   memory, private repo access and write tools (`issue_write`,
   `save_memory`), and can send data out by opening a URL. The backend prompt

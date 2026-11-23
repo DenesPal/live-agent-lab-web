@@ -8,7 +8,8 @@ export function effectiveSettings(settings: Settings, project: Project | undefin
 	return {
 		...settings,
 		reasoningModel: pick(project?.reasoningModel, settings.reasoningModel),
-		conversationLanguage: pick(project?.conversationLanguage, settings.conversationLanguage)
+		conversationLanguage: pick(project?.conversationLanguage, settings.conversationLanguage),
+		webSearch: project?.webSearch ?? settings.webSearch
 	};
 }
 
