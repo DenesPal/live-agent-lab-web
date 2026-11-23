@@ -83,6 +83,18 @@ describe('groupTurns', () => {
 			{ seq: 5, speaker: 'assistant', text: 'Bye' }
 		]);
 	});
+	it('joins the user’s pieces too, but never across speakers', () => {
+		expect(
+			groupTurns([
+				f(0, 'user', 'Open issue 5'),
+				f(1, 'user', 'and issue 6'),
+				f(2, 'assistant', 'Ok')
+			])
+		).toEqual([
+			{ seq: 0, speaker: 'user', text: 'Open issue 5 and issue 6' },
+			{ seq: 2, speaker: 'assistant', text: 'Ok' }
+		]);
+	});
 	it('keeps the first fragment’s seq as more words arrive, and does not change its input', () => {
 		const input = [f(3, 'assistant', 'One'), f(4, 'assistant', 'two')];
 		expect(groupTurns(input)[0]).toMatchObject({ seq: 3, text: 'One two' });

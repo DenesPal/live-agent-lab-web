@@ -29,7 +29,7 @@
 	const turns = $derived(groupTurns(fragments));
 	const lastAssistant = $derived(turns.findLast((t) => t.speaker === 'assistant'));
 	/**
-	 * The user's words to show: while they are speaking (the newest fragment is theirs), or, when
+	 * The user's words to show: while they are speaking (the newest turn is theirs), or, when
 	 * the colleague never answered, the last thing they said.
 	 */
 	const caption = $derived.by(() => {
