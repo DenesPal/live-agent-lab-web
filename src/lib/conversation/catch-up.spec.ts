@@ -71,7 +71,7 @@ describe('needsSummary', () => {
 });
 
 describe('summariseRepaired', () => {
-	it('summarises marked conversations newest first, one at a time, and clears the mark', async () => {
+	it('summarises marked conversations oldest first, one at a time, and clears the mark', async () => {
 		const store = await seeded();
 		let running = 0;
 		let overlapped = false;
@@ -87,7 +87,7 @@ describe('summariseRepaired', () => {
 			}
 		};
 		expect(await summariseRepaired(d)).toBe(3);
-		expect(order).toEqual(['new', 'mid', 'old']);
+		expect(order).toEqual(['old', 'mid', 'new']);
 		expect(overlapped).toBe(false);
 		for (const id of ['new', 'mid', 'old']) {
 			expect(await store.getConversation(id)).toMatchObject({ summary: `Summary of ${id}` });
@@ -111,12 +111,12 @@ describe('summariseRepaired', () => {
 		});
 		await summariseRepaired(d);
 		expect(events).toEqual([
-			['new', 'running'],
-			['new', 'done'],
+			['old', 'running'],
+			['old', 'done'],
 			['mid', 'running'],
 			['mid', 'error: The model refused to summarise.'],
-			['old', 'running'],
-			['old', 'done']
+			['new', 'running'],
+			['new', 'done']
 		]);
 		expect((await store.getConversation('mid'))?.summaryPending).toBeUndefined();
 	});
@@ -140,9 +140,9 @@ describe('summariseRepaired', () => {
 				}
 			});
 			await summariseRepaired(d);
-			expect(order).toEqual(['new']);
+			expect(order).toEqual(['old']);
 			expect(stops).toBe(1);
-			expect(events).toEqual([`new: ${failure.message} (retry: true)`]);
+			expect(events).toEqual([`old: ${failure.message} (retry: true)`]);
 			for (const id of ['new', 'mid', 'old']) {
 				expect((await store.getConversation(id))?.summaryPending).toBe(true);
 			}
@@ -161,7 +161,7 @@ describe('summariseRepaired', () => {
 			}
 		});
 		await summariseRepaired(d);
-		expect(order).toEqual(['new']);
+		expect(order).toEqual(['old']);
 		for (const id of ['new', 'mid', 'old']) {
 			expect((await store.getConversation(id))?.summaryPending).toBe(true);
 		}
@@ -176,7 +176,7 @@ describe('summariseRepaired', () => {
 			return true;
 		};
 		expect(await summariseRepaired(d)).toBe(2);
-		expect(order).toEqual(['new', 'old']);
+		expect(order).toEqual(['old', 'new']);
 		expect((await store.getConversation('mid'))?.summaryPending).toBe(true);
 	});
 
@@ -184,14 +184,14 @@ describe('summariseRepaired', () => {
 		const store = await seeded();
 		const { deps: d, order } = deps(store);
 		d.exclusive = async (id, fn) => {
-			if (id === 'new') await store.updateConversation(id, { summary: 'Other tab.' });
+			if (id === 'old') await store.updateConversation(id, { summary: 'Other tab.' });
 			if (id === 'mid') await store.deleteConversation(id);
 			await fn();
 			return true;
 		};
 		expect(await summariseRepaired(d)).toBe(1);
-		expect(order).toEqual(['old']);
-		expect(await store.getConversation('new')).toMatchObject({ summary: 'Other tab.' });
+		expect(order).toEqual(['new']);
+		expect(await store.getConversation('old')).toMatchObject({ summary: 'Other tab.' });
 	});
 
 	it('skips a conversation whose project is gone', async () => {

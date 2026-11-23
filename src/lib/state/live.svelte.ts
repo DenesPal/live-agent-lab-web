@@ -201,7 +201,7 @@ class LiveConversationState {
 
 	/**
 	 * After startup repair: runs the stop hook for the conversations a reload
-	 * cut off, newest first (#33). Needs a key and a usable API base; without
+	 * cut off, oldest first (#33). Needs a key and a usable API base; without
 	 * them it does nothing, and runs when called again after Settings are saved.
 	 * Runs once per page load, or again after it stopped on a key, network or
 	 * service failure (so saving a fixed key retries). Never throws.

@@ -234,8 +234,10 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   transcript), with the global settings' **summary model**.
 - Conversations a reload or closed tab cut off (#33, `catch-up.ts`): repair
   marks them `summaryPending`. After repair, the hook runs for each marked
-  conversation without a summary, newest first and one at a time, in the
-  background, at most once per page load. It needs a key, a summary model, a
+  conversation without a summary, oldest first and one at a time, in the
+  background, at most once per page load. Oldest first, unlike the issue's
+  newest first, so memory rewrites apply in the order the conversations
+  happened and an older decision can't overwrite a newer one. It needs a key, a summary model, a
   usable API base and the browser online; without a key it starts once one is
   saved in Settings. The mark is cleared after a summary, or after an error
   about the conversation itself (refusal, cut-off or malformed reply, input

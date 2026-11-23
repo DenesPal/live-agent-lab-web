@@ -1,6 +1,9 @@
 // Conversations a reload or a closed tab cut off (#33). Startup repair marks
-// them `summaryPending`; afterwards the stop hook runs for each of them, newest
+// them `summaryPending`; afterwards the stop hook runs for each of them, oldest
 // first and one at a time, so the next session gets their recap and memory.
+// Oldest first (the issue said newest first) so memory rewrites apply in the
+// order the conversations happened, and an older decision can't overwrite a
+// newer one.
 import type { Conversation, Project, Store } from '#lib/store/index.ts';
 import { StopHookError, type StopHookResult } from './stop-hook.ts';
 
@@ -32,7 +35,7 @@ export function needsSummary(c: Conversation): boolean {
 }
 
 /**
- * Runs the stop hook for every conversation that `needsSummary`, newest first.
+ * Runs the stop hook for every conversation that `needsSummary`, oldest first.
  * The mark is cleared after a summary, or an error about the conversation
  * itself (refused, cut short, malformed). It stays when the run was cancelled
  * or failed for a reason that would fail every conversation (network, key,
@@ -43,7 +46,8 @@ export async function summariseRepaired(deps: CatchUpDeps): Promise<number> {
 	const { store, signal } = deps;
 	let ran = 0;
 	let stopped = false;
-	for (const listed of (await store.listConversations()).filter(needsSummary)) {
+	const queue = (await store.listConversations()).filter(needsSummary).reverse();
+	for (const listed of queue) {
 		if (signal?.aborted || stopped) break;
 		await deps.exclusive(listed.id, async () => {
 			// Another tab may have summarised it, or it was deleted, meanwhile.
