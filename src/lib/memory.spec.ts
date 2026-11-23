@@ -473,6 +473,57 @@ describe('mergeMemory', () => {
 		).toBe('# P\n\n- a\n\nUser para\n\n## New\n\n- n\n');
 	});
 
+	it('does not split a rewrite insertion at a # line inside a code block (#65)', () => {
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n- a2\n',
+				'## A\n- a1\n- a3\n```sh\n# install\nnpm i\n```\n'
+			)
+		).toBe('## A\n- a1\n- a3\n```sh\n# install\nnpm i\n```\n- a2\n');
+		// A real heading after the block still starts a new section.
+		expect(
+			mergeMemory(
+				'## A\n- a1\n',
+				'## A\n- a1\n- a2\n',
+				'## A\n- a1\n- a3\n```\n# x\n```\n## B\n- b1\n'
+			)
+		).toBe('## A\n- a1\n- a3\n```\n# x\n```\n- a2\n## B\n- b1\n');
+	});
+
+	it('does not split lines added meanwhile at a # line inside a code block (#65)', () => {
+		expect(
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n```\n# x\n```\n', '## A\n- a1\n## B\n- b1\n')
+		).toBe('## A\n- a1\n- a2\n```\n# x\n```\n## B\n- b1\n');
+	});
+
+	it('keeps a code block both writers added once, # lines included (#65)', () => {
+		expect(
+			mergeMemory(
+				'## A\n- a1\n## C\n- c\n',
+				'## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n',
+				'## A\n- a1\n## C\n- c\n```\n# run\nmake\n```\n'
+			)
+		).toBe('## A\n- a1\n```\n# run\nmake\n```\n## C\n- c\n');
+	});
+
+	it('finds code blocks the way markdown does (#65)', () => {
+		const merge = (insert: string) =>
+			mergeMemory('## A\n- a1\n', '## A\n- a1\n- a2\n', `## A\n- a1\n- a3\n${insert}`);
+		// Tildes, and a fence closed only by a run of the same character at least as long.
+		expect(merge('~~~~\n# x\n~~~\n```\n## y\n~~~~\n')).toBe(
+			'## A\n- a1\n- a3\n~~~~\n# x\n~~~\n```\n## y\n~~~~\n- a2\n'
+		);
+		// An unclosed fence runs to the end.
+		expect(merge('```\n# x\n')).toBe('## A\n- a1\n- a3\n```\n# x\n- a2\n');
+		// Backticks with a backtick after them are inline code, not a fence.
+		expect(merge('``` see `x`\n## B\n- b1\n')).toBe(
+			'## A\n- a1\n- a3\n``` see `x`\n- a2\n## B\n- b1\n'
+		);
+		// Four spaces of indent make an indented code block, not a fence.
+		expect(merge('    ```\n## B\n- b1\n')).toBe('## A\n- a1\n- a3\n    ```\n- a2\n## B\n- b1\n');
+	});
+
 	it('falls back to appending new lines for documents too large to diff', () => {
 		const big = Array.from({ length: 2100 }, (_, i) => `- line ${i}`).join('\n');
 		const current = big.replace('- line 0\n', '- line zero\n').replace('- line 9\n', '');

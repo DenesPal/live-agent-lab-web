@@ -32,6 +32,8 @@ interface Hunk {
 	start: number;
 	end: number;
 	lines: string[];
+	/** Each line's heading level in the document it came from (see `headingLevels`). */
+	levels: number[];
 }
 
 /** Above this many diff cells (lines × lines), merging falls back to appending. */
@@ -43,8 +45,42 @@ const docLines = (text: string): string[] => {
 	return out;
 };
 
+/** The level `headingLevels` gives a line that isn't a heading. */
+const NOT_HEADING = 7;
+
+const isHeading = (level: number) => level < NOT_HEADING;
+
+/**
+ * Each line's heading level (1 to 6), or NOT_HEADING. A `# comment` line inside a fenced
+ * code block (``` or ~~~, as in CommonMark) is not a heading; an unclosed fence runs to
+ * the end of the document. Fences are found at the top level only (up to three spaces of
+ * indent), without tracking lists or quotes.
+ */
+function headingLevels(lines: readonly string[]): number[] {
+	let fence: { char: string; length: number } | undefined;
+	return lines.map((line) => {
+		const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+		if (fence) {
+			// Closed by a run of the same character, at least as long, with nothing after it.
+			const [run, rest] = marker ? [marker[1], marker[2]] : ['', ''];
+			if (run[0] === fence.char && run.length >= fence.length && !rest.trim()) fence = undefined;
+			return NOT_HEADING;
+		}
+		// A backtick fence's info string can't hold a backtick (that line is inline code).
+		if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) {
+			fence = { char: marker[1][0], length: marker[1].length };
+			return NOT_HEADING;
+		}
+		return /^(#{1,6})\s/.exec(line)?.[1].length ?? NOT_HEADING;
+	});
+}
+
 /** The changes that turn `base` into `other` (a line diff), or undefined if too large. */
-function diffLines(base: readonly string[], other: readonly string[]): Hunk[] | undefined {
+function diffLines(
+	base: readonly string[],
+	other: readonly string[],
+	otherLevels: readonly number[]
+): Hunk[] | undefined {
 	let pre = 0;
 	while (pre < base.length && pre < other.length && base[pre] === other[pre]) pre++;
 	let suf = 0;
@@ -80,11 +116,12 @@ function diffLines(base: readonly string[], other: readonly string[]): Hunk[] | 
 			continue;
 		}
 		if (!open) {
-			open = { start: pre + i, end: pre + i, lines: [] };
+			open = { start: pre + i, end: pre + i, lines: [], levels: [] };
 			hunks.push(open);
 		}
 		if (j < b.length && (i === a.length || lcs[i * w + j + 1] >= lcs[(i + 1) * w + j])) {
 			open.lines.push(b[j]);
+			open.levels.push(otherLevels[pre + j]);
 			j++;
 		} else {
 			i++;
@@ -120,8 +157,6 @@ const SAME_LINE = 0.5;
 
 /** A line holding at least this share of a base line's words (two or more) also rewords it. */
 const COVERS = 0.75;
-
-const isHeading = (line: string) => /^#{1,6}\s/.test(line);
 
 /** How likely `line` (its words) rewords the base line `bw`: word overlap, or covering most of it. */
 function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading: boolean): number {
@@ -159,6 +194,9 @@ function rewordScore(line: ReadonlySet<string>, bw: ReadonlySet<string>, heading
  *   heading the rewrite adds there). The other writer's lines from a heading
  *   at that level or higher go after the rewrite's new sections.
  *
+ * Headings are lines starting with `#` to `######` and a space, outside fenced
+ * code blocks.
+ *
  * Lines are compared exactly, so a line the rewrite both moved and reworded
  * counts as a new line: if it was edited or deleted meanwhile, the rewrite's
  * wording can still appear elsewhere. Duplicates are preferred over losing a
@@ -174,8 +212,9 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	if (same(b, c)) return finish(p);
 	if (same(b, p) || same(c, p)) return finish(c);
 
-	const ours = diffLines(b, c);
-	const theirs = diffLines(b, p);
+	const lb = headingLevels(b);
+	const ours = diffLines(b, c, headingLevels(c));
+	const theirs = diffLines(b, p, headingLevels(p));
 	if (!ours || !theirs) {
 		// Too large to diff: keep the current document and append the rewrite's new lines.
 		const known = new Set([...b, ...c]);
@@ -201,7 +240,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 			const same = ours.some(
 				(o) => o.start === at && o.end === at && o.lines.join('\n') === h.lines.join('\n')
 			);
-			if (!same) kept.push({ start: at, end: at, lines: h.lines });
+			if (!same) kept.push({ ...h, start: at, end: at });
 			continue;
 		}
 		if (overlapping.length === 0) {
@@ -211,16 +250,21 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		}
 		// Both changed this stretch: keep the other writer's version, take the rewrite's lines one by one.
 		const theirLines = overlapping.flatMap((o) => o.lines);
-		const fresh: { line: string; w: Set<string> }[] = [];
-		const added: string[] = [];
-		for (const line of h.lines) {
+		const fresh: { line: string; level: number; w: Set<string> }[] = [];
+		const added: Hunk = { start: 0, end: 0, lines: [], levels: [] };
+		const add = (line: string, level: number) => {
+			added.lines.push(line);
+			added.levels.push(level);
+		};
+		h.lines.forEach((line, k) => {
+			const level = h.levels[k];
 			const same = theirLines.indexOf(line);
 			if (same >= 0)
 				theirLines.splice(same, 1); // the same change on both sides
 			// A line already in either document is a move: added, and the count pass keeps one copy.
-			else if (baseSet.has(line) || currentSet.has(line)) added.push(line);
-			else fresh.push({ line, w: words(line) });
-		}
+			else if (baseSet.has(line) || currentSet.has(line)) add(line, level);
+			else fresh.push({ line, level, w: words(line) });
+		});
 		// Pair each new line with the base line it most likely rewords, best pairs first.
 		// An untouched base line takes one rewording; a line changed meanwhile may take
 		// several (a split), and all of them are dropped.
@@ -228,7 +272,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		const pairs: { n: number; i: number; score: number }[] = [];
 		fresh.forEach((f, n) => {
 			for (let i = h.start; i < h.end; i++) {
-				const score = rewordScore(f.w, baseWords[i], isHeading(b[i]));
+				const score = rewordScore(f.w, baseWords[i], isHeading(lb[i]));
 				if (score >= SAME_LINE) pairs.push({ n, i, score });
 			}
 		});
@@ -242,24 +286,24 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		}
 		fresh.forEach((f, n) => {
 			const i = pairedLine.get(n);
-			if (i === undefined) return void added.push(f.line);
+			if (i === undefined) return void add(f.line, f.level);
 			// Edited, deleted or moved meanwhile: the other writer's change wins, so its
 			// rewording goes, also when it rewords such a line besides its best match (a merge
 			// of two lines). A fact it added comes back on a later run, a contradiction wouldn't.
 			let changed = mineOf(i).length > 0 ? i : -1;
 			for (let j = h.start; j < h.end && changed < 0; j++) {
-				const score = rewordScore(f.w, baseWords[j], isHeading(b[j]));
+				const score = rewordScore(f.w, baseWords[j], isHeading(lb[j]));
 				if (score >= SAME_LINE && mineOf(j).length > 0) changed = j;
 			}
 			if (changed >= 0) {
 				const extra = new Set([...f.w].filter((w) => !baseWords[changed].has(w)));
 				return void dropped.push({ line: f.line, w: f.w, extra });
 			}
-			kept.push({ start: i, end: i + 1, lines: [f.line] }); // rewords an untouched line
+			kept.push({ start: i, end: i + 1, lines: [f.line], levels: [f.level] }); // rewords an untouched line
 		});
-		if (added.length > 0) {
+		if (added.lines.length > 0) {
 			const at = after(h.end);
-			kept.push({ start: at, end: at, lines: added });
+			kept.push({ ...added, start: at, end: at });
 		}
 	}
 
@@ -277,29 +321,36 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		const shared = [...bw].filter((w) => d.w.has(w));
 		return shared.some((w) => d.extra.has(w)) && shared.length * 2 >= bw.size;
 	};
+	const isFolded = (i: number) => {
+		const bw = baseWords[i];
+		if (bw.size === 0) return false;
+		// Every copy still in the rewrite: this one was kept or moved.
+		if ((np.get(b[i]) ?? 0) >= (nb.get(b[i]) ?? 0)) return false;
+		// Another rewrite line holds all its words: that one carries it.
+		if (rewritten.some((w) => [...bw].every((x) => w.has(x)))) return false;
+		return dropped.some((d) => foldedInto(bw, d));
+	};
 	for (const h of clean) {
-		const folded = b.slice(h.start, h.end).filter((line, k) => {
-			const bw = baseWords[h.start + k];
-			if (bw.size === 0) return false;
-			// Every copy still in the rewrite: this one was kept or moved.
-			if ((np.get(line) ?? 0) >= (nb.get(line) ?? 0)) return false;
-			// Another rewrite line holds all its words: that one carries it.
-			if (rewritten.some((w) => [...bw].every((x) => w.has(x)))) return false;
-			return dropped.some((d) => foldedInto(bw, d));
-		});
-		if (folded.length > 0) restored.push({ start: h.start, end: h.start, lines: folded });
+		const folded: number[] = [];
+		for (let i = h.start; i < h.end; i++) if (isFolded(i)) folded.push(i);
+		if (folded.length > 0) {
+			const lines = folded.map((i) => b[i]);
+			restored.push({ start: h.start, end: h.start, lines, levels: folded.map((i) => lb[i]) });
+		}
 	}
 
-	// A heading's level, 7 for any other line; an insertion's is that of its first nonblank line.
-	const lineLevel = (line: string) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 7;
-	const level = (h: Hunk) => lineLevel(h.lines.find((l) => l.trim()) ?? '');
+	// An insertion's heading level is that of its first nonblank line.
+	const level = (h: Hunk) => {
+		const first = h.lines.findIndex((l) => l.trim());
+		return first < 0 ? NOT_HEADING : h.levels[first];
+	};
 	// Splits an insertion before line `at`; blank lines just above it go with the second part.
 	const split = (h: Hunk, at: number): Hunk[] => {
 		let cut = at;
 		while (cut > 0 && !h.lines[cut - 1].trim()) cut--;
 		return [
-			{ ...h, lines: h.lines.slice(0, cut) },
-			{ ...h, lines: h.lines.slice(cut) }
+			{ ...h, lines: h.lines.slice(0, cut), levels: h.levels.slice(0, cut) },
+			{ ...h, lines: h.lines.slice(cut), levels: h.levels.slice(cut) }
 		];
 	};
 
@@ -308,7 +359,7 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	for (let k = kept.length - 1; k >= 0; k--) {
 		const h = kept[k];
 		if (h.start !== h.end) continue;
-		const at = h.lines.findIndex(isHeading);
+		const at = h.levels.findIndex(isHeading);
 		if (at <= 0 || !h.lines.slice(0, at).some((l) => l.trim())) continue;
 		kept.splice(k, 1, ...split(h, at));
 	}
@@ -322,18 +373,20 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 	for (const o of ours) {
 		if (o.start === o.end) deepest.set(o.start, Math.max(deepest.get(o.start) ?? 0, level(o)));
 	}
-	const highest = (h: Hunk) => h.lines.reduce((m, l) => Math.min(m, lineLevel(l)), 7);
+	const highest = (h: Hunk) => h.levels.reduce((m, l) => Math.min(m, l), NOT_HEADING);
 	const late = (h: Hunk) =>
 		h.start === h.end && highest(h) <= 6 && (deepest.get(h.start) ?? 0) > highest(h);
 	// Per position, the highest heading level in the rewrite's late new sections there.
 	const newSection = new Map<number, number>();
 	for (const h of kept) {
-		if (late(h)) newSection.set(h.start, Math.min(newSection.get(h.start) ?? 7, highest(h)));
+		if (late(h)) {
+			newSection.set(h.start, Math.min(newSection.get(h.start) ?? NOT_HEADING, highest(h)));
+		}
 	}
 	const mine: { h: Hunk; after: boolean }[] = [];
 	for (const o of ours) {
 		const at = o.start === o.end ? newSection.get(o.start) : undefined;
-		const cut = at === undefined ? -1 : o.lines.findIndex((l) => lineLevel(l) <= at);
+		const cut = at === undefined ? -1 : o.levels.findIndex((l) => l <= at);
 		if (cut <= 0) mine.push({ h: o, after: false });
 		else {
 			const [head, tail] = split(o, cut);
@@ -347,30 +400,31 @@ export function mergeMemory(base: string, current: string, proposed: string): st
 		...restored.map((h) => ({ h, rewrite: false, key: order(h, 1) }))
 	].sort((x, y) => x.key[0] - y.key[0] || x.key[1] - y.key[1] || x.key[2] - y.key[2]);
 
-	const out: { text: string; rewrite: boolean }[] = [];
-	const keep = (lines: readonly string[], rewrite: boolean) => {
-		for (const text of lines) out.push({ text, rewrite });
+	const out: { text: string; level: number; rewrite: boolean }[] = [];
+	const keep = (lines: readonly string[], levels: readonly number[], rewrite: boolean) => {
+		lines.forEach((text, k) => out.push({ text, level: levels[k], rewrite }));
 	};
 	let pos = 0;
 	for (const { h, rewrite } of all) {
-		keep(b.slice(pos, h.start), false);
-		keep(h.lines, rewrite);
+		keep(b.slice(pos, h.start), lb.slice(pos, h.start), false);
+		keep(h.lines, h.levels, rewrite);
 		pos = Math.max(pos, h.end);
 	}
-	keep(b.slice(pos), false);
+	keep(b.slice(pos), lb.slice(pos), false);
 
 	// A move is a deletion plus an addition, and only one half may have
 	// applied. Each line may appear as often as both sides' changes to its
 	// count allow (copies both added count once, except headings, which
 	// repeat across sections); extra copies the rewrite put in are dropped.
 	// Blank lines are left alone.
+	const headings = new Set(out.filter((o) => isHeading(o.level)).map((o) => o.text));
 	const extra = new Map<string, number>();
 	for (const [text, n] of counts(out.map((o) => o.text))) {
 		if (!text.trim()) continue;
 		const before = nb.get(text) ?? 0;
 		const dc = (nc.get(text) ?? 0) - before;
 		const dp = (np.get(text) ?? 0) - before;
-		const both = dc > 0 && dp > 0 && !isHeading(text) ? Math.min(dc, dp) : 0;
+		const both = dc > 0 && dp > 0 && !headings.has(text) ? Math.min(dc, dp) : 0;
 		const target = Math.max(0, before + dc + dp - both);
 		if (n > target) extra.set(text, n - target);
 	}
