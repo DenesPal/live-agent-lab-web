@@ -18,6 +18,9 @@ import {
 	DEFAULT_PROJECT_ID,
 	defaultProject,
 	emptyMemory,
+	addToTotals,
+	emptyUsageTotals,
+	withTotalDefaults,
 	type Conversation,
 	type IssueCard,
 	type IssueDraft,
@@ -26,13 +29,15 @@ import {
 	type Settings,
 	type Store,
 	type ToolCall,
-	type TranscriptFragment
+	type TranscriptFragment,
+	type UsageTotals
 } from './types';
 
 export const DB_NAME = 'svelte-gpt-live';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 const SETTINGS_KEY = 'settings';
+const TOTALS_KEY = 'global';
 
 interface Schema extends DBSchema {
 	kv: { key: string; value: Partial<Settings> };
@@ -59,6 +64,7 @@ interface Schema extends DBSchema {
 		key: [string, string];
 		value: IssueCard;
 	};
+	usageTotals: { key: string; value: UsageTotals };
 }
 
 export type Db = IDBPDatabase<Schema>;
@@ -103,6 +109,10 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 				if (oldVersion < 6) {
 					// Issue cards (#81), keyed [conversationId, id].
 					db.createObjectStore('issueCards', { keyPath: ['conversationId', 'id'] });
+				}
+				if (oldVersion < 7) {
+					// Global usage totals (#124): one record, key 'global'.
+					db.createObjectStore('usageTotals');
 				}
 			},
 			blocked() {
@@ -299,6 +309,36 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 			const next: Memory = { scope, body: update(current.body), updatedAt: now };
 			await tx.store.put(toPlain(next));
 			await tx.done;
+			return next;
+		},
+		async getUsageTotals() {
+			const stored = await (await db()).get('usageTotals', TOTALS_KEY);
+			return withTotalDefaults(stored);
+		},
+		async addUsageTotals(delta, now, conversationId) {
+			const tx = (await db()).transaction(['usageTotals', 'conversations'], 'readwrite');
+			const conversation =
+				conversationId === undefined
+					? undefined
+					: await tx.objectStore('conversations').get(conversationId);
+			const current = withTotalDefaults(await tx.objectStore('usageTotals').get(TOTALS_KEY));
+			if (conversation?.usageCounted) {
+				await tx.done;
+				return current;
+			}
+			const next = addToTotals(current, delta, now);
+			await Promise.all([
+				tx.objectStore('usageTotals').put(toPlain(next), TOTALS_KEY),
+				conversation
+					? tx.objectStore('conversations').put({ ...conversation, usageCounted: true })
+					: undefined,
+				tx.done
+			]);
+			return next;
+		},
+		async resetUsageTotals(now) {
+			const next = emptyUsageTotals(now);
+			await (await db()).put('usageTotals', next, TOTALS_KEY);
 			return next;
 		},
 		async clearAll() {

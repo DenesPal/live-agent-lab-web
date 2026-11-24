@@ -7,7 +7,7 @@
 // as "not priced" in the app, never as $0. Not modelled: long-context rates
 // (requests over 272K input tokens), cache-write surcharges, Batch/Flex/
 // priority tiers, and the 15 s billed at session creation (credited later).
-import type { Conversation, TokenUsage } from '#lib/store/index.ts';
+import type { Conversation, TokenUsage, UsageTotals } from '#lib/store/index.ts';
 import { DEFAULT_SETTINGS } from '#lib/store/index.ts';
 import { liveSeconds } from '#lib/usage.ts';
 
@@ -89,6 +89,8 @@ export interface VoiceCost {
 	source: 'reported' | 'length' | 'missing';
 	/** The session ended early (dropped, error), after its last usage report. */
 	mayBeIncomplete: boolean;
+	/** Sessions summed in this row; set on the global totals only (#124). */
+	sessions?: number;
 	/** Undefined when the model has no price or the time is missing. */
 	usd?: number;
 }
@@ -104,8 +106,8 @@ export interface CostEstimate {
 	usd: number;
 	/** Some part has no price, so `usd` is a lower bound. */
 	partial: boolean;
-	/** Undefined when the session reported no usage. */
-	voice?: VoiceCost;
+	/** One entry per voice model; none when the session reported no usage. */
+	voices: VoiceCost[];
 	/** Reasoning first, then summary, each in the order the models were first used. */
 	tokens: TokenCost[];
 	webSearchCalls: number;
@@ -179,20 +181,35 @@ export function estimateCost(
 			usd: length === undefined || !price ? undefined : (length * price.active) / 60
 		};
 	}
+	return assemble(
+		voice ? [voice] : [],
+		c.backendUsage ?? [],
+		c.summaryUsage ?? [],
+		reasoningRecorded
+	);
+}
+
+/** Prices the parts and sums them; shared by one conversation and the global totals (#124). */
+function assemble(
+	voices: VoiceCost[],
+	reasoningUsage: readonly TokenUsage[],
+	summaryUsage: readonly TokenUsage[],
+	reasoningRecorded: boolean
+): CostEstimate {
 	const tokens: TokenCost[] = [
-		...(c.backendUsage ?? []).map((u) => ({ ...u, purpose: 'reasoning' as const })),
-		...(c.summaryUsage ?? []).map((u) => ({ ...u, purpose: 'summary' as const }))
+		...reasoningUsage.map((u) => ({ ...u, purpose: 'reasoning' as const })),
+		...summaryUsage.map((u) => ({ ...u, purpose: 'summary' as const }))
 	].map((u) => ({ ...u, usd: tokenCost(u) }));
 
 	const webSearchCalls = tokens.reduce((n, t) => n + t.webSearchCalls, 0);
 	const webSearchUsd = webSearchCalls * WEB_SEARCH_PER_CALL;
 	// Priced parts; undefined where a model has no price.
-	const parts = [...(voice ? [voice.usd] : []), ...tokens.filter(hasTokens).map((t) => t.usd)];
+	const parts = [...voices.map((v) => v.usd), ...tokens.filter(hasTokens).map((t) => t.usd)];
 	const sum = (pick: (t: TokenUsage) => number) => tokens.reduce((n, t) => n + pick(t), 0);
 	return {
 		usd: parts.reduce<number>((n, p) => n + (p ?? 0), 0) + webSearchUsd,
 		partial: parts.some((p) => p === undefined),
-		voice,
+		voices,
 		tokens,
 		webSearchCalls,
 		webSearchUsd,
@@ -202,6 +219,29 @@ export function estimateCost(
 		outputTokens: sum((t) => t.outputTokens),
 		reasoningTokens: sum((t) => t.reasoningTokens)
 	};
+}
+
+/**
+ * The estimated cost of everything counted in the global totals (#124), or
+ * undefined when nothing was counted yet. Several voice models and sessions
+ * add up, so the voice rows say how many sessions they cover.
+ */
+export function estimateTotals(t: UsageTotals): CostEstimate | undefined {
+	if (t.voice.length === 0 && t.reasoning.length === 0 && t.summary.length === 0) return undefined;
+	const voices = t.voice.map((v): VoiceCost => {
+		const price = livePrice(v.model);
+		return {
+			model: v.model,
+			modelAssumed: false,
+			activeSeconds: v.activeSeconds,
+			standbySeconds: v.standbySeconds,
+			source: 'reported',
+			mayBeIncomplete: false,
+			sessions: v.sessions,
+			usd: price && (v.activeSeconds * price.active + v.standbySeconds * price.standby) / 60
+		};
+	});
+	return assemble(voices, t.reasoning, t.summary, true);
 }
 
 /** Token usage that costs something (an entry with only web searches is priced by the search rate). */

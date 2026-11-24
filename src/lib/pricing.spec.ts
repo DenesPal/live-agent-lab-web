@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TokenUsage } from '#lib/store/index.ts';
 import {
 	costLabel,
+	estimateTotals,
 	estimateCost,
 	formatSeconds,
 	formatTokens,
@@ -71,8 +72,12 @@ describe('estimateCost', () => {
 		});
 		expect(e).toBeDefined();
 		// Voice: 9 min × $0.05 + 1 min × $0.02 = $0.47.
-		expect(e!.voice).toMatchObject({ activeSeconds: 540, standbySeconds: 60, modelAssumed: false });
-		expect(e!.voice!.usd).toBeCloseTo(0.47, 10);
+		expect(e!.voices[0]).toMatchObject({
+			activeSeconds: 540,
+			standbySeconds: 60,
+			modelAssumed: false
+		});
+		expect(e!.voices[0].usd).toBeCloseTo(0.47, 10);
 		// Reasoning: 20k × 0.1 + 80k × 0.01 + 4k × 0.5, per 1M = $0.0048.
 		expect(e!.tokens[0]).toMatchObject({ purpose: 'reasoning' });
 		expect(e!.tokens[0].usd).toBeCloseTo(0.0048, 10);
@@ -84,7 +89,7 @@ describe('estimateCost', () => {
 		expect(e!.usd).toBeCloseTo(0.47 + 0.0048 + 0.0015 + 0.02, 10);
 		expect(e!.partial).toBe(false);
 		expect(e!.reasoningRecorded).toBe(true);
-		expect(e!.voice).toMatchObject({ source: 'reported', mayBeIncomplete: false });
+		expect(e!.voices[0]).toMatchObject({ source: 'reported', mayBeIncomplete: false });
 		expect(e).toMatchObject({
 			inputTokens: 110_000,
 			cachedInputTokens: 80_000,
@@ -98,7 +103,7 @@ describe('estimateCost', () => {
 			usage: { seconds: 60 },
 			backendUsage: [tokens('gpt-6-luna'), tokens('mystery')]
 		})!;
-		expect(e.voice?.usd).toBeUndefined();
+		expect(e.voices[0]?.usd).toBeUndefined();
 		expect(e.tokens[1].usd).toBeUndefined();
 		expect(e.partial).toBe(true);
 		expect(e.usd).toBeCloseTo(0.1, 10);
@@ -118,7 +123,7 @@ describe('estimateCost', () => {
 	it('prices older conversations by voice time with the default model', () => {
 		const e = estimateCost({ usage: { active_seconds: 120, paused_seconds: 0, seconds: 120 } })!;
 		expect(e.reasoningRecorded).toBe(false);
-		expect(e.voice).toMatchObject({ model: 'gpt-live-1.1', modelAssumed: true });
+		expect(e.voices[0]).toMatchObject({ model: 'gpt-live-1.1', modelAssumed: true });
 		expect(e.usd).toBeCloseTo(0.1, 10);
 		expect(e.tokens).toEqual([]);
 	});
@@ -137,13 +142,13 @@ describe('estimateCost', () => {
 			endReason: 'dropped',
 			backendUsage: []
 		})!;
-		expect(dropped.voice).toMatchObject({ source: 'length', activeSeconds: 120 });
+		expect(dropped.voices[0]).toMatchObject({ source: 'length', activeSeconds: 120 });
 		expect(dropped.usd).toBeCloseTo(0.1, 10);
 		expect(dropped.partial).toBe(false);
 		// No end time either: not priced, and the total says so.
 		const open = estimateCost({ voiceModel: 'gpt-live-1.1', startedAt: 0, backendUsage: [] })!;
-		expect(open.voice).toMatchObject({ source: 'missing' });
-		expect(open.voice?.usd).toBeUndefined();
+		expect(open.voices[0]).toMatchObject({ source: 'missing' });
+		expect(open.voices[0]?.usd).toBeUndefined();
 		expect(open.partial).toBe(true);
 		expect(costLabel(open)).toBe('cost not priced');
 	});
@@ -155,12 +160,16 @@ describe('estimateCost', () => {
 			usage: { seconds: 60 },
 			backendUsage: []
 		})!;
-		expect(e.voice?.mayBeIncomplete).toBe(true);
+		expect(e.voices[0]?.mayBeIncomplete).toBe(true);
 	});
 
 	it('prices an older conversation without usage by its length, as the default model', () => {
 		const e = estimateCost({ startedAt: 0, endedAt: 60_000 })!;
-		expect(e.voice).toMatchObject({ source: 'length', modelAssumed: true, model: 'gpt-live-1.1' });
+		expect(e.voices[0]).toMatchObject({
+			source: 'length',
+			modelAssumed: true,
+			model: 'gpt-live-1.1'
+		});
 		expect(e.usd).toBeCloseTo(0.05, 10);
 		expect(e.reasoningRecorded).toBe(false);
 	});
@@ -172,7 +181,7 @@ describe('estimateCost', () => {
 
 	it('still estimates when only tokens were recorded', () => {
 		const e = estimateCost({ summaryUsage: [tokens('gpt-6-luna')] })!;
-		expect(e.voice).toBeUndefined();
+		expect(e.voices[0]).toBeUndefined();
 		expect(e.usd).toBeCloseTo(0.1, 10);
 	});
 });
@@ -206,5 +215,32 @@ describe('formatting', () => {
 		expect(formatSeconds(720)).toBe('12 min');
 		expect(percent(1, 3)).toBe(33);
 		expect(percent(5, 0)).toBe(0);
+	});
+});
+
+describe('estimateTotals', () => {
+	const empty = { since: 0, conversations: 0, voice: [], reasoning: [], summary: [] };
+
+	it('is undefined when nothing was counted', () => {
+		expect(estimateTotals(empty)).toBeUndefined();
+	});
+
+	it('prices each voice model, reasoning and summary usage', () => {
+		const e = estimateTotals({
+			since: 1,
+			conversations: 3,
+			voice: [
+				{ model: 'gpt-live-1.1', sessions: 2, activeSeconds: 540, standbySeconds: 60 },
+				{ model: 'gpt-live-9', sessions: 1, activeSeconds: 60, standbySeconds: 0 }
+			],
+			reasoning: [tokens('gpt-6-luna', { webSearchCalls: 2 })],
+			summary: [tokens('gpt-6-luna')]
+		})!;
+		expect(e.voices.map((v) => v.sessions)).toEqual([2, 1]);
+		expect(e.voices[1].usd).toBeUndefined();
+		expect(e.partial).toBe(true);
+		// 0.47 voice + 0.1 + 0.1 tokens + 2 searches at $0.01
+		expect(e.usd).toBeCloseTo(0.47 + 0.2 + 0.02, 10);
+		expect(e.reasoningRecorded).toBe(true);
 	});
 });

@@ -8,6 +8,7 @@ export {
 	DEFAULT_SETTINGS,
 	defaultProject,
 	emptyMemory,
+	emptyUsageTotals,
 	GLOBAL_MEMORY,
 	StoreError,
 	type Conversation,
@@ -21,6 +22,9 @@ export {
 	type Speaker,
 	type ToolCall,
 	type TokenUsage,
+	type UsageDelta,
+	type UsageTotals,
+	type VoiceTotal,
 	type ToolCallStatus,
 	type Store,
 	type TranscriptFragment

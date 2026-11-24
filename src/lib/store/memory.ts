@@ -9,6 +9,8 @@ import {
 	withDefaults,
 	defaultProject,
 	emptyMemory,
+	addToTotals,
+	emptyUsageTotals,
 	type Conversation,
 	type IssueCard,
 	type IssueDraft,
@@ -17,7 +19,8 @@ import {
 	type Settings,
 	type Store,
 	type ToolCall,
-	type TranscriptFragment
+	type TranscriptFragment,
+	type UsageTotals
 } from './types';
 
 export function createMemoryStore(): Store {
@@ -30,6 +33,7 @@ export function createMemoryStore(): Store {
 	const toolCalls = new Map<string, ToolCall>();
 	const drafts = new Map<string, IssueDraft>();
 	const issueCards = new Map<string, IssueCard>();
+	let totals: UsageTotals | undefined;
 	const collections: Map<string, unknown>[] = [
 		projects,
 		conversations,
@@ -150,8 +154,26 @@ export function createMemoryStore(): Store {
 			memories.set(scope, toPlain(next));
 			return toPlain(next);
 		},
+		async getUsageTotals() {
+			return totals ? toPlain(totals) : emptyUsageTotals();
+		},
+		async addUsageTotals(delta, now, conversationId) {
+			const conversation =
+				conversationId === undefined ? undefined : conversations.get(conversationId);
+			if (!conversation?.usageCounted) {
+				totals = addToTotals(totals ?? emptyUsageTotals(), delta, now);
+				if (conversation)
+					conversations.set(conversation.id, { ...conversation, usageCounted: true });
+			}
+			return toPlain(totals ?? emptyUsageTotals());
+		},
+		async resetUsageTotals(now) {
+			totals = emptyUsageTotals(now);
+			return toPlain(totals);
+		},
 		async clearAll() {
 			settings = undefined;
+			totals = undefined;
 			for (const c of collections) c.clear();
 		}
 	};

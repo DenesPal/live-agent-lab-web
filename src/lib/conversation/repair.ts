@@ -2,6 +2,7 @@
 // delete the empty ones and mark the rest as dropped, with `summaryPending` so
 // the stop hook runs for them afterwards (#33, `catch-up.ts`). Conversations
 // still live in another tab (`isLive`) are left alone.
+import { conversationDelta } from '#lib/usage-totals.ts';
 import { titleFrom } from './transcript';
 import type { Store } from '#lib/store/index.ts';
 
@@ -28,13 +29,16 @@ export async function repairUnfinished(
 					endMs: Math.max(call.startMs, last)
 				});
 			}
-			await store.updateConversation(c.id, {
+			const closed = await store.updateConversation(c.id, {
 				endedAt: Math.min(now, c.startedAt + last),
 				endReason: 'dropped',
 				error: 'The page was closed or reloaded during the conversation.',
 				title: c.title ?? titleFrom(fragments),
 				summaryPending: true
 			});
+			// Its usage was saved as it arrived; count it now, once (#124). Best effort.
+			const delta = closed && conversationDelta(closed);
+			if (delta) await store.addUsageTotals(delta, now, c.id).catch(() => undefined);
 		}
 		repaired++;
 	}

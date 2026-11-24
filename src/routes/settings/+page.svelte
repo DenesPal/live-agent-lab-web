@@ -5,6 +5,7 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import CostTotals from '#lib/components/CostTotals.svelte';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -20,6 +21,7 @@
 	import { models } from '#lib/state/models.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { errorText, settings } from '#lib/state/settings.svelte.ts';
+	import { usageTotals } from '#lib/state/usage.svelte.ts';
 	import type { Settings } from '#lib/store/index.ts';
 
 	const snapshot = (): Settings => ({ ...settings.current });
@@ -39,6 +41,13 @@
 	const base = (url: string) => url.trim().replace(/\/+$/, '');
 	const keyChanged = $derived(draft.openaiKey.trim() !== settings.current.openaiKey.trim());
 	const baseChanged = $derived(base(draft.apiBase) !== base(settings.current.apiBase));
+
+	// The global cost counter: read on opening, and again when a conversation ends or its summary
+	// has been counted (the status values are only read to rerun this).
+	$effect(() => {
+		void [live.snapshot.status, live.hook.status, live.repaired];
+		void usageTotals.refresh();
+	});
 
 	// A "Saved." message must not linger over new, unsaved edits.
 	$effect(() => {
@@ -83,6 +92,7 @@
 			// Drop the typed key at once, before anything else can await.
 			draft = snapshot();
 			live.reset();
+			usageTotals.forget();
 			await Promise.all([projects.refresh(), conversations.refresh()]);
 			status = { kind: 'info', text: 'All data cleared.' };
 		} catch (e) {
@@ -266,6 +276,11 @@
 						this.
 					</small>
 				</div>
+				<CostTotals
+					totals={usageTotals.totals}
+					error={usageTotals.error}
+					onreset={() => usageTotals.reset()}
+				/>
 			</Card.Content>
 		</Card.Root>
 

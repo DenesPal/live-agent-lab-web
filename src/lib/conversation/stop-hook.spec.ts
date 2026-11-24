@@ -320,6 +320,10 @@ describe('conversation titles', () => {
 			global_memory: ''
 		});
 		await runStopHook(deps(store, api(reply(good)).fetch), 'c1', project);
+		// Both calls are in the global totals, summed (#124).
+		expect((await store.getUsageTotals()).summary).toMatchObject([
+			{ model: 'gpt-6-luna-2026-09-22', requests: 2, inputTokens: 4000 }
+		]);
 		expect((await store.getConversation('c1'))?.summaryUsage).toEqual([
 			{
 				model: 'gpt-6-luna-2026-09-22',

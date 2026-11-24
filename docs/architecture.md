@@ -157,6 +157,23 @@ ChatGPT/Claude-like layout:
   before #88 are priced by voice time with the default voice model, and say
   that reasoning tokens weren't recorded. Protocol details:
   gpt-live-protocol.md §9.
+- **Global cost counter** (#124): a total over every conversation, at the
+  bottom of the OpenAI card in Settings: "Spent so far ≈ $X, since <date>, N
+  conversations", opening the same breakdown (voice per model with its
+  sessions, reasoning and summary tokens, web searches). It survives deleting
+  conversations; **Reset counters** starts a new count. The confirm replaces the
+  trigger with a popover whose **Cancel sits below Reset and exactly where the
+  trigger was**, focused, so a double click lands on Cancel; Escape cancels
+  too. The counters hold raw usage (`UsageTotals`: seconds per voice model,
+  `TokenUsage` per model for reasoning and for summaries), not dollars, and
+  `estimateTotals` prices them with the same table when shown. Counting: a
+  session's voice seconds and reasoning tokens are added once, when it ends
+  (`ConversationRecorder.saveOutcome`) or, for a reload or closed tab, when
+  startup repair closes it. `Conversation.usageCounted` is set in the same
+  transaction as the addition (`Store.addUsageTotals`), so it can't count
+  twice. A session discarded for saying nothing still counts its reported
+  seconds (not as a conversation). The stop hook's summary calls are added
+  one by one as they are recorded, also when the reply is unusable.
 
 Built in #8: routes for the new or live conversation, `/c/[id]` (read-only
 past conversation) and `/settings` (project routes in §5). A live session survives navigating
@@ -189,7 +206,8 @@ storage interface so Google Drive or a backend can replace it later.
 | `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage, webSearch |
 | `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
-| `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage |
+| `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage, usageCounted |
+| `usageTotals` | one record, key `global`: since, conversations, voice[], reasoning[], summary[] (#124) |
 | `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
 | `issueDraft` | id, conversationId, repo, title, body, status, githubNumber? |
 | `issueCard` | id, conversationId, repo, number, url, title, body, labels, state, origin, author?, assignees, atMs (#81) |
