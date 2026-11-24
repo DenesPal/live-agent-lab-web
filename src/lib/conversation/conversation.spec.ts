@@ -667,6 +667,51 @@ describe('ConversationRecorder', () => {
 		});
 	});
 
+	it('adds the session to the global totals once, when it ends (#124)', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
+		t.dc().receive({
+			type: 'response.event',
+			delegation_id: 'item_1',
+			event: {
+				type: 'response.completed',
+				response: {
+					id: 'r1',
+					model: 'gpt-6.1-terra',
+					usage: { input_tokens: 1000, output_tokens: 50 }
+				}
+			}
+		});
+		expect((await t.store.getUsageTotals()).conversations).toBe(0);
+		const stopping = t.recorder.stop();
+		t.dc().receive({
+			type: 'session.closed',
+			usage: { active_seconds: 90, paused_seconds: 30, seconds: 120 }
+		});
+		await stopping;
+		const totals = await t.store.getUsageTotals();
+		expect(totals.conversations).toBe(1);
+		expect(totals.voice).toEqual([
+			{ model: settings.voiceModel, sessions: 1, activeSeconds: 90, standbySeconds: 30 }
+		]);
+		expect(totals.reasoning.map((u) => [u.model, u.inputTokens])).toEqual([
+			['gpt-6.1-terra', 1000]
+		]);
+		expect((await t.store.getConversation('conv_1'))?.usageCounted).toBe(true);
+	});
+
+	it('counts the billed seconds of a session that said nothing, without a conversation (#124)', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.usage.updated', usage: { active_seconds: 15, seconds: 15 } });
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		expect(await t.store.listConversations()).toEqual([]);
+		const totals = await t.store.getUsageTotals();
+		expect(totals.conversations).toBe(0);
+		expect(totals.voice).toMatchObject([{ sessions: 1, activeSeconds: 15 }]);
+	});
+
 	it('does not bring back a conversation deleted while usage arrives (#88)', async () => {
 		const t = await live();
 		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'Hi' });
@@ -769,6 +814,70 @@ describe('repairUnfinished', () => {
 		});
 		// Only conversations repaired now wait for a summary.
 		expect((await store.getConversation('done'))?.summaryPending).toBeUndefined();
+	});
+
+	it('counts the usage a cut-off conversation had saved, once (#124)', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({
+			id: 'c',
+			projectId: 'p',
+			startedAt: 100,
+			voiceModel: 'gpt-live-1.1',
+			usage: { active_seconds: 30, seconds: 30 },
+			backendUsage: []
+		});
+		await store.saveFragment({
+			conversationId: 'c',
+			seq: 0,
+			speaker: 'user',
+			startMs: 0,
+			endMs: 900,
+			text: 'hi'
+		});
+		await repairUnfinished(store, 1_000_000);
+		await repairUnfinished(store, 2_000_000);
+		const totals = await store.getUsageTotals();
+		expect(totals.conversations).toBe(1);
+		expect(totals.voice).toMatchObject([{ activeSeconds: 30 }]);
+	});
+
+	it('counts the billed seconds of an empty cut-off session before deleting it (#124)', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({
+			id: 'silent',
+			projectId: 'p',
+			startedAt: 100,
+			voiceModel: 'gpt-live-1.1',
+			usage: { active_seconds: 15, seconds: 15 }
+		});
+		await repairUnfinished(store, 1_000_000);
+		expect(await store.getConversation('silent')).toBeUndefined();
+		const totals = await store.getUsageTotals();
+		expect(totals.conversations).toBe(0);
+		expect(totals.voice).toMatchObject([{ activeSeconds: 15 }]);
+	});
+
+	it('leaves a conversation for the next startup when its usage could not be counted (#124)', async () => {
+		const base = createMemoryStore();
+		let failing = true;
+		const store: Store = {
+			...base,
+			addUsageTotals: (...args) =>
+				failing ? Promise.reject(new Error('QuotaExceededError')) : base.addUsageTotals(...args)
+		};
+		await store.saveConversation({
+			id: 'silent',
+			projectId: 'p',
+			startedAt: 1,
+			voiceModel: 'gpt-live-1.1',
+			usage: { active_seconds: 15, seconds: 15 }
+		});
+		expect(await repairUnfinished(store, 1_000_000)).toBe(0);
+		expect(await store.getConversation('silent')).toBeDefined();
+		failing = false;
+		expect(await repairUnfinished(store, 2_000_000)).toBe(1);
+		expect(await store.getConversation('silent')).toBeUndefined();
+		expect((await store.getUsageTotals()).voice).toMatchObject([{ activeSeconds: 15 }]);
 	});
 
 	it('marks tool calls left running as failed', async () => {

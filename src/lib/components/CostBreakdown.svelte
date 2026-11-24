@@ -10,7 +10,11 @@
 		PRICES_AS_OF
 	} from '#lib/pricing.ts';
 
-	let { estimate, id }: { estimate: CostEstimate; id?: string } = $props();
+	let {
+		estimate,
+		id,
+		label: ariaLabel = 'Estimated cost'
+	}: { estimate: CostEstimate; id?: string; label?: string } = $props();
 
 	const asOf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(
 		new Date(`${PRICES_AS_OF}T00:00:00Z`)
@@ -37,6 +41,8 @@
 							`${formatSeconds(v.activeSeconds)}, the conversation's length: the session reported no usage`
 						]
 					: ['the session reported no usage'];
+		// Only the global totals (#124) sum several sessions into one row.
+		if (v.sessions !== undefined) parts.unshift(plural(v.sessions, 'session', 'sessions'));
 		if (v.mayBeIncomplete) parts.push('ended early, so the last minute may be missing');
 		if (v.modelAssumed) parts.push('model not recorded, priced as the default');
 		return parts.join(' · ');
@@ -69,12 +75,11 @@
 <section
 	{id}
 	class="cost bg-card text-card-foreground mb-3 rounded-lg border px-4 py-3 text-sm shadow-xs"
-	aria-label="Estimated cost"
+	aria-label={ariaLabel}
 >
 	<table class="w-full border-collapse">
 		<tbody>
-			{#if estimate.voice}
-				{@const v = estimate.voice}
+			{#each estimate.voices as v (v.model)}
 				<tr>
 					<th scope="row" class="py-1 pr-3 text-left align-top font-medium">
 						Voice <span class="text-muted-foreground font-mono text-xs font-normal">{v.model}</span>
@@ -82,7 +87,7 @@
 					</th>
 					<td class="py-1 text-right align-top whitespace-nowrap tabular-nums">{amount(v.usd)}</td>
 				</tr>
-			{/if}
+			{/each}
 			{#each reasoning as t (`${t.purpose}:${t.model}`)}
 				<tr>
 					<th scope="row" class="py-1 pr-3 text-left align-top font-medium">

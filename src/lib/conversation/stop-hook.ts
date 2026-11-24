@@ -229,7 +229,8 @@ const normalize = (text: string) => lines(text).join('\n');
  * Adds a summary reply's token usage to the conversation, for the cost
  * estimate (#88). Only the stop hook writes `summaryUsage`, one run at a time
  * per conversation, so read-then-patch is safe. Best effort: the cost is
- * informational and must not fail the summary.
+ * informational and must not fail the summary. Also adds it to the global
+ * usage totals (#124).
  */
 async function recordSummaryUsage(
 	store: Store,
@@ -240,6 +241,8 @@ async function recordSummaryUsage(
 	const used = responseUsage(reply, model);
 	if (!used) return;
 	try {
+		// Spent whether or not the conversation still exists, so the global total (#124) takes it first.
+		await store.addUsageTotals({ summary: [used] }, Date.now()).catch(() => undefined);
 		const current = await store.getConversation(conversationId);
 		if (!current) return;
 		await store.updateConversation(conversationId, {

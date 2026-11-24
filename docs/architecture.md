@@ -179,6 +179,24 @@ ChatGPT/Claude-like layout:
   before #88 are priced by voice time with the default voice model, and say
   that reasoning tokens weren't recorded. Protocol details:
   gpt-live-protocol.md §9.
+- **Global cost counter** (#124): a total over every conversation, at the
+  bottom of the OpenAI card in Settings: "Spent so far ≈ $X, since <date>, N
+  conversations", opening the same breakdown (voice per model with its
+  sessions, reasoning and summary tokens, web searches). It survives deleting
+  conversations; **Reset counters** starts a new count. The confirm replaces the
+  trigger with a popover whose **Cancel sits below Reset and exactly where the
+  trigger was**, focused, so a double click lands on Cancel; Escape cancels
+  too. The counters hold raw usage (`UsageTotals`: seconds per voice model,
+  `TokenUsage` per model for reasoning and for summaries), not dollars, and
+  `estimateTotals` prices them with the same table when shown. Counting: a
+  session's voice seconds and reasoning tokens are added once, when it ends
+  (`ConversationRecorder.saveOutcome`) or, for a reload or closed tab, when
+  startup repair closes it. `Conversation.usageCounted` is set in the same
+  transaction as the addition (`Store.addUsageTotals`), so it can't count
+  twice. A session discarded for saying nothing still counts its reported
+  seconds (not as a conversation), also when startup repair deletes it. A session that reported no usage is added by the
+  conversation's length, which the totals can't tell apart from reported time. The stop hook's summary calls are added
+  one by one as they are recorded, also when the reply is unusable.
 
 Built in #8: routes for the new or live conversation, `/c/[id]` (read-only
 past conversation) and `/settings` (project routes in §5). A live session survives navigating
@@ -211,7 +229,8 @@ storage interface so Google Drive or a backend can replace it later.
 | `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage, webSearch |
 | `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
-| `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage |
+| `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage, usageCounted |
+| `usageTotals` | one record, key `global`: since, conversations, voice[], reasoning[], summary[] (#124) |
 | `transcriptFragment` | conversationId, seq, speaker, startMs, endMs, text |
 | `issueDraft` | id, conversationId, repo, title, body, status, githubNumber? |
 | `issueCard` | id, conversationId, repo, number, url, title, body, labels, state, origin, author?, assignees, atMs (#81) |
@@ -460,6 +479,12 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller
   (`RecorderDeps.tools`), so prompt assembly doesn't depend on tool code.
+- The backend prompt says the user also reads the answer, as Markdown in the
+  work panel (#116): a spoken-friendly lead of one or two plain sentences,
+  then lists, bold, code, links or a small table for what is better read than
+  heard, no URLs in the spoken lead. `VOICE_STYLE` tells the voice model to speak only the lead and not read out the rest; that it does so is not verified live. It replaced the "no markdown, no lists" rule from
+  when the answer was only spoken. The panel renders it with `renderMarkdown`
+  (`IssueBody.svelte`), which escapes raw HTML.
 - The global standing instructions go in **both** prompts: they often shape
   how to speak ("be brief").
 - The recap is the summary of the project's latest ended conversation that

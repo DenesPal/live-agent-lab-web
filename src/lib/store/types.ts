@@ -1,5 +1,6 @@
 // Entity types and the Store interface (docs/architecture.md §5).
 // All persistence goes through `Store`; components never touch IndexedDB.
+import { addUsage } from '#lib/usage.ts';
 
 /** Any JSON value. Used for API payloads we keep but don't interpret (usage). */
 export type JsonValue =
@@ -191,6 +192,76 @@ export interface Conversation {
 	backendUsage?: TokenUsage[];
 	/** Token usage of the stop hook's summary calls, per model (#88). */
 	summaryUsage?: TokenUsage[];
+	/**
+	 * The voice and reasoning usage of this conversation is in the global
+	 * totals (#124). Set together with that addition, so it is counted once.
+	 */
+	usageCounted?: boolean;
+}
+
+/** GPT-Live seconds on one model, summed over sessions. */
+export interface VoiceTotal {
+	model: string;
+	sessions: number;
+	activeSeconds: number;
+	standbySeconds: number;
+}
+
+/**
+ * Usage summed over every conversation since `since` (#124). Raw usage, not
+ * dollars: it is priced when shown, so a price update applies to all of it.
+ */
+export interface UsageTotals {
+	/** Epoch ms the count started (the first conversation counted, or the last reset); 0 when empty. */
+	since: number;
+	/** Conversations counted, the stop hook's later summary usage aside. */
+	conversations: number;
+	voice: VoiceTotal[];
+	/** The delegated reasoning calls, per model. */
+	reasoning: TokenUsage[];
+	/** The stop hook's summary calls, per model. */
+	summary: TokenUsage[];
+}
+
+/** What one conversation, or one summary call, adds to the totals. */
+export type UsageDelta = Partial<Omit<UsageTotals, 'since' | 'voice'>> & {
+	voice?: Omit<VoiceTotal, 'sessions'>;
+};
+
+export const emptyUsageTotals = (since = 0): UsageTotals => ({
+	since,
+	conversations: 0,
+	voice: [],
+	reasoning: [],
+	summary: []
+});
+
+/** `totals` plus `delta` (a new object). `now` starts the count when it was empty. */
+export function addToTotals(totals: UsageTotals, delta: UsageDelta, now: number): UsageTotals {
+	const voice = totals.voice.map((v) => ({ ...v }));
+	if (delta.voice) {
+		const d = delta.voice;
+		const same = voice.find((v) => v.model === d.model);
+		if (same) {
+			same.sessions += 1;
+			same.activeSeconds += d.activeSeconds;
+			same.standbySeconds += d.standbySeconds;
+		} else {
+			voice.push({ ...d, sessions: 1 });
+		}
+	}
+	return {
+		since: totals.since || now,
+		conversations: totals.conversations + (delta.conversations ?? 0),
+		voice,
+		reasoning: (delta.reasoning ?? []).reduce(addUsage, totals.reasoning),
+		summary: (delta.summary ?? []).reduce(addUsage, totals.summary)
+	};
+}
+
+/** Stored totals from before a field existed, filled in. */
+export function withTotalDefaults(stored: Partial<UsageTotals> | undefined): UsageTotals {
+	return { ...emptyUsageTotals(), ...stored };
 }
 
 /** Summed token usage of one model's Responses calls (docs/gpt-live-protocol.md §9). */
@@ -260,6 +331,17 @@ export interface Store {
 
 	/** Delete everything, settings included. */
 	clearAll(): Promise<void>;
+
+	/** The global usage totals (#124); empty when nothing was counted. */
+	getUsageTotals(): Promise<UsageTotals>;
+	/**
+	 * Adds `delta` to the totals in one transaction and returns the result. With
+	 * `conversationId`, the addition is skipped when that conversation is already
+	 * `usageCounted`, and marks it so otherwise, so a conversation counts once.
+	 */
+	addUsageTotals(delta: UsageDelta, now: number, conversationId?: string): Promise<UsageTotals>;
+	/** Empties the totals and starts a new count at `now`. */
+	resetUsageTotals(now: number): Promise<UsageTotals>;
 	/** The memory document for `'global'` or a project id; empty when never saved. */
 	getMemory(scope: MemoryScope): Promise<Memory>;
 	saveMemory(memory: Memory): Promise<void>;

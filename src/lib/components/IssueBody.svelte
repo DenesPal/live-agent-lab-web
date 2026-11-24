@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { renderMarkdown } from '#lib/markdown.ts';
 
-	/** The issue body, in GitHub-flavoured markdown. Shared by draft and issue cards. */
+	/** Model-written markdown (GitHub flavour). Shared by draft cards, issue cards and the reasoning model's answers (#116). */
 	let { markdown }: { markdown: string } = $props();
 
 	const html = $derived(markdown ? renderMarkdown(markdown) : '');
@@ -74,6 +74,9 @@
 	}
 	.body :global(table) {
 		border-collapse: collapse;
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
 	}
 	.body :global(:is(th, td)) {
 		padding: 0.2rem 0.5rem;

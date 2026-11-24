@@ -2,8 +2,19 @@
 // delete the empty ones and mark the rest as dropped, with `summaryPending` so
 // the stop hook runs for them afterwards (#33, `catch-up.ts`). Conversations
 // still live in another tab (`isLive`) are left alone.
+import { conversationDelta } from '#lib/usage-totals.ts';
 import { titleFrom } from './transcript';
-import type { Store } from '#lib/store/index.ts';
+import type { Store, UsageDelta } from '#lib/store/index.ts';
+
+/** Adds usage to the global totals; false when the write failed (the caller leaves the conversation for later). */
+async function count(store: Store, delta: UsageDelta, now: number, id: string): Promise<boolean> {
+	try {
+		await store.addUsageTotals(delta, now, id);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 export async function repairUnfinished(
 	store: Store,
@@ -15,6 +26,11 @@ export async function repairUnfinished(
 		if (c.endedAt !== undefined || isLive(c.id)) continue;
 		const fragments = await store.listFragments(c.id);
 		if (fragments.length === 0) {
+			// Seconds a silent session was billed still count, as when it ends normally (#124).
+			// Counted first, marking the record; if the count fails the record stays for the next
+			// startup, and a delete that fails after it can't count them twice.
+			const billed = conversationDelta(c, true);
+			if (billed && !(await count(store, billed, now, c.id))) continue;
 			await store.deleteConversation(c.id);
 		} else {
 			const last = fragments.reduce((m, f) => Math.max(m, f.endMs), 0);
@@ -28,13 +44,18 @@ export async function repairUnfinished(
 					endMs: Math.max(call.startMs, last)
 				});
 			}
-			await store.updateConversation(c.id, {
+			const patch = {
 				endedAt: Math.min(now, c.startedAt + last),
 				endReason: 'dropped',
 				error: 'The page was closed or reloaded during the conversation.',
 				title: c.title ?? titleFrom(fragments),
 				summaryPending: true
-			});
+			};
+			// Its usage was saved as it arrived; count it once (#124) before it counts as ended,
+			// since a later repair skips ended conversations. If the count fails, retry next startup.
+			const delta = conversationDelta({ ...c, ...patch });
+			if (delta && !(await count(store, delta, now, c.id))) continue;
+			await store.updateConversation(c.id, patch);
 		}
 		repaired++;
 	}

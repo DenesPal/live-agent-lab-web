@@ -21,6 +21,7 @@ import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
 import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
+import { conversationDelta } from '#lib/usage-totals.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
 import { Farewell } from './farewell';
@@ -454,7 +455,13 @@ export class ConversationRecorder {
 		const fragments = this.transcript?.fragments ?? [];
 
 		if (fragments.length === 0) {
-			// Nothing was said: don't leave an empty conversation behind.
+			// Nothing was said: don't leave an empty conversation behind. Billed seconds still
+			// count, and first: the record marks them counted, and if the tab closes before the
+			// delete, startup repair sees the mark and doesn't add them again.
+			await this.countUsage(
+				{ ...conversation, usage: this.usage, backendUsage: this.backendUsage },
+				true
+			);
 			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
 			this.conversation = undefined;
 			if (reason === 'error') {
@@ -480,6 +487,8 @@ export class ConversationRecorder {
 			...(reason === 'stopped' && { error: undefined })
 		};
 		this.conversation = { ...conversation, ...patch };
+		// Counted before the end save: a tab closed in between is then repaired without a double count.
+		await this.countUsage(this.conversation);
 		// A patch, so a concurrent writer (the stop hook in M2) can't lose fields.
 		await this.safely(async () => {
 			const saved = await this.deps.store.updateConversation(conversation.id, patch);
@@ -495,6 +504,18 @@ export class ConversationRecorder {
 		if (reason === 'stopped') this.error = undefined;
 		this.status = reason === 'error' ? 'error' : 'ended';
 		this.changed();
+	}
+
+	/**
+	 * Adds the session's usage to the global totals (#124), once: the store skips
+	 * a conversation that is already counted. A failure only costs the count.
+	 */
+	private async countUsage(c: Conversation, discarded = false) {
+		const delta = conversationDelta(c, discarded);
+		if (!delta) return;
+		await this.safely(async () => {
+			await this.deps.store.addUsageTotals(delta, this.deps.now(), c.id);
+		});
 	}
 
 	private sleep(ms: number): Promise<void> {

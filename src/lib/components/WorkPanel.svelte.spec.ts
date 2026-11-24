@@ -165,6 +165,57 @@ describe('WorkPanel', () => {
 		).toEqual(['ta', 'tm1.reply', 'dD1', 'tb', 'iI1']);
 	});
 
+	it('renders ordered lists, links, code and headings in an answer (#116)', () => {
+		const { container } = render(WorkPanel, {
+			toolCalls: [
+				reply(
+					'm',
+					[
+						'Two options.',
+						'',
+						'## Plan',
+						'',
+						'1. Cut **export**',
+						'2. Ship [the docs](https://example.com/docs)',
+						'',
+						'Use `npm test`:',
+						'',
+						'```',
+						'npm test',
+						'```',
+						'',
+						'| a | b |',
+						'|---|---|',
+						'| 1 | 2 |'
+					].join('\n')
+				)
+			]
+		});
+		const answer = container.querySelector('.reply');
+		expect(answer?.querySelector('h2')?.textContent).toBe('Plan');
+		expect(
+			[...(answer?.querySelectorAll('ol > li') ?? [])].map((li) => li.textContent?.trim())
+		).toEqual(['Cut export', 'Ship the docs']);
+		const link = answer?.querySelector('a');
+		expect(link?.getAttribute('href')).toBe('https://example.com/docs');
+		expect(link?.getAttribute('target')).toBe('_blank');
+		expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+		expect(answer?.querySelector('p code')?.textContent).toBe('npm test');
+		expect(answer?.querySelector('pre code')?.textContent?.trim()).toBe('npm test');
+		expect(answer?.querySelectorAll('td')).toHaveLength(2);
+	});
+
+	it('keeps a single line break inside a paragraph (#116)', () => {
+		const { container } = render(WorkPanel, {
+			toolCalls: [reply('m', 'First line\nSecond line')]
+		});
+		const answer = container.querySelector('.reply');
+		expect(answer?.querySelectorAll('p')).toHaveLength(1);
+		expect(answer?.querySelector('p br')).not.toBeNull();
+		expect(answer?.textContent).toContain('First line');
+		expect(answer?.textContent).toContain('Second line');
+	});
+
 	it('keeps injected markup in an answer inert', () => {
 		const { container } = render(WorkPanel, {
 			toolCalls: [
