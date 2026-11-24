@@ -112,6 +112,35 @@ describe('ResponseGate (#117)', () => {
 		expect(t.requests()).toBe(2);
 	});
 
+	it('retries a single input whose request was refused', async () => {
+		const t = setup();
+		t.gate.request();
+		expect(t.requests()).toBe(1);
+		t.gate.error();
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(2);
+		// An error about something else, after the response started, asks nothing more.
+		t.gate.backendEvent('response.created');
+		t.gate.error();
+		t.gate.backendEvent('response.completed');
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(2);
+	});
+
+	it('treats a backend error event like a top-level one, but not a tool result’s request', async () => {
+		const t = setup();
+		t.gate.request();
+		t.gate.backendEvent('error');
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(2);
+		t.gate.backendEvent('response.created');
+		t.gate.backendEvent('response.completed');
+		t.gate.expect();
+		t.gate.error();
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(2);
+	});
+
 	it('asks anyway when a response never reports its end', async () => {
 		const t = setup();
 		t.gate.backendEvent('response.created');

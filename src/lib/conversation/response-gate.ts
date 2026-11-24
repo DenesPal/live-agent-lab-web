@@ -21,6 +21,8 @@ export class ResponseGate {
 	private busy = false;
 	/** A `response.create` went out and its `response.created` hasn't arrived. */
 	private requested = false;
+	/** That request was the gate's own, for typed input: retried if it is refused. */
+	private ownRequest = false;
 	/** Typed input waits for an answer. */
 	private pending = false;
 	/** The waiting input came while a request was in flight: that response may not see it. */
@@ -45,14 +47,19 @@ export class ResponseGate {
 	/** Something else (a tool result) sent `response.create`. */
 	expect(): void {
 		this.requested = true;
+		this.ownRequest = false;
 		this.epoch++;
 	}
 
 	/** A backend event, by type. */
 	backendEvent(type: string): void {
-		if (type === 'response.created') {
+		if (type === 'error') {
+			// A backend error event (❓ whether GPT-Live sends them this way): like a top-level one.
+			this.error();
+		} else if (type === 'response.created') {
 			this.busy = true;
 			this.requested = false;
+			this.ownRequest = false;
 			this.epoch++;
 			// A response that starts after the items were added sees them: no extra request.
 			if (this.pending && !this.pendingAfterRequest) {
@@ -70,6 +77,10 @@ export class ResponseGate {
 	error(): void {
 		if (!this.requested) return;
 		this.requested = false;
+		// Our own request was refused: its input still needs an answer. If the error was about
+		// something else, the response that then starts clears this again.
+		if (this.ownRequest) this.pending = true;
+		this.ownRequest = false;
 		this.settleThenFlush();
 	}
 
@@ -84,7 +95,7 @@ export class ResponseGate {
 		this.pending = false;
 		this.pendingAfterRequest = false;
 		this.waiting++;
-		if (this.deps.request()) this.requested = true;
+		if (this.deps.request()) this.requested = this.ownRequest = true;
 	}
 
 	/** A tool result may start the next response at once; that one answers the items too. */
@@ -104,7 +115,7 @@ export class ResponseGate {
 			this.requested = false;
 			this.pending = false;
 			this.pendingAfterRequest = false;
-			if (this.deps.request()) this.requested = true;
+			if (this.deps.request()) this.requested = this.ownRequest = true;
 		});
 	}
 }
