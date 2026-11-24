@@ -477,6 +477,13 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   empty leaves the field out so GPT-Live picks its default (`marin` in the
   real session logs). A top-level `session.voice` is rejected with HTTP 400
   (#39).
+- The Voice setting is a dropdown (#128, `VoiceSelect`, list in
+  `src/lib/voices.ts`): "Provider default" (stored as `''`), the voices OpenAI
+  documents for Realtime (marin, cedar, alloy, ash, ballad, coral, echo, sage,
+  shimmer, verse), and "Other (type a voice)…". No page lists the GPT-Live
+  voices separately, so the list is not verified for GPT-Live; a saved id that
+  isn't in it (an earlier typed one, or a custom voice name) stays selected
+  and is kept.
 - Each tool is a `ToolSpec`: its Responses definition plus one line for the
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller
