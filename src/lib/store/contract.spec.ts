@@ -298,6 +298,90 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(await store.listIssueCards('a')).toEqual([]);
 	});
 
+	describe('usage totals (#124)', () => {
+		const luna = {
+			model: 'gpt-6-luna',
+			requests: 1,
+			inputTokens: 100,
+			cachedInputTokens: 10,
+			outputTokens: 5,
+			reasoningTokens: 1,
+			webSearchCalls: 0
+		};
+		const delta = {
+			conversations: 1,
+			voice: { model: 'gpt-live-1.1', activeSeconds: 60, standbySeconds: 10 },
+			reasoning: [luna]
+		};
+
+		it('starts empty', async () => {
+			expect(await create().getUsageTotals()).toEqual({
+				since: 0,
+				conversations: 0,
+				voice: [],
+				reasoning: [],
+				summary: []
+			});
+		});
+
+		it('sums deltas per model and remembers when counting began', async () => {
+			const store = create();
+			await store.addUsageTotals(delta, 500);
+			await store.addUsageTotals({ ...delta, summary: [luna] }, 900);
+			expect(await store.getUsageTotals()).toEqual({
+				since: 500,
+				conversations: 2,
+				voice: [{ model: 'gpt-live-1.1', sessions: 2, activeSeconds: 120, standbySeconds: 20 }],
+				reasoning: [
+					{
+						...luna,
+						requests: 2,
+						inputTokens: 200,
+						cachedInputTokens: 20,
+						outputTokens: 10,
+						reasoningTokens: 2
+					}
+				],
+				summary: [luna]
+			});
+		});
+
+		it('counts a conversation once', async () => {
+			const store = create();
+			await store.saveConversation(conversation('a', 1));
+			await store.addUsageTotals(delta, 500, 'a');
+			const again = await store.addUsageTotals(delta, 600, 'a');
+			expect(again.conversations).toBe(1);
+			expect((await store.getConversation('a'))?.usageCounted).toBe(true);
+			// A conversation that is gone still counts (nothing to mark), without a conversation id it always does.
+			await store.addUsageTotals(delta, 700, 'gone');
+			expect((await store.getUsageTotals()).conversations).toBe(2);
+		});
+
+		it('keeps the totals when a conversation is deleted, and starts over on reset', async () => {
+			const store = create();
+			await store.saveConversation(conversation('a', 1));
+			await store.addUsageTotals(delta, 500, 'a');
+			await store.deleteConversation('a');
+			expect((await store.getUsageTotals()).conversations).toBe(1);
+			expect(await store.resetUsageTotals(800)).toEqual({
+				since: 800,
+				conversations: 0,
+				voice: [],
+				reasoning: [],
+				summary: []
+			});
+			expect((await store.getUsageTotals()).since).toBe(800);
+		});
+
+		it('is cleared with everything else', async () => {
+			const store = create();
+			await store.addUsageTotals(delta, 500);
+			await store.clearAll();
+			expect((await store.getUsageTotals()).conversations).toBe(0);
+		});
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
