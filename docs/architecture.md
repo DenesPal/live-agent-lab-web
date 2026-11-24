@@ -172,7 +172,8 @@ ChatGPT/Claude-like layout:
   startup repair closes it. `Conversation.usageCounted` is set in the same
   transaction as the addition (`Store.addUsageTotals`), so it can't count
   twice. A session discarded for saying nothing still counts its reported
-  seconds (not as a conversation). The stop hook's summary calls are added
+  seconds (not as a conversation), also when startup repair deletes it. A session that reported no usage is added by the
+  conversation's length, which the totals can't tell apart from reported time. The stop hook's summary calls are added
   one by one as they are recorded, also when the reply is unusable.
 
 Built in #8: routes for the new or live conversation, `/c/[id]` (read-only

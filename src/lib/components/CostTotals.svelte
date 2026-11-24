@@ -38,6 +38,9 @@
 	let confirming = $state(false);
 	let resetting = $state(false);
 	let failure = $state('');
+	/** Read out once the counters are reset: the button that had focus is gone by then. */
+	let announcement = $state('');
+	let heading: HTMLHeadingElement | undefined = $state();
 	let trigger = $state<HTMLButtonElement | null>(null);
 	let cancel = $state<HTMLButtonElement | null>(null);
 
@@ -63,6 +66,9 @@
 			await onreset();
 			confirming = false;
 			open = false;
+			announcement = 'Counters reset.';
+			await tick();
+			heading?.focus();
 		} catch (e) {
 			failure = `Could not reset: ${e instanceof Error ? e.message : String(e)}`;
 			confirming = false;
@@ -83,7 +89,9 @@
 <div class="grid gap-3 border-t pt-4" data-testid="usage-totals">
 	<div class="flex items-start justify-between gap-3">
 		<div class="grid gap-0.5">
-			<h3 class="text-sm font-medium">Spent so far</h3>
+			<h3 bind:this={heading} tabindex="-1" class="text-sm font-medium outline-none">
+				Spent so far
+			</h3>
 			<small class="text-muted-foreground">{subtitle}</small>
 		</div>
 		{#if estimate}
@@ -104,6 +112,7 @@
 			</button>
 		{/if}
 	</div>
+	<p class="sr-only" role="status">{announcement}</p>
 	{#if error}
 		<p class="text-destructive text-xs" role="alert">Could not read the totals: {error}</p>
 	{/if}

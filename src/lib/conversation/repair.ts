@@ -16,7 +16,10 @@ export async function repairUnfinished(
 		if (c.endedAt !== undefined || isLive(c.id)) continue;
 		const fragments = await store.listFragments(c.id);
 		if (fragments.length === 0) {
+			// Seconds a silent session was billed still count, as when it ends normally (#124).
+			const billed = conversationDelta(c, true);
 			await store.deleteConversation(c.id);
+			if (billed) await store.addUsageTotals(billed, now).catch(() => undefined);
 		} else {
 			const last = fragments.reduce((m, f) => Math.max(m, f.endMs), 0);
 			// Calls in flight at the reload will never report back.

@@ -423,12 +423,13 @@ export class ConversationRecorder {
 			...(reason === 'stopped' && { error: undefined })
 		};
 		this.conversation = { ...conversation, ...patch };
+		// Counted before the end save: a tab closed in between is then repaired without a double count.
+		await this.countUsage(this.conversation);
 		// A patch, so a concurrent writer (the stop hook in M2) can't lose fields.
 		await this.safely(async () => {
 			const saved = await this.deps.store.updateConversation(conversation.id, patch);
 			if (!saved) this.deps.warn?.(`conversation ${conversation.id} was missing at the end save`);
 		});
-		await this.countUsage(this.conversation);
 		if (reason === 'dropped') {
 			this.error =
 				detail === 'closed by the server'

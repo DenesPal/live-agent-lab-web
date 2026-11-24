@@ -44,8 +44,10 @@
 
 	// The global cost counter: read on opening, and again when a conversation ends or its summary
 	// has been counted (the status values are only read to rerun this).
+	const liveStatus = $derived(live.snapshot.status);
+	const hookStatus = $derived(live.hook.status);
 	$effect(() => {
-		void [live.snapshot.status, live.hook.status, live.repaired];
+		void [liveStatus, hookStatus, live.repaired];
 		void usageTotals.refresh();
 	});
 
