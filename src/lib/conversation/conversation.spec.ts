@@ -856,6 +856,29 @@ describe('repairUnfinished', () => {
 		expect(totals.voice).toMatchObject([{ activeSeconds: 15 }]);
 	});
 
+	it('leaves a conversation for the next startup when its usage could not be counted (#124)', async () => {
+		const base = createMemoryStore();
+		let failing = true;
+		const store: Store = {
+			...base,
+			addUsageTotals: (...args) =>
+				failing ? Promise.reject(new Error('QuotaExceededError')) : base.addUsageTotals(...args)
+		};
+		await store.saveConversation({
+			id: 'silent',
+			projectId: 'p',
+			startedAt: 1,
+			voiceModel: 'gpt-live-1.1',
+			usage: { active_seconds: 15, seconds: 15 }
+		});
+		expect(await repairUnfinished(store, 1_000_000)).toBe(0);
+		expect(await store.getConversation('silent')).toBeDefined();
+		failing = false;
+		expect(await repairUnfinished(store, 2_000_000)).toBe(1);
+		expect(await store.getConversation('silent')).toBeUndefined();
+		expect((await store.getUsageTotals()).voice).toMatchObject([{ activeSeconds: 15 }]);
+	});
+
 	it('marks tool calls left running as failed', async () => {
 		const store = createMemoryStore();
 		await store.saveConversation({ id: 'c', projectId: 'p', startedAt: 100 });

@@ -393,12 +393,14 @@ export class ConversationRecorder {
 		const fragments = this.transcript?.fragments ?? [];
 
 		if (fragments.length === 0) {
-			// Nothing was said: don't leave an empty conversation behind. Billed seconds still count.
-			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
+			// Nothing was said: don't leave an empty conversation behind. Billed seconds still
+			// count, and first: the record marks them counted, and if the tab closes before the
+			// delete, startup repair sees the mark and doesn't add them again.
 			await this.countUsage(
 				{ ...conversation, usage: this.usage, backendUsage: this.backendUsage },
 				true
 			);
+			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
 			this.conversation = undefined;
 			if (reason === 'error') {
 				this.status = 'error';
@@ -450,7 +452,7 @@ export class ConversationRecorder {
 		const delta = conversationDelta(c, discarded);
 		if (!delta) return;
 		await this.safely(async () => {
-			await this.deps.store.addUsageTotals(delta, this.deps.now(), discarded ? undefined : c.id);
+			await this.deps.store.addUsageTotals(delta, this.deps.now(), c.id);
 		});
 	}
 
