@@ -295,6 +295,87 @@ and a price table (`src/lib/pricing.ts`, dated; update it there). Checked
 Not modelled: long-context rates (over 272K input tokens per request),
 cache-write surcharges, Batch/Flex/priority tiers.
 
+## 10. Typed text and images from the user (#117)
+
+Sources: OpenAI "Delegation and tools in GPT-Live" and the Live primary
+WebSocket reference (read 2026-11-24). Tested live by the owner on
+2026-11-24: a typed message and a pasted screenshot both reached the backend,
+which described the image correctly.
+
+- 💎 The Live voice frontend doesn't take images. Typed values and images go
+  to the **Responses backend** as user input with `response.item.create`, and
+  `response.create` asks it to answer ("appending an item alone does not
+  resume the backend"; both need Responses delegation). The backend reads the
+  image and returns text for GPT-Live to speak.
+
+```ts
+dc.send(JSON.stringify({
+  type: 'response.item.create',
+  event_id: uniqueId(),
+  item: {
+    type: 'message',
+    role: 'user',
+    content: [
+      { type: 'input_text', text: 'Typed by the user:\nWhy does this fail?' },
+      { type: 'input_image', image_url: 'data:image/jpeg;base64,…', detail: 'auto' },
+    ],
+  },
+}));
+dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
+```
+
+- 💎 The docs' image example uses a sideband WebSocket and warns that "a
+  WebRTC data channel's message limit can be smaller" for large image events.
+  ✅ The browser's data channel accepts `response.item.create` with an
+  `input_image` (a pasted screenshot, re-encoded as below), and the backend
+  sees the image (tested live 2026-11-24).
+- ❓ Message size: the limit is the peer connection's
+  `sctp.maxMessageSize`, the smaller of the browser's own (256 KiB in Chrome
+  and Safari) and the server's SDP `a=max-message-size`, which defaults to
+  64 KiB when the answer doesn't carry one. Whether OpenAI's answer sets it is
+  unknown. The app reads `pc.sctp.maxMessageSize` when it sends (capped at
+  250,000 bytes; the dev log prints it with each typed message) and sizes
+  everything to it: images are scaled and re-encoded as JPEG to fit (at most
+  180,000 characters, less on a smaller limit), and when text plus images
+  don't fit in one event, the text and each image go as separate user
+  messages, one `response.create` after all of them. Every piece is checked
+  before anything is sent.
+- Typed text starts with `Typed by the user:` so the backend can tell it from
+  other user input.
+- ❓ `response.create` while a backend response is running, or while another
+  `response.create` is on its way, may be refused (the Realtime API answers
+  `conversation_already_has_active_response`). The app adds the items at once
+  but asks for an answer only when no response runs, none was requested and
+  not yet started (its own or a tool result's), and no local function tool is
+  still running. After a response ends (`response.completed`, `.incomplete`
+  or `.failed`) it waits 400 ms: if the next response starts by itself (after
+  a tool result), that one sees the items and nothing more is sent. Input
+  added while a request was in flight gets its own request afterwards. A
+  top-level `error` clears a request in flight; after 45 s of waiting the app
+  asks anyway, so a response whose end never arrives can't hold input back.
+  If `response.create` can't be sent it tries again every 400 ms until it is
+  sent or the session ends; its own request that gets neither
+  `response.created` nor `error` within 45 s is asked again, and after 3
+  requests for the same input that were refused or got no answer it gives up
+  (a warning in the console; the items stay in the conversation for the next
+  turn).
+- ❓ Items added while a function call waits for its output land between the
+  `function_call` and its `function_call_output`; whether the backend accepts
+  that order is unknown.
+- Not handled: an `error` event about a typed item isn't tied back to it, so
+  its "You sent" card stays even if the server refused it.
+- ❓ That the backend's answer is spoken by the voice model like a delegated
+  answer, and that the user message item comes back as a `message` item with
+  `role: 'user'` (the app ignores those for the work panel).
+- 💎 Alternatives not used: `session.instructions.append` (plain text, at most
+  500 tokens, goes to the voice model and "is included in future backend
+  delegations") takes no images; `session.input` seeds text history only at
+  start.
+- If images don't work over the data channel, the documented route is a
+  sideband WebSocket to the same session, which needs a server holding the
+  key (not in the PoC), or uploading the image (`/v1/files`) and sending
+  `input_image` with a `file_id` (❓ untested, needs CORS).
+
 ## Logs of a real session from the browser's console
 
 ```JSON

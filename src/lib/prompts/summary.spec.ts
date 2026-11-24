@@ -28,4 +28,13 @@ describe('transcriptText', () => {
 			'User: Hi\n[tool save_memory done] {"a":1}\nAssistant: Hello'
 		);
 	});
+
+	it('writes what the user typed as their own line, without image previews', () => {
+		const args = {
+			text: 'The id is ABC-12',
+			images: [{ name: 'a.png', thumb: 'data:image/jpeg;base64,QQ' }]
+		};
+		const text = transcriptText([], [call({ name: 'user.input', args })]);
+		expect(text).toBe('User (typed): "The id is ABC-12" [1 image]');
+	});
 });

@@ -11,6 +11,7 @@ import {
 import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, groupTurns, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
+import { GATE_SETTLE_MS } from './response-gate';
 import { adoptOrphans, repairUnfinished } from './repair';
 import { appendNote } from '#lib/memory.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
@@ -815,6 +816,58 @@ describe('repairUnfinished', () => {
 		expect((await store.getConversation('done'))?.summaryPending).toBeUndefined();
 	});
 
+	it('keeps a cut-off conversation where the user only typed, titled from it (#117)', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'typed', projectId: 'p', startedAt: 100 });
+		await store.saveToolCall({
+			conversationId: 'typed',
+			callId: 'user-input-1',
+			name: 'user.input',
+			kind: 'function',
+			args: { text: 'Look at   this log', images: [] },
+			status: 'done',
+			label: 'You sent text',
+			startMs: 3000,
+			endMs: 3000
+		});
+		expect(await repairUnfinished(store, 1_000_000)).toBe(1);
+		expect(await store.getConversation('typed')).toMatchObject({
+			endedAt: 3100,
+			endReason: 'dropped',
+			title: 'Look at this log',
+			summaryPending: true
+		});
+	});
+
+	it('ends a cut-off conversation at input typed after the last words (#117)', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'both', projectId: 'p', startedAt: 100 });
+		await store.saveFragment({
+			conversationId: 'both',
+			seq: 0,
+			speaker: 'user',
+			startMs: 0,
+			endMs: 1000,
+			text: 'Plan the beta'
+		});
+		await store.saveToolCall({
+			conversationId: 'both',
+			callId: 'user-input-1',
+			name: 'user.input',
+			kind: 'function',
+			args: { text: 'release/2026-12', images: [] },
+			status: 'done',
+			label: 'You sent text',
+			startMs: 60_000,
+			endMs: 60_000
+		});
+		await repairUnfinished(store, 1_000_000);
+		expect(await store.getConversation('both')).toMatchObject({
+			endedAt: 60_100,
+			title: 'Plan the beta'
+		});
+	});
+
 	it('counts the usage a cut-off conversation had saved, once (#124)', async () => {
 		const store = createMemoryStore();
 		await store.saveConversation({
@@ -972,6 +1025,174 @@ describe('ConversationRecorder: mute', () => {
 		const count = l.snapshots.length;
 		l.recorder.setMuted(true);
 		expect(l.snapshots).toHaveLength(count);
+	});
+});
+
+describe('ConversationRecorder: typed text and images (#117)', () => {
+	const image = {
+		name: 'shot.png',
+		thumb: 'data:image/jpeg;base64,VA==',
+		dataUrl: 'data:image/jpeg;base64,QUJD'
+	};
+
+	it('sends text and images to the model and shows them in the work panel', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Go on.' });
+		t.tick(500);
+		expect(t.recorder.sendUserInput({ text: 'Error: ENOENT /tmp/x', images: [image] })).toEqual({
+			ok: true
+		});
+		expect(t.dc().sentTypes()).toEqual(['response.item.create', 'response.create']);
+		const item = t.dc().sent[0].item as { role: string; content: { type: string }[] };
+		expect(item.role).toBe('user');
+		expect(item.content.map((c) => c.type)).toEqual(['input_text', 'input_image']);
+		expect(t.last().toolCalls).toMatchObject([
+			{
+				name: 'user.input',
+				status: 'done',
+				label: 'You sent text and 1 image',
+				startMs: 500,
+				// Only the preview is kept, never the full image.
+				args: { text: 'Error: ENOENT /tmp/x', images: [{ name: 'shot.png', thumb: image.thumb }] }
+			}
+		]);
+		expect(JSON.stringify(t.last().toolCalls)).not.toContain(image.dataUrl);
+		// It reaches the store too, so a saved conversation shows it.
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		const saved = await t.store.listToolCalls(t.last().conversation!.id);
+		expect(saved.map((c) => c.name)).toEqual(['user.input']);
+	});
+
+	it('keeps a conversation where something was sent but nothing said', async () => {
+		const t = await live();
+		expect(t.recorder.sendUserInput({ text: 'Just the log', images: [] }).ok).toBe(true);
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		const id = t.last().conversation!.id;
+		// Titled from what was sent, as nothing was said.
+		expect(await t.store.getConversation(id)).toMatchObject({ title: 'Just the log' });
+		expect((await t.store.listToolCalls(id)).map((c) => c.name)).toEqual(['user.input']);
+	});
+
+	it('sends typed text alone, and redacts a key in what it stores but not in what it sends', async () => {
+		const t = await live();
+		const key = 'sk-' + 'c'.repeat(30);
+		expect(t.recorder.sendUserInput({ text: `use ${key}`, images: [] }).ok).toBe(true);
+		const item = t.dc().sent[0].item as { content: { text: string }[] };
+		expect(item.content[0].text).toBe(`Typed by the user:\nuse ${key}`);
+		expect(JSON.stringify(t.last().toolCalls)).not.toContain(key);
+	});
+
+	it('waits for a running backend response before asking for an answer', async () => {
+		const t = setup();
+		const waits: (() => void)[] = [];
+		const recorder = new ConversationRecorder(
+			{ ...t.deps, sleep: () => new Promise<void>((r) => waits.push(r)) },
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const event = (type: string) => t.dc().receive({ type: 'response.event', event: { type } });
+		event('response.created');
+		expect(recorder.sendUserInput({ text: 'A GitHub search is running', images: [] }).ok).toBe(
+			true
+		);
+		// The item goes in at once; the answer is asked for after the running response.
+		expect(t.dc().sentTypes()).toEqual(['response.item.create']);
+		event('response.completed');
+		// The waits: the longest-wait timer, then the settle after the response ended.
+		waits.at(-1)!();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes()).toEqual(['response.item.create', 'response.create']);
+	});
+
+	it('does not ask while a tool result is on its way; that response answers the input', async () => {
+		const t = setup();
+		const waits: { ms: number; resolve: () => void }[] = [];
+		let finishTool!: () => void;
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				sleep: (ms) => new Promise<void>((resolve) => waits.push({ ms, resolve })),
+				tools: () =>
+					createRegistry([
+						{
+							name: 'save_memory',
+							spec: saveMemoryTool({ projectId: 'p1', append: () => Promise.resolve() }).spec,
+							label: () => 'Working…',
+							run: () => new Promise((r) => (finishTool = () => r({ ok: true })))
+						}
+					])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const event = (type: string, extra: object = {}) =>
+			t.dc().receive({ type: 'response.event', event: { type, ...extra } });
+		event('response.created');
+		event('response.output_item.done', {
+			item: { type: 'function_call', call_id: 'c1', name: 'save_memory', arguments: '{}' }
+		});
+		event('response.completed');
+		// The tool still runs: typed input must not start a response yet.
+		expect(recorder.sendUserInput({ text: 'meanwhile', images: [] }).ok).toBe(true);
+		for (const w of waits.filter((w) => w.ms === GATE_SETTLE_MS)) w.resolve();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes()).toEqual(['response.item.create']);
+		finishTool();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes()).toEqual([
+			'response.item.create',
+			'response.item.create',
+			'response.create'
+		]);
+		// The result's response starts and sees the typed input: no second request.
+		event('response.created');
+		event('response.completed');
+		for (const w of waits.filter((w) => w.ms === GATE_SETTLE_MS)) w.resolve();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(
+			t
+				.dc()
+				.sentTypes()
+				.filter((x) => x === 'response.create')
+		).toHaveLength(1);
+	});
+
+	it('keeps the next words apart from the ones before the typed message', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'One.' });
+		t.recorder.sendUserInput({ text: 'x', images: [] });
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Two.' });
+		expect(t.last().fragments.map((f) => f.text)).toEqual(['One.', 'Two.']);
+	});
+
+	it('records nothing when the send fails', async () => {
+		const t = await live();
+		const huge = { ...image, dataUrl: `data:image/jpeg;base64,${'A'.repeat(300_000)}` };
+		expect(t.recorder.sendUserInput({ text: 'x', images: [huge] })).toEqual({
+			ok: false,
+			error: 'That is too large to send. Shorten the text, or send fewer or smaller images.'
+		});
+		expect(t.recorder.sendUserInput({ text: '', images: [] })).toMatchObject({ ok: false });
+		expect(t.last().toolCalls).toEqual([]);
+		expect(t.dc().sent).toEqual([]);
+	});
+
+	it('refuses before the session is live and after it ended', async () => {
+		const t = setup();
+		expect(t.recorder.sendUserInput({ text: 'x', images: [] })).toMatchObject({ ok: false });
+		const l = await live();
+		const stopping = l.recorder.stop();
+		expect(l.recorder.sendUserInput({ text: 'x', images: [] })).toMatchObject({ ok: false });
+		l.dc().receive({ type: 'session.closed' });
+		await stopping;
 	});
 });
 

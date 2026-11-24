@@ -6,6 +6,7 @@ import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
 import { REASONING_REPLY_NAME, replyResult } from '#lib/tools/reasoning-reply.ts';
+import { inputArgs, inputLabel, USER_INPUT_NAME, type SentImage } from '#lib/tools/user-input.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
 import {
 	citedSources,
@@ -74,6 +75,7 @@ export class ToolCallTracker {
 	/** Saves run in order per call, so a late "running" write never overwrites "done". */
 	private saving = Promise.resolve();
 	private readonly pending = new Set<Promise<void>>();
+	private inputs = 0;
 
 	constructor(private readonly deps: ToolCallDeps) {}
 
@@ -95,6 +97,24 @@ export class ToolCallTracker {
 			this.reply(item);
 			this.citations(item);
 		}
+	}
+
+	/** What the user typed or pasted and sent to the model (#117), shown in the work panel. */
+	recordUserInput(text: string, images: readonly SentImage[]): void {
+		const callId = `user-input-${++this.inputs}`;
+		this.add({
+			callId,
+			name: USER_INPUT_NAME,
+			kind: 'function',
+			args: inputArgs(text, images),
+			label: inputLabel(text, images.length)
+		});
+		this.update(callId, { status: 'done', endMs: this.deps.sinceStart() });
+	}
+
+	/** Function tools running now (their results will start the next response). */
+	runningFunctions(): number {
+		return this.pending.size;
 	}
 
 	/** Waits for running function tools (used before the final save), at most `timeout`. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeEnv } from './fakes';
+import { MAX_EVENT_BYTES } from './user-input';
 import { apiErrorMessage, createSession, MIC_CONSTRAINTS } from './session';
 import { LiveError, type LiveEvent, type SessionDeps } from './types';
 
@@ -169,6 +170,103 @@ describe('createSession: events and sending', () => {
 		const { session, dc } = await startedSession();
 		session.sendFunctionResult('c', 'done');
 		expect((dc.sent[0].item as { output: string }).output).toBe('done');
+	});
+
+	it('sendUserMessage adds the user message to the backend, then response.create', async () => {
+		const { session, dc } = await startedSession();
+		const image = 'data:image/jpeg;base64,QUJD';
+		expect(session.sendUserMessage({ text: 'Spell it Szőke', images: [image] })).toEqual({
+			ok: true
+		});
+		expect(dc.sent).toEqual([
+			{
+				type: 'response.item.create',
+				event_id: 'evt_1',
+				item: {
+					type: 'message',
+					role: 'user',
+					content: [
+						{ type: 'input_text', text: 'Typed by the user:\nSpell it Szőke' },
+						{ type: 'input_image', image_url: image, detail: 'auto' }
+					]
+				}
+			},
+			{ type: 'response.create', event_id: 'evt_2' }
+		]);
+	});
+
+	it('sendUserMessage sends nothing when it is not live, empty or too large', async () => {
+		const env = fakeEnv();
+		const early = createSession(options, env.deps);
+		await early.start();
+		env.pc.channels[0].open();
+		// Connecting: session.started has not arrived.
+		expect(early.sendUserMessage({ text: 'hi', images: [] })).toEqual({
+			ok: false,
+			reason: 'closed'
+		});
+
+		const { session, dc } = await startedSession();
+		expect(session.sendUserMessage({ text: ' ', images: [] })).toEqual({
+			ok: false,
+			reason: 'empty'
+		});
+		const huge = `data:image/jpeg;base64,${'A'.repeat(MAX_EVENT_BYTES)}`;
+		expect(session.sendUserMessage({ text: 'x', images: [huge] })).toEqual({
+			ok: false,
+			reason: 'too_large'
+		});
+		expect(dc.sent).toEqual([]);
+		void session.close();
+		expect(session.sendUserMessage({ text: 'late', images: [] })).toEqual({
+			ok: false,
+			reason: 'closed'
+		});
+	});
+
+	it('sendUserMessage can leave response.create to the caller', async () => {
+		const { session, dc } = await startedSession();
+		expect(session.sendUserMessage({ text: 'x', images: [] }, { respond: false })).toEqual({
+			ok: true
+		});
+		expect(dc.sentTypes()).toEqual(['response.item.create']);
+	});
+
+	it('keeps to the connection’s message size, checking every piece before sending any', async () => {
+		const env = fakeEnv();
+		const { session, dc } = await startedSession(env);
+		expect(session.maxMessageBytes()).toBe(MAX_EVENT_BYTES);
+		// No a=max-message-size in the answer: the browser allows 64 KiB.
+		Object.assign(env.pc, { sctp: { maxMessageSize: 65_536 } });
+		expect(session.maxMessageBytes()).toBe(65_536);
+		const image = (n: number) => `data:image/jpeg;base64,${'A'.repeat(n)}`;
+		expect(session.sendUserMessage({ text: 'x', images: [image(10_000), image(70_000)] })).toEqual({
+			ok: false,
+			reason: 'too_large'
+		});
+		expect(dc.sent).toEqual([]);
+		expect(session.sendUserMessage({ text: 'x', images: [image(40_000), image(40_000)] })).toEqual({
+			ok: true
+		});
+		expect(dc.sentTypes()).toEqual([
+			'response.item.create',
+			'response.item.create',
+			'response.item.create',
+			'response.create'
+		]);
+		Object.assign(env.pc, { sctp: { maxMessageSize: Infinity } });
+		expect(session.maxMessageBytes()).toBe(MAX_EVENT_BYTES);
+	});
+
+	it('reports too_large when the browser refuses a message on an open channel', async () => {
+		const { session, dc } = await startedSession();
+		dc.send = () => {
+			throw new TypeError('Message too large');
+		};
+		expect(session.sendUserMessage({ text: 'x', images: [] })).toEqual({
+			ok: false,
+			reason: 'too_large'
+		});
 	});
 
 	it('does not send when the channel is not open', async () => {

@@ -2,6 +2,7 @@
 // Owns the mic, the peer connection and the `oai-events` data channel.
 import { redactText } from '#lib/redact.ts';
 import { createDispatcher } from './dispatch';
+import { MAX_EVENT_BYTES, userMessageEvents } from './user-input';
 import {
 	LiveError,
 	type EndReason,
@@ -11,6 +12,8 @@ import {
 	type LiveSession,
 	type LiveState,
 	type PeerConnectionLike,
+	type SendMessageResult,
+	type UserMessage,
 	type DataChannelLike,
 	type SessionDeps,
 	type SessionOptions
@@ -175,6 +178,13 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			return false;
 		}
 		return true;
+	}
+
+	function maxMessageBytes(): number {
+		const size = pc?.sctp?.maxMessageSize;
+		return typeof size === 'number' && Number.isFinite(size) && size > 0
+			? Math.min(size, MAX_EVENT_BYTES)
+			: MAX_EVENT_BYTES;
 	}
 
 	async function start(): Promise<void> {
@@ -343,6 +353,31 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			// Appending the item alone doesn't resume the backend; response.create does.
 			return ok && send({ type: 'response.create' });
 		},
+		sendUserMessage(message: UserMessage, { respond = true } = {}): SendMessageResult {
+			const channel = dc;
+			if (state !== 'live' || !channel || channel.readyState !== 'open') {
+				return { ok: false, reason: 'closed' };
+			}
+			const limit = maxMessageBytes();
+			const built = userMessageEvents(message, limit);
+			if (!built.ok) {
+				const empty = !message.text.trim() && message.images.length === 0;
+				return { ok: false, reason: empty ? 'empty' : 'too_large' };
+			}
+			deps.logger.debug(`user message: ${built.events.length} item(s), limit ${limit} bytes`);
+			// The items first, then one response.create: appending alone doesn't resume the backend.
+			const events: JsonObject[] = respond
+				? [...built.events, { type: 'response.create' }]
+				: built.events;
+			for (const event of events) {
+				// Still open: the browser refused the message itself (too large after all).
+				if (!send(event)) {
+					return { ok: false, reason: channel.readyState === 'open' ? 'too_large' : 'closed' };
+				}
+			}
+			return { ok: true };
+		},
+		maxMessageBytes,
 		setMuted(value: boolean) {
 			muted = value;
 			mic?.getAudioTracks().forEach((t) => (t.enabled = !value));

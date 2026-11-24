@@ -15,6 +15,8 @@ import type {
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
+import { hasUserInput, inputTitle, type SentImage } from '#lib/tools/user-input.ts';
+import { IMAGE_BUDGET, imageBudget } from '#lib/images.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
@@ -23,6 +25,7 @@ import { conversationDelta } from '#lib/usage-totals.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
 import { Farewell } from './farewell';
+import { ResponseGate } from './response-gate';
 import { IssueBook } from './issue-cards';
 import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
@@ -46,6 +49,14 @@ export interface RecorderSnapshot {
 	/** The microphone is muted (the session stays open). */
 	muted: boolean;
 }
+
+/** What the user sent during a conversation (#117): text and images (data URLs plus previews). */
+export interface UserInput {
+	text: string;
+	images: readonly (SentImage & { dataUrl: string })[];
+}
+
+export type SendInputResult = { ok: true } | { ok: false; error: string };
 
 /** What a tool factory gets about the conversation it serves. */
 export interface ToolContext {
@@ -105,6 +116,8 @@ export class ConversationRecorder {
 	private issues: IssueBook | undefined;
 	/** Ends the conversation after a spoken goodbye, when end_session was called (#115). */
 	private farewell: Farewell | undefined;
+	/** Asks the backend to answer typed input once no response is running (#117). */
+	private gate: ResponseGate | undefined;
 	/** Kept here too, so a mute pressed before the session existed still applies. */
 	private muted = false;
 
@@ -187,6 +200,13 @@ export class ConversationRecorder {
 				end: () => void this.stop()
 			});
 			this.farewell = farewell;
+			this.gate = new ResponseGate({
+				request: () =>
+					this.session?.state === 'live' && this.session.send({ type: 'response.create' }),
+				toolsRunning: () => this.toolCalls?.runningFunctions() ?? 0,
+				warn: (m) => this.deps.warn?.(m),
+				sleep: (ms) => this.sleep(ms)
+			});
 			const registry =
 				this.deps.tools?.(project, settings, {
 					drafts,
@@ -201,7 +221,11 @@ export class ConversationRecorder {
 				sendResult: (callId, output) => {
 					const sent =
 						this.session?.state === 'live' && this.session.sendFunctionResult(callId, output);
-					if (sent) farewell.resultSent();
+					if (sent) {
+						farewell.resultSent();
+						// The result's response.create is on its way: typed input waits for it.
+						this.gate?.expect();
+					}
 					return sent;
 				},
 				save: (call) => this.deps.store.saveToolCall(call),
@@ -269,6 +293,42 @@ export class ConversationRecorder {
 		this.changed();
 	}
 
+	/**
+	 * Gives the model what the user typed or pasted, and shows it in the work panel. Fails with a
+	 * message to show when the session isn't live or the images don't fit; nothing is kept then.
+	 */
+	sendUserInput(input: UserInput): SendInputResult {
+		if (this.status !== 'live' || !this.session) {
+			return { ok: false, error: 'The conversation is not live, so nothing was sent.' };
+		}
+		// The items go in now; the answer is asked for when no response is running.
+		const sent = this.session.sendUserMessage(
+			{ text: input.text, images: input.images.map((i) => i.dataUrl) },
+			{ respond: false }
+		);
+		if (!sent.ok) {
+			const error = {
+				closed: 'Could not send: the connection is not open.',
+				too_large: 'That is too large to send. Shorten the text, or send fewer or smaller images.',
+				empty: 'Type something or paste an image first.'
+			}[sent.reason];
+			return { ok: false, error };
+		}
+		this.gate?.request();
+		// A typed message splits the speech around it, like a tool call does.
+		this.transcript?.closeTurns();
+		this.toolCalls?.recordUserInput(
+			input.text,
+			input.images.map(({ name, thumb }) => ({ name, thumb }))
+		);
+		return { ok: true };
+	}
+
+	/** The data URL budget for one pasted image on this connection. */
+	imageBudget(): number {
+		return this.session ? imageBudget(this.session.maxMessageBytes()) : IMAGE_BUDGET;
+	}
+
 	private onEvent(event: LiveEvent) {
 		switch (event.type) {
 			case 'started':
@@ -306,6 +366,7 @@ export class ConversationRecorder {
 				}
 				break;
 			case 'error':
+				this.gate?.error();
 				this.error = event.message;
 				this.changed();
 				break;
@@ -317,6 +378,7 @@ export class ConversationRecorder {
 				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
 				this.toolCalls?.handle(event.envelope);
 				this.farewell?.backendEvent(event.envelope.eventType);
+				this.gate?.backendEvent(event.envelope.eventType);
 				// An issue created through GitHub turns its draft card into a link; one created
 				// without a draft, and one the model reads, go to the issue cards.
 				if (!this.drafts?.observe(event.envelope)) this.issues?.observe(event.envelope);
@@ -359,6 +421,7 @@ export class ConversationRecorder {
 
 	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
 		this.farewell?.cancel();
+		this.gate?.cancel();
 		try {
 			await this.saveOutcome(reason, detail);
 		} finally {
@@ -391,8 +454,11 @@ export class ConversationRecorder {
 		await this.drafts?.flush();
 		await this.issues?.flush();
 		const fragments = this.transcript?.fragments ?? [];
+		// Something typed or pasted is content too, even when nothing was said (#117).
+		const calls = this.toolCalls?.list() ?? [];
+		const sentInput = hasUserInput(calls);
 
-		if (fragments.length === 0) {
+		if (fragments.length === 0 && !sentInput) {
 			// Nothing was said: don't leave an empty conversation behind. Billed seconds still
 			// count, and first: the record marks them counted, and if the tab closes before the
 			// delete, startup repair sees the mark and doesn't add them again.
@@ -416,7 +482,7 @@ export class ConversationRecorder {
 		const patch: Partial<Conversation> = {
 			endedAt: this.deps.now(),
 			endReason: reason,
-			title: titleFrom(fragments),
+			title: titleFrom(fragments) ?? inputTitle(calls),
 			...(this.usage !== undefined && { usage: this.usage }),
 			backendUsage: this.backendUsage,
 			...(reason === 'error' && { error: this.error ?? detail }),

@@ -290,6 +290,33 @@ describe('runStopHook', () => {
 		);
 		expect(a.requests).toEqual([]);
 	});
+
+	it('summarises a conversation where the user only typed (#117)', async () => {
+		const store = createMemoryStore();
+		await store.saveProject(project);
+		await store.saveConversation({ id: 'c3', projectId: 'p1', startedAt: 0, endedAt: 1 });
+		await store.saveToolCall({
+			conversationId: 'c3',
+			callId: 'user-input-1',
+			name: 'user.input',
+			kind: 'function',
+			args: { text: 'The release branch is release/2026-12', images: [] },
+			status: 'done',
+			label: 'You sent text',
+			startMs: 0
+		});
+		const a = api({
+			summary: 'Release branch named.',
+			title: 'Release branch',
+			project_memory: '',
+			global_memory_changed: false,
+			global_memory: ''
+		});
+		await runStopHook(deps(store, a.fetch), 'c3', project);
+		expect(JSON.stringify(a.requests[0].body.input)).toContain(
+			'User (typed): \\"The release branch is release/2026-12\\"'
+		);
+	});
 });
 
 describe('conversation titles', () => {

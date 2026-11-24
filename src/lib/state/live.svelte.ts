@@ -1,10 +1,17 @@
 // The active voice conversation, shared by the layout and the pages.
-import { ConversationRecorder, IDLE, type RecorderSnapshot } from '#lib/conversation/recorder.ts';
+import {
+	ConversationRecorder,
+	IDLE,
+	type RecorderSnapshot,
+	type SendInputResult,
+	type UserInput
+} from '#lib/conversation/recorder.ts';
 import { summariseRepaired, type CatchUpProgress } from '#lib/conversation/catch-up.ts';
 import { holdConversationLock, withSummaryLock } from '#lib/conversation/locks.ts';
 import { runStopHook, StopHookError, type StopHookDeps } from '#lib/conversation/stop-hook.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { apiBaseProblem } from '#lib/settings.ts';
+import { IMAGE_BUDGET } from '#lib/images.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { endSessionTool } from '#lib/tools/end-session.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
@@ -180,7 +187,7 @@ class LiveConversationState {
 				// Ended by Stop, a dropped connection or an error: show the saved state.
 				if (wasActive && !this.active) {
 					void conversations.refresh();
-					// Kept (something was said): summarise it and update memory.
+					// Kept (something was said or typed): summarise it and update memory.
 					if (s.conversation?.endedAt !== undefined) {
 						void this.summarise(recorder, s.conversation.id, settings, project);
 					}
@@ -345,6 +352,18 @@ class LiveConversationState {
 	/** Mute or unmute the microphone of the running conversation. */
 	toggleMute(): void {
 		this.recorder?.setMuted(!this.snapshot.muted);
+	}
+
+	/** Sends typed text and pasted images to the model of the running conversation (#117). */
+	sendInput(input: UserInput): SendInputResult {
+		return (
+			this.recorder?.sendUserInput(input) ?? { ok: false, error: 'There is no live conversation.' }
+		);
+	}
+
+	/** The data URL budget for one pasted image on the running conversation's connection. */
+	imageBudget(): number {
+		return this.recorder?.imageBudget() ?? IMAGE_BUDGET;
 	}
 
 	async stop(): Promise<void> {

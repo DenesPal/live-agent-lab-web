@@ -1,5 +1,6 @@
 // Types for the GPT-Live session module. UI-independent.
 import type { JsonValue, Speaker } from '#lib/store/index.ts';
+import type { UserMessage } from './user-input';
 
 export type { JsonValue, Speaker };
 
@@ -19,6 +20,11 @@ export interface BackendEnvelope {
 	/** `envelope.event.item`, when present. */
 	item?: JsonObject;
 }
+
+export type { UserMessage } from './user-input';
+
+export type SendMessageResult =
+	{ ok: true } | { ok: false; reason: 'closed' | 'too_large' | 'empty' };
 
 export type EndReason = 'stopped' | 'dropped' | 'error';
 
@@ -54,6 +60,8 @@ export interface PeerConnectionLike {
 	readonly connectionState: string;
 	readonly iceGatheringState: string;
 	readonly localDescription: { sdp: string } | null;
+	/** Gives the data channel's largest message (`maxMessageSize`, bytes) once connected. */
+	readonly sctp?: { readonly maxMessageSize: number } | null;
 	ontrack: ((ev: RTCTrackEvent) => unknown) | null;
 	onconnectionstatechange: ((ev: Event) => unknown) | null;
 	onicegatheringstatechange: ((ev: Event) => unknown) | null;
@@ -106,6 +114,17 @@ export interface LiveSession {
 	send(event: JsonObject): boolean;
 	/** Returns a function tool's result and resumes the backend. */
 	sendFunctionResult(callId: string, output: JsonValue): boolean;
+	/**
+	 * Adds what the user typed or pasted to the backend's conversation and, unless `respond` is
+	 * false, asks it to answer (docs/gpt-live-protocol.md §10). Only while live. `too_large`: a
+	 * piece doesn't fit in one data channel message, so nothing was sent.
+	 */
+	sendUserMessage(message: UserMessage, options?: { respond?: boolean }): SendMessageResult;
+	/**
+	 * The largest client event the data channel takes now, in bytes: the connection's
+	 * `sctp.maxMessageSize`, capped at `MAX_EVENT_BYTES`.
+	 */
+	maxMessageBytes(): number;
 	/**
 	 * Mutes or unmutes the microphone by disabling its track (WebRTC then sends silence).
 	 * Works before the mic is acquired too: the track starts in the requested state.
