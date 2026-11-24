@@ -81,6 +81,20 @@ describe('end_session prompts', () => {
 		expect(voice).toContain(phrase);
 	});
 
+	// #122: the voice model has no tool of its own, so saying "ending the session" ends nothing.
+	it('tells the voice model it cannot end the session itself and must hand it over', () => {
+		expect(voice).toContain('You cannot end the session yourself');
+		expect(voice).toContain('saying goodbye or "ending the session" does nothing');
+		expect(voice).toContain('hand it to the backend at once');
+		expect(voice).toContain('before you say anything about leaving');
+		expect(voice).toContain('hand it over again');
+	});
+
+	it('tells the backend to call it even after the voice model said it is ending', () => {
+		expect(backend).toContain('including when the voice assistant has already said');
+		expect(JSON.stringify(config.delegation)).toContain('Call it even if the voice assistant');
+	});
+
 	it('tells both models to ask when it is unclear', () => {
 		expect(voice).toContain('ask first');
 		expect(backend).toContain('ask "Shall I end the session?"');

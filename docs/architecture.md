@@ -523,6 +523,21 @@ Built in #14:
   stop hook runs as usual. The timings and the event order (❓
   `response.created`, then done, after the result) are not pinned against the
   live API yet.
+  **#122, why the call didn't happen:** the voice model has no tools of its
+  own. GPT-Live documents function tools only under `delegation.responses.tools`
+  (`docs/gpt-live-protocol.md` §2; OpenAI's live-delegation guide shows no
+  session-level `tools` and no voice-level function-call event), so
+  `end_session` can only be reached by the voice model handing the request to
+  the backend. In a live session it said "ending the session" itself and
+  never delegated; the user had to ask it to have the reasoning model call
+  the tool. The voice hint now says so: it can't end the session itself,
+  goodbye words do nothing, hand it to the backend at once and before saying
+  anything about leaving, and hand it over again if the user says it's still
+  open. The backend hint and tool description say to call it even if the
+  voice model has already said it is ending. That is prompt wording, not a
+  guarantee: whether the voice model now delegates reliably is not verified
+  live. A deterministic fallback (a page-side check of the user's words) was
+  not added, because it would be the phrase list this decision rules out.
 - A tool call closes the open utterances, so words after it are stored as a
   new fragment. Storage keeps the pieces; the transcript and the strip join
   one speaker's consecutive fragments into a single turn for display (#113),
