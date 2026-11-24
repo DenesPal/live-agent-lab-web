@@ -202,6 +202,7 @@ export class ConversationRecorder {
 			this.gate = new ResponseGate({
 				request: () =>
 					this.session?.state === 'live' && this.session.send({ type: 'response.create' }),
+				toolsRunning: () => this.toolCalls?.runningFunctions() ?? 0,
 				sleep: (ms) => this.sleep(ms)
 			});
 			const registry =
@@ -218,7 +219,11 @@ export class ConversationRecorder {
 				sendResult: (callId, output) => {
 					const sent =
 						this.session?.state === 'live' && this.session.sendFunctionResult(callId, output);
-					if (sent) farewell.resultSent();
+					if (sent) {
+						farewell.resultSent();
+						// The result's response.create is on its way: typed input waits for it.
+						this.gate?.expect();
+					}
 					return sent;
 				},
 				save: (call) => this.deps.store.saveToolCall(call),
@@ -302,7 +307,7 @@ export class ConversationRecorder {
 		if (!sent.ok) {
 			const error = {
 				closed: 'Could not send: the connection is not open.',
-				too_large: 'That is too large to send. Try fewer or smaller images.',
+				too_large: 'That is too large to send. Shorten the text, or send fewer or smaller images.',
 				empty: 'Type something or paste an image first.'
 			}[sent.reason];
 			return { ok: false, error };
@@ -359,6 +364,7 @@ export class ConversationRecorder {
 				}
 				break;
 			case 'error':
+				this.gate?.error();
 				this.error = event.message;
 				this.changed();
 				break;

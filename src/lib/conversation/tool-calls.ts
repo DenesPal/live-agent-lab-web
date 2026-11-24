@@ -112,6 +112,11 @@ export class ToolCallTracker {
 		this.update(callId, { status: 'done', endMs: this.deps.sinceStart() });
 	}
 
+	/** Function tools running now (their results will start the next response). */
+	runningFunctions(): number {
+		return this.pending.size;
+	}
+
 	/** Waits for running function tools (used before the final save), at most `timeout`. */
 	async settled(timeout?: Promise<void>): Promise<void> {
 		const all = (async () => {

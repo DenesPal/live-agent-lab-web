@@ -143,7 +143,7 @@ ChatGPT/Claude-like layout:
   **reasoning model**, not the voice model, which takes no images: one
   `response.item.create` user message (or one per image when together they
   exceed a data channel message), then `response.create`, held back while a
-  backend response is still running (gpt-live-protocol.md §10). Images are
+  backend response runs or is about to start (gpt-live-protocol.md §10). Images are
   scaled down and re-encoded as JPEG in the browser until each fits the
   connection's message size (`sctp.maxMessageSize`, ≤ 180,000 characters as
   a data URL). Pasted text wins over a picture of it on the same clipboard;

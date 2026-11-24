@@ -1,54 +1,110 @@
-// Asks the backend to answer what the user typed or pasted (#117) without colliding with a
-// response that is still running: `response.create` during one may be refused (❓ for
-// GPT-Live, as in the Realtime API). The items are added at once; the request waits.
+// Asks the backend to answer what the user typed or pasted (#117) without colliding with
+// another response: `response.create` while one runs or is about to start may be refused (❓ for
+// GPT-Live, as in the Realtime API). The items are added at once; only the request waits.
 import { RESPONSE_DONE_EVENTS } from '#lib/usage.ts';
 
 export interface ResponseGateDeps {
 	/** Sends `response.create`; false when it couldn't be sent. */
 	request(): boolean;
+	/** Local function tools still running: their results start the next response. */
+	toolsRunning(): number;
 	sleep(ms: number): Promise<void>;
 }
 
 /** How long after a response ends to wait for the next one (e.g. after a tool result). */
 export const GATE_SETTLE_MS = 400;
+/** Longest wait for a running or requested response before asking anyway. */
+export const GATE_MAX_WAIT_MS = 45_000;
 
 export class ResponseGate {
+	/** A backend response is running. */
 	private busy = false;
+	/** A `response.create` went out and its `response.created` hasn't arrived. */
+	private requested = false;
+	/** Typed input waits for an answer. */
 	private pending = false;
-	/** Counts started responses, so a stale wait does nothing. */
-	private started = 0;
+	/** The waiting input came while a request was in flight: that response may not see it. */
+	private pendingAfterRequest = false;
+	/** Counts state changes, so a stale wait does nothing. */
+	private epoch = 0;
+	/** Identifies the input waiting now, for its longest-wait timer. */
+	private waiting = 0;
 
 	constructor(private readonly deps: ResponseGateDeps) {}
 
-	/** New user items need an answer: now when the backend is idle, else after its response. */
+	/** New user items need an answer: now when nothing runs, else once the backend is free. */
 	request(): void {
-		if (this.busy) this.pending = true;
-		else this.deps.request();
+		const fresh = !this.pending;
+		// Input added while a request is in flight may be missed by that response.
+		if (fresh || this.requested) this.pendingAfterRequest = this.requested;
+		this.pending = true;
+		this.flush();
+		if (this.pending && fresh) this.armMaxWait(++this.waiting);
+	}
+
+	/** Something else (a tool result) sent `response.create`. */
+	expect(): void {
+		this.requested = true;
+		this.epoch++;
 	}
 
 	/** A backend event, by type. */
 	backendEvent(type: string): void {
 		if (type === 'response.created') {
 			this.busy = true;
-			this.started++;
+			this.requested = false;
+			this.epoch++;
 			// A response that starts after the items were added sees them: no extra request.
-			this.pending = false;
+			if (this.pending && !this.pendingAfterRequest) {
+				this.pending = false;
+				this.waiting++;
+			}
+			this.pendingAfterRequest = false;
 		} else if (RESPONSE_DONE_EVENTS.has(type)) {
 			this.busy = false;
-			if (!this.pending) return;
-			// A tool result may start the next response at once; that one answers the items too.
-			const mine = this.started;
-			void this.deps.sleep(GATE_SETTLE_MS).then(() => {
-				if (!this.pending || this.busy || mine !== this.started) return;
-				this.pending = false;
-				this.deps.request();
-			});
+			this.settleThenFlush();
 		}
+	}
+
+	/** A top-level error: a request in flight may have been refused. */
+	error(): void {
+		if (!this.requested) return;
+		this.requested = false;
+		this.settleThenFlush();
 	}
 
 	/** The session ended: nothing more to ask. */
 	cancel(): void {
 		this.pending = false;
-		this.started++;
+		this.epoch++;
+	}
+
+	private flush() {
+		if (!this.pending || this.busy || this.requested || this.deps.toolsRunning() > 0) return;
+		this.pending = false;
+		this.pendingAfterRequest = false;
+		this.waiting++;
+		if (this.deps.request()) this.requested = true;
+	}
+
+	/** A tool result may start the next response at once; that one answers the items too. */
+	private settleThenFlush() {
+		if (!this.pending) return;
+		const mine = ++this.epoch;
+		void this.deps.sleep(GATE_SETTLE_MS).then(() => {
+			if (mine === this.epoch) this.flush();
+		});
+	}
+
+	/** A response whose end never arrives (or a lost request) must not hold the input forever. */
+	private armMaxWait(mine: number) {
+		void this.deps.sleep(GATE_MAX_WAIT_MS).then(() => {
+			if (!this.pending || mine !== this.waiting) return;
+			this.busy = false;
+			this.requested = false;
+			this.pending = false;
+			this.pendingAfterRequest = false;
+			if (this.deps.request()) this.requested = true;
+		});
 	}
 }

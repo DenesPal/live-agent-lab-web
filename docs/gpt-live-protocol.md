@@ -340,12 +340,20 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
   before anything is sent.
 - Typed text starts with `Typed by the user:` so the backend can tell it from
   other user input.
-- ❓ `response.create` while a backend response is still running may be
-  refused (the Realtime API answers `conversation_already_has_active_response`).
-  The app adds the items at once but holds `response.create` until the
-  running response ends (`response.completed`, `.incomplete` or `.failed`),
-  then waits 400 ms: if the next response starts by itself (after a tool
-  result), that one sees the items and nothing more is sent.
+- ❓ `response.create` while a backend response is running, or while another
+  `response.create` is on its way, may be refused (the Realtime API answers
+  `conversation_already_has_active_response`). The app adds the items at once
+  but asks for an answer only when no response runs, none was requested and
+  not yet started (its own or a tool result's), and no local function tool is
+  still running. After a response ends (`response.completed`, `.incomplete`
+  or `.failed`) it waits 400 ms: if the next response starts by itself (after
+  a tool result), that one sees the items and nothing more is sent. Input
+  added while a request was in flight gets its own request afterwards. A
+  top-level `error` clears a request in flight; after 45 s of waiting the app
+  asks anyway, so a response whose end never arrives can't hold input back.
+- ❓ Items added while a function call waits for its output land between the
+  `function_call` and its `function_call_output`; whether the backend accepts
+  that order is unknown.
 - Not handled: an `error` event about a typed item isn't tied back to it, so
   its "You sent" card stays even if the server refused it.
 - ❓ That the backend's answer is spoken by the voice model like a delegated

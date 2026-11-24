@@ -196,8 +196,23 @@ describe('LiveInput (#117)', () => {
 		pasteFiles(screen.getByRole('textbox'), [screenshot('a.png')]);
 		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
 		await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
-		expect(asked).toBe(1);
+		// Once when added, once more at Send.
+		expect(asked).toBe(2);
 		expect(sent[0].images[0].dataUrl.length).toBeLessThanOrEqual(1000);
+	});
+
+	it('refuses at Send an image added before the connection allowed less, and names it', async () => {
+		let limit = 1_000_000;
+		const onsend = vi.fn(() => ({ ok: true }) as const);
+		render(LiveInput, { onsend, deps, budget: () => limit });
+		pasteFiles(screen.getByRole('textbox'), [screenshot('early.png')]);
+		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
+		limit = 5;
+		await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+		expect(onsend).not.toHaveBeenCalled();
+		expect(screen.getByRole('alert').textContent).toBe(
+			'early.png is too large for this connection. Remove it and add it again.'
+		);
 	});
 
 	it('links the error to the box and returns focus to it after a send', async () => {

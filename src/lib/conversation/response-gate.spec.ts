@@ -1,41 +1,62 @@
 import { describe, expect, it } from 'vitest';
-import { GATE_SETTLE_MS, ResponseGate } from './response-gate';
+import { GATE_MAX_WAIT_MS, GATE_SETTLE_MS, ResponseGate } from './response-gate';
 
 function setup() {
 	let requests = 0;
+	let tools = 0;
 	const waits: { ms: number; resolve: () => void }[] = [];
 	const gate = new ResponseGate({
 		request: () => {
 			requests++;
 			return true;
 		},
+		toolsRunning: () => tools,
 		sleep: (ms) => new Promise<void>((resolve) => waits.push({ ms, resolve }))
 	});
-	const settle = async () => {
-		waits.shift()?.resolve();
+	/** Ends the first pending wait of that length. */
+	const elapse = async (ms: number) => {
+		const i = waits.findIndex((w) => w.ms === ms);
+		if (i >= 0) waits.splice(i, 1)[0].resolve();
 		await Promise.resolve();
 		await Promise.resolve();
 	};
-	return { gate, requests: () => requests, waits, settle };
+	return {
+		gate,
+		requests: () => requests,
+		setTools: (n: number) => (tools = n),
+		waits,
+		elapse
+	};
 }
 
 describe('ResponseGate (#117)', () => {
-	it('asks at once when no response is running', () => {
+	it('asks at once when nothing runs', () => {
 		const t = setup();
 		t.gate.request();
 		expect(t.requests()).toBe(1);
 	});
 
-	it('waits for a running response to finish, then asks', async () => {
+	it('waits for a running response to finish, then asks once', async () => {
 		const t = setup();
 		t.gate.backendEvent('response.created');
 		t.gate.request();
 		t.gate.request();
 		expect(t.requests()).toBe(0);
 		t.gate.backendEvent('response.completed');
-		expect(t.waits.map((w) => w.ms)).toEqual([GATE_SETTLE_MS]);
-		await t.settle();
+		await t.elapse(GATE_SETTLE_MS);
 		expect(t.requests()).toBe(1);
+	});
+
+	it('sends no second request while the first is on its way, and answers both in turn', async () => {
+		const t = setup();
+		t.gate.request();
+		t.gate.request();
+		expect(t.requests()).toBe(1);
+		// The response that starts may not have seen the second message: it gets its own answer.
+		t.gate.backendEvent('response.created');
+		t.gate.backendEvent('response.completed');
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(2);
 	});
 
 	it('does not ask when the next response starts by itself (e.g. after a tool result)', async () => {
@@ -44,10 +65,26 @@ describe('ResponseGate (#117)', () => {
 		t.gate.request();
 		t.gate.backendEvent('response.completed');
 		t.gate.backendEvent('response.created');
-		await t.settle();
+		await t.elapse(GATE_SETTLE_MS);
 		t.gate.backendEvent('response.completed');
 		expect(t.requests()).toBe(0);
-		expect(t.waits).toHaveLength(0);
+	});
+
+	it('waits for running tools and for a tool result’s own request', async () => {
+		const t = setup();
+		t.setTools(1);
+		t.gate.request();
+		expect(t.requests()).toBe(0);
+		// The result went out with its own response.create.
+		t.setTools(0);
+		t.gate.expect();
+		t.gate.request();
+		expect(t.requests()).toBe(0);
+		t.gate.backendEvent('response.created');
+		t.gate.backendEvent('response.completed');
+		await t.elapse(GATE_SETTLE_MS);
+		// The second input came while the result's request was in flight.
+		expect(t.requests()).toBe(1);
 	});
 
 	it('asks after a failed or incomplete response too, but not after the session ended', async () => {
@@ -55,14 +92,48 @@ describe('ResponseGate (#117)', () => {
 		t.gate.backendEvent('response.created');
 		t.gate.request();
 		t.gate.backendEvent('response.failed');
-		await t.settle();
+		await t.elapse(GATE_SETTLE_MS);
 		expect(t.requests()).toBe(1);
 
 		t.gate.backendEvent('response.created');
 		t.gate.request();
 		t.gate.backendEvent('response.incomplete');
 		t.gate.cancel();
-		await t.settle();
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(1);
+	});
+
+	it('asks again after an error refused the request in flight', async () => {
+		const t = setup();
+		t.gate.request();
+		t.gate.request();
+		t.gate.error();
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(2);
+	});
+
+	it('asks anyway when a response never reports its end', async () => {
+		const t = setup();
+		t.gate.backendEvent('response.created');
+		t.gate.request();
+		await t.elapse(GATE_MAX_WAIT_MS);
+		expect(t.requests()).toBe(1);
+		// Not stuck afterwards either.
+		t.gate.backendEvent('response.created');
+		t.gate.backendEvent('response.completed');
+		t.gate.request();
+		expect(t.requests()).toBe(2);
+	});
+
+	it('lets an old longest-wait timer do nothing once the input was answered', async () => {
+		const t = setup();
+		t.gate.backendEvent('response.created');
+		t.gate.request();
+		t.gate.backendEvent('response.completed');
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(1);
+		t.gate.backendEvent('response.created');
+		await t.elapse(GATE_MAX_WAIT_MS);
 		expect(t.requests()).toBe(1);
 	});
 });

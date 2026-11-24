@@ -11,6 +11,7 @@ import {
 import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, groupTurns, titleFrom } from './transcript';
 import { createFragmentWriter } from './writer';
+import { GATE_SETTLE_MS } from './response-gate';
 import { adoptOrphans, repairUnfinished } from './repair';
 import { appendNote } from '#lib/memory.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
@@ -930,9 +931,65 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		// The item goes in at once; the answer is asked for after the running response.
 		expect(t.dc().sentTypes()).toEqual(['response.item.create']);
 		event('response.completed');
-		waits.shift()!();
+		// The waits: the longest-wait timer, then the settle after the response ended.
+		waits.at(-1)!();
 		await new Promise((r) => setTimeout(r, 0));
 		expect(t.dc().sentTypes()).toEqual(['response.item.create', 'response.create']);
+	});
+
+	it('does not ask while a tool result is on its way; that response answers the input', async () => {
+		const t = setup();
+		const waits: { ms: number; resolve: () => void }[] = [];
+		let finishTool!: () => void;
+		const recorder = new ConversationRecorder(
+			{
+				...t.deps,
+				sleep: (ms) => new Promise<void>((resolve) => waits.push({ ms, resolve })),
+				tools: () =>
+					createRegistry([
+						{
+							name: 'save_memory',
+							spec: saveMemoryTool({ projectId: 'p1', append: () => Promise.resolve() }).spec,
+							label: () => 'Working…',
+							run: () => new Promise((r) => (finishTool = () => r({ ok: true })))
+						}
+					])
+			},
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const event = (type: string, extra: object = {}) =>
+			t.dc().receive({ type: 'response.event', event: { type, ...extra } });
+		event('response.created');
+		event('response.output_item.done', {
+			item: { type: 'function_call', call_id: 'c1', name: 'save_memory', arguments: '{}' }
+		});
+		event('response.completed');
+		// The tool still runs: typed input must not start a response yet.
+		expect(recorder.sendUserInput({ text: 'meanwhile', images: [] }).ok).toBe(true);
+		for (const w of waits.filter((w) => w.ms === GATE_SETTLE_MS)) w.resolve();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes()).toEqual(['response.item.create']);
+		finishTool();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes()).toEqual([
+			'response.item.create',
+			'response.item.create',
+			'response.create'
+		]);
+		// The result's response starts and sees the typed input: no second request.
+		event('response.created');
+		event('response.completed');
+		for (const w of waits.filter((w) => w.ms === GATE_SETTLE_MS)) w.resolve();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(
+			t
+				.dc()
+				.sentTypes()
+				.filter((x) => x === 'response.create')
+		).toHaveLength(1);
 	});
 
 	it('keeps the next words apart from the ones before the typed message', async () => {
@@ -948,7 +1005,7 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		const huge = { ...image, dataUrl: `data:image/jpeg;base64,${'A'.repeat(300_000)}` };
 		expect(t.recorder.sendUserInput({ text: 'x', images: [huge] })).toEqual({
 			ok: false,
-			error: 'That is too large to send. Try fewer or smaller images.'
+			error: 'That is too large to send. Shorten the text, or send fewer or smaller images.'
 		});
 		expect(t.recorder.sendUserInput({ text: '', images: [] })).toMatchObject({ ok: false });
 		expect(t.last().toolCalls).toEqual([]);

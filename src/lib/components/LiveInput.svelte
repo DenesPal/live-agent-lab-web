@@ -44,7 +44,8 @@
 	let fileInput: HTMLInputElement | undefined = $state();
 	let box: HTMLTextAreaElement | null = $state(null);
 	let counter = 0;
-	const errorId = `live-input-error-${Math.random().toString(36).slice(2)}`;
+	const uid = $props.id();
+	const errorId = `${uid}-error`;
 
 	const canSend = $derived(
 		!disabled && preparing === 0 && (text.trim().length > 0 || images.length > 0)
@@ -92,6 +93,7 @@
 		if (!hasFiles(e)) return; // dropped text goes into the box as usual
 		// Never let the browser open a dropped file: that would leave the live conversation.
 		e.preventDefault();
+		if (disabled) return;
 		const files = imageFiles(e.dataTransfer?.files);
 		if (files.length === 0) {
 			error = 'Only images can be sent.';
@@ -102,6 +104,13 @@
 
 	function send() {
 		if (!canSend) return;
+		// Added before the connection said how large a message may be: it may not fit now.
+		const limit = budget();
+		const tooLarge = images.find((i) => i.dataUrl.length > limit);
+		if (tooLarge) {
+			error = `${tooLarge.name} is too large for this connection. Remove it and add it again.`;
+			return;
+		}
 		const result = onsend({
 			text,
 			images: images.map(({ name, thumb, dataUrl }) => ({ name, thumb, dataUrl }))
