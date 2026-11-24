@@ -36,7 +36,7 @@
 	} = $props();
 
 	let text = $state('');
-	let images = $state.raw<PreparedImage[]>([]);
+	let images = $state.raw<(PreparedImage & { order: number })[]>([]);
 	/** Images still being scaled. */
 	let preparing = $state(0);
 	let error = $state<string | undefined>();
@@ -61,10 +61,12 @@
 		await Promise.all(
 			files.map(async (file) => {
 				preparing++;
+				// Taken before decoding, so images keep the order they were added in.
+				const order = ++counter;
 				try {
 					const name = file.name || 'Pasted image';
-					const image = await prepareImage(file, name, `img${++counter}`, deps, budget());
-					images = [...images, image];
+					const image = await prepareImage(file, name, `img${order}`, deps, budget());
+					images = [...images, { ...image, order }].sort((a, b) => a.order - b.order);
 				} catch (e) {
 					error = e instanceof ImageError ? e.message : 'Could not read that image.';
 				} finally {

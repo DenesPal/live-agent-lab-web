@@ -1013,6 +1013,17 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		expect(saved.map((c) => c.name)).toEqual(['user.input']);
 	});
 
+	it('keeps a conversation where something was sent but nothing said', async () => {
+		const t = await live();
+		expect(t.recorder.sendUserInput({ text: 'Just the log', images: [] }).ok).toBe(true);
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		const id = t.last().conversation!.id;
+		expect(await t.store.getConversation(id)).toBeDefined();
+		expect((await t.store.listToolCalls(id)).map((c) => c.name)).toEqual(['user.input']);
+	});
+
 	it('sends typed text alone, and redacts a key in what it stores but not in what it sends', async () => {
 		const t = await live();
 		const key = 'sk-' + 'c'.repeat(30);

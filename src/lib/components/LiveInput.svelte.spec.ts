@@ -229,6 +229,38 @@ describe('LiveInput (#117)', () => {
 		);
 	});
 
+	it('keeps the order images were added in, even when a later one is ready first', async () => {
+		const gates = new Map<string, () => void>();
+		const slow: ImageDeps = {
+			open: (blob) =>
+				new Promise((resolve) => {
+					const name = (blob as File).name;
+					gates.set(name, () =>
+						resolve({
+							render: () => ({ dataUrl: `data:image/jpeg;base64,${name}`, width: 1, height: 1 }),
+							close: () => {}
+						})
+					);
+				})
+		};
+		const sent: UserInput[] = [];
+		render(LiveInput, {
+			onsend: (input: UserInput) => {
+				sent.push(input);
+				return { ok: true } as const;
+			},
+			deps: slow
+		});
+		pasteFiles(screen.getByRole('textbox'), [screenshot('first.png'), screenshot('second.png')]);
+		await waitFor(() => expect(gates.size).toBe(2));
+		gates.get('second.png')!();
+		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
+		gates.get('first.png')!();
+		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(2));
+		await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+		expect(sent[0].images.map((i) => i.name)).toEqual(['first.png', 'second.png']);
+	});
+
 	it('sends nothing while disabled', async () => {
 		const onsend = vi.fn(() => ({ ok: true }) as const);
 		render(LiveInput, { onsend, deps, disabled: true });

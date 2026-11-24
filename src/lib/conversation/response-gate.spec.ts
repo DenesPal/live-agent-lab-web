@@ -141,6 +141,55 @@ describe('ResponseGate (#117)', () => {
 		expect(t.requests()).toBe(2);
 	});
 
+	it('keeps the input waiting when the request could not be sent, and tries again', async () => {
+		let ok = false;
+		let tries = 0;
+		const waits: { ms: number; resolve: () => void }[] = [];
+		const gate = new ResponseGate({
+			request: () => {
+				tries++;
+				return ok;
+			},
+			toolsRunning: () => 0,
+			sleep: (ms) => new Promise<void>((resolve) => waits.push({ ms, resolve }))
+		});
+		gate.request();
+		expect(tries).toBe(1);
+		ok = true;
+		waits.find((w) => w.ms === GATE_SETTLE_MS)!.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(tries).toBe(2);
+		// Sent now: a response that starts takes it, nothing more is asked.
+		gate.backendEvent('response.created');
+		gate.backendEvent('response.completed');
+		expect(waits.filter((w) => w.ms === GATE_SETTLE_MS)).toHaveLength(1);
+	});
+
+	it('asks again when its own request never starts a response', async () => {
+		const t = setup();
+		t.gate.request();
+		expect(t.requests()).toBe(1);
+		await t.elapse(GATE_MAX_WAIT_MS);
+		expect(t.requests()).toBe(2);
+		// A tool result's request is not retried for typed input.
+		t.gate.backendEvent('response.created');
+		t.gate.backendEvent('response.completed');
+		t.gate.expect();
+		await t.elapse(GATE_MAX_WAIT_MS);
+		await t.elapse(GATE_MAX_WAIT_MS);
+		expect(t.requests()).toBe(2);
+	});
+
+	it('asks nothing after the session ended', async () => {
+		const t = setup();
+		t.gate.request();
+		t.gate.cancel();
+		await t.elapse(GATE_MAX_WAIT_MS);
+		t.gate.request();
+		expect(t.requests()).toBe(1);
+	});
+
 	it('asks anyway when a response never reports its end', async () => {
 		const t = setup();
 		t.gate.backendEvent('response.created');

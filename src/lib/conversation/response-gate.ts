@@ -31,6 +31,10 @@ export class ResponseGate {
 	private epoch = 0;
 	/** Identifies the input waiting now, for its longest-wait timer. */
 	private waiting = 0;
+	/** The session ended. */
+	private cancelled = false;
+	/** Identifies the request in flight, for its own longest-wait timer. */
+	private inFlight = 0;
 
 	constructor(private readonly deps: ResponseGateDeps) {}
 
@@ -48,6 +52,7 @@ export class ResponseGate {
 	expect(): void {
 		this.requested = true;
 		this.ownRequest = false;
+		this.inFlight++;
 		this.epoch++;
 	}
 
@@ -60,6 +65,7 @@ export class ResponseGate {
 			this.busy = true;
 			this.requested = false;
 			this.ownRequest = false;
+			this.inFlight++;
 			this.epoch++;
 			// A response that starts after the items were added sees them: no extra request.
 			if (this.pending && !this.pendingAfterRequest) {
@@ -77,6 +83,7 @@ export class ResponseGate {
 	error(): void {
 		if (!this.requested) return;
 		this.requested = false;
+		this.inFlight++;
 		// Our own request was refused: its input still needs an answer. If the error was about
 		// something else, the response that then starts clears this again.
 		if (this.ownRequest && !this.pending) {
@@ -90,15 +97,30 @@ export class ResponseGate {
 	/** The session ended: nothing more to ask. */
 	cancel(): void {
 		this.pending = false;
+		this.cancelled = true;
 		this.epoch++;
+		this.waiting++;
+		this.inFlight++;
 	}
 
 	private flush() {
 		if (!this.pending || this.busy || this.requested || this.deps.toolsRunning() > 0) return;
+		this.send();
+	}
+
+	/** Sends `response.create` for the waiting input; it keeps waiting until one goes out. */
+	private send() {
+		if (this.cancelled) return;
+		if (!this.deps.request()) {
+			// Not sent (e.g. the channel's buffer is full): the input still waits; try again.
+			this.settleThenFlush();
+			return;
+		}
 		this.pending = false;
 		this.pendingAfterRequest = false;
 		this.waiting++;
-		if (this.deps.request()) this.requested = this.ownRequest = true;
+		this.requested = this.ownRequest = true;
+		this.armRequestWait(++this.inFlight);
 	}
 
 	/** A tool result may start the next response at once; that one answers the items too. */
@@ -116,9 +138,22 @@ export class ResponseGate {
 			if (!this.pending || mine !== this.waiting) return;
 			this.busy = false;
 			this.requested = false;
-			this.pending = false;
-			this.pendingAfterRequest = false;
-			if (this.deps.request()) this.requested = this.ownRequest = true;
+			this.send();
+		});
+	}
+
+	/** Our own request that neither starts a response nor fails: the input waits again. */
+	private armRequestWait(mine: number) {
+		void this.deps.sleep(GATE_MAX_WAIT_MS).then(() => {
+			if (mine !== this.inFlight || !this.requested || !this.ownRequest) return;
+			this.requested = false;
+			this.ownRequest = false;
+			this.inFlight++;
+			if (!this.pending) {
+				this.pending = true;
+				this.armMaxWait(++this.waiting);
+			}
+			this.flush();
 		});
 	}
 }

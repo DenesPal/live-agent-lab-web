@@ -15,7 +15,7 @@ import type {
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
-import type { SentImage } from '#lib/tools/user-input.ts';
+import { USER_INPUT_NAME, type SentImage } from '#lib/tools/user-input.ts';
 import { IMAGE_BUDGET, imageBudget } from '#lib/images.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
@@ -453,8 +453,10 @@ export class ConversationRecorder {
 		await this.drafts?.flush();
 		await this.issues?.flush();
 		const fragments = this.transcript?.fragments ?? [];
+		// Something typed or pasted is content too, even when nothing was said (#117).
+		const sentInput = (this.toolCalls?.list() ?? []).some((c) => c.name === USER_INPUT_NAME);
 
-		if (fragments.length === 0) {
+		if (fragments.length === 0 && !sentInput) {
 			// Nothing was said: don't leave an empty conversation behind. Billed seconds still
 			// count, and first: the record marks them counted, and if the tab closes before the
 			// delete, startup repair sees the mark and doesn't add them again.
