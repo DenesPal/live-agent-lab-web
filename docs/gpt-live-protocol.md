@@ -298,8 +298,9 @@ cache-write surcharges, Batch/Flex/priority tiers.
 ## 10. Typed text and images from the user (#117)
 
 Sources: OpenAI "Delegation and tools in GPT-Live" and the Live primary
-WebSocket reference (read 2026-11-24). Nothing here has run against the real
-API yet.
+WebSocket reference (read 2026-11-24). Tested live by the owner on
+2026-11-24: a typed message and a pasted screenshot both reached the backend,
+which described the image correctly.
 
 - 💎 The Live voice frontend doesn't take images. Typed values and images go
   to the **Responses backend** as user input with `response.item.create`, and
@@ -325,8 +326,9 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
 
 - 💎 The docs' image example uses a sideband WebSocket and warns that "a
   WebRTC data channel's message limit can be smaller" for large image events.
-  ❓ Whether the browser's data channel accepts `response.item.create` with an
-  `input_image` is not documented; the app tries it.
+  ✅ The browser's data channel accepts `response.item.create` with an
+  `input_image` (a pasted screenshot, re-encoded as below), and the backend
+  sees the image (tested live 2026-11-24).
 - ❓ Message size: the limit is the peer connection's
   `sctp.maxMessageSize`, the smaller of the browser's own (256 KiB in Chrome
   and Safari) and the server's SDP `a=max-message-size`, which defaults to
