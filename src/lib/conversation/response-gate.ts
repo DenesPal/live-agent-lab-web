@@ -79,7 +79,10 @@ export class ResponseGate {
 		this.requested = false;
 		// Our own request was refused: its input still needs an answer. If the error was about
 		// something else, the response that then starts clears this again.
-		if (this.ownRequest) this.pending = true;
+		if (this.ownRequest && !this.pending) {
+			this.pending = true;
+			this.armMaxWait(++this.waiting);
+		}
 		this.ownRequest = false;
 		this.settleThenFlush();
 	}
