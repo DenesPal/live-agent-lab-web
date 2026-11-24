@@ -6,6 +6,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import CostTotals from '#lib/components/CostTotals.svelte';
+	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -299,11 +300,7 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="conversation-language">Conversation language</Label>
-					<Input
-						id="conversation-language"
-						bind:value={draft.conversationLanguage}
-						placeholder="Empty: the model decides (for example Hungarian)"
-					/>
+					<LanguageSelect id="conversation-language" bind:value={draft.conversationLanguage} />
 				</div>
 				<div class="grid gap-2">
 					<Label for="global-instructions">Global instructions</Label>
