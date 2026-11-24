@@ -941,4 +941,29 @@ describe('ConversationRecorder: end_session (#115)', () => {
 		expect(t.waits).toHaveLength(0);
 		expect(t.dc().sentTypes()).not.toContain('session.close');
 	});
+
+	// #122: the voice model said "ending the session" without handing it to the backend.
+	// A guard, not proof of the fix: words alone never close the session, and a call that
+	// comes late (when the user insists) still does. Whether the voice model now delegates on
+	// the first request rests on the prompt wording (end-session.spec.ts) and isn't verified live.
+	it('stays open after a spoken acknowledgement alone, and ends once the tool is called', async () => {
+		const t = await withEndTool();
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'End the session.' });
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Okay, ending the session.' });
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.waits).toHaveLength(0);
+		expect(t.dc().sentTypes()).not.toContain('session.close');
+		expect(t.last().status).toBe('live');
+
+		// The user points it out; this time the request reaches the backend.
+		t.dc().receive({ type: 'session.input_transcript.delta', delta: 'It is still open.' });
+		t.event('response.output_item.done', call);
+		await new Promise((r) => setTimeout(r, 0));
+		t.event('response.created');
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Bye!' });
+		t.event('response.completed', { response: { id: 'r1' } });
+		t.waits.at(-1)!();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes().at(-1)).toBe('session.close');
+	});
 });
