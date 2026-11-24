@@ -205,13 +205,15 @@ page). `ConversationRecorder` (`src/lib/conversation`) is the UI-independent
 glue between the session module and the Store: it creates the conversation on
 Start, saves each utterance as it grows (coalesced writes), and on
 Stop/drop/error saves `endedAt`, `endReason`, usage and a title from the
-first user words. A session that ends with **nothing said is deleted**, so
-failed starts (bad key) and empty Start/Stop leave no clutter.
+first user words (or, if nothing was said, from the first typed text, #117).
+A session that ends with **nothing said or typed is deleted**, so failed
+starts (bad key) and empty Start/Stop leave no clutter.
 
 Reloads and closed tabs: on `pagehide` the app sends `session.close` best
 effort without waiting. On startup, **repair** finds conversations without
-`endedAt`: empty ones are deleted, the rest are marked `dropped` ("The page
-was closed or reloaded…") with `endedAt` from the last fragment and
+`endedAt`: empty ones (nothing said or typed) are deleted, the rest are
+marked `dropped` ("The page was closed or reloaded…") with `endedAt` from the
+last fragment (or the last tool call when nothing was said) and
 `summaryPending`, so the stop hook runs for them afterwards (§6). Utterance
 writes still queued at `pagehide` can be lost (at most the last ~second). A
 tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its

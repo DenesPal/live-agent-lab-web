@@ -816,6 +816,29 @@ describe('repairUnfinished', () => {
 		expect((await store.getConversation('done'))?.summaryPending).toBeUndefined();
 	});
 
+	it('keeps a cut-off conversation where the user only typed, titled from it (#117)', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'typed', projectId: 'p', startedAt: 100 });
+		await store.saveToolCall({
+			conversationId: 'typed',
+			callId: 'user-input-1',
+			name: 'user.input',
+			kind: 'function',
+			args: { text: 'Look at   this log', images: [] },
+			status: 'done',
+			label: 'You sent text',
+			startMs: 3000,
+			endMs: 3000
+		});
+		expect(await repairUnfinished(store, 1_000_000)).toBe(1);
+		expect(await store.getConversation('typed')).toMatchObject({
+			endedAt: 3100,
+			endReason: 'dropped',
+			title: 'Look at this log',
+			summaryPending: true
+		});
+	});
+
 	it('counts the usage a cut-off conversation had saved, once (#124)', async () => {
 		const store = createMemoryStore();
 		await store.saveConversation({
@@ -1020,7 +1043,8 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		t.dc().receive({ type: 'session.closed' });
 		await stopping;
 		const id = t.last().conversation!.id;
-		expect(await t.store.getConversation(id)).toBeDefined();
+		// Titled from what was sent, as nothing was said.
+		expect(await t.store.getConversation(id)).toMatchObject({ title: 'Just the log' });
 		expect((await t.store.listToolCalls(id)).map((c) => c.name)).toEqual(['user.input']);
 	});
 

@@ -4,6 +4,7 @@ import { GATE_MAX_WAIT_MS, GATE_SETTLE_MS, ResponseGate } from './response-gate'
 function setup() {
 	let requests = 0;
 	let tools = 0;
+	const warnings: string[] = [];
 	const waits: { ms: number; resolve: () => void }[] = [];
 	const gate = new ResponseGate({
 		request: () => {
@@ -11,6 +12,7 @@ function setup() {
 			return true;
 		},
 		toolsRunning: () => tools,
+		warn: (message) => warnings.push(message),
 		sleep: (ms) => new Promise<void>((resolve) => waits.push({ ms, resolve }))
 	});
 	/** Ends the first pending wait of that length. */
@@ -25,6 +27,7 @@ function setup() {
 		requests: () => requests,
 		setTools: (n: number) => (tools = n),
 		waits,
+		warnings,
 		elapse
 	};
 }
@@ -181,12 +184,30 @@ describe('ResponseGate (#117)', () => {
 		expect(t.requests()).toBe(2);
 	});
 
+	it('gives up after three requests for one input that never start a response', async () => {
+		const t = setup();
+		t.gate.request();
+		t.gate.error();
+		await t.elapse(GATE_SETTLE_MS);
+		// Each unanswered request is asked again after the longest wait, up to the limit.
+		for (let i = 0; i < 8; i++) await t.elapse(GATE_MAX_WAIT_MS);
+		expect(t.requests()).toBe(3);
+		expect(t.waits).toHaveLength(0);
+		expect(t.warnings).toEqual([expect.stringContaining('giving up')]);
+		// New input starts counting again.
+		t.gate.request();
+		expect(t.requests()).toBe(4);
+	});
+
 	it('asks nothing after the session ended', async () => {
 		const t = setup();
 		t.gate.request();
 		t.gate.cancel();
 		await t.elapse(GATE_MAX_WAIT_MS);
 		t.gate.request();
+		// Its own longest-wait timer would reach the send: the ended session stops it.
+		await t.elapse(GATE_MAX_WAIT_MS);
+		await t.elapse(GATE_SETTLE_MS);
 		expect(t.requests()).toBe(1);
 	});
 

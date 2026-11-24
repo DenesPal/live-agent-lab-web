@@ -187,7 +187,7 @@ class LiveConversationState {
 				// Ended by Stop, a dropped connection or an error: show the saved state.
 				if (wasActive && !this.active) {
 					void conversations.refresh();
-					// Kept (something was said): summarise it and update memory.
+					// Kept (something was said or typed): summarise it and update memory.
 					if (s.conversation?.endedAt !== undefined) {
 						void this.summarise(recorder, s.conversation.id, settings, project);
 					}

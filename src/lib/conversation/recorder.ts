@@ -15,7 +15,7 @@ import type {
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
-import { USER_INPUT_NAME, type SentImage } from '#lib/tools/user-input.ts';
+import { hasUserInput, inputTitle, type SentImage } from '#lib/tools/user-input.ts';
 import { IMAGE_BUDGET, imageBudget } from '#lib/images.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
@@ -204,6 +204,7 @@ export class ConversationRecorder {
 				request: () =>
 					this.session?.state === 'live' && this.session.send({ type: 'response.create' }),
 				toolsRunning: () => this.toolCalls?.runningFunctions() ?? 0,
+				warn: (m) => this.deps.warn?.(m),
 				sleep: (ms) => this.sleep(ms)
 			});
 			const registry =
@@ -454,7 +455,8 @@ export class ConversationRecorder {
 		await this.issues?.flush();
 		const fragments = this.transcript?.fragments ?? [];
 		// Something typed or pasted is content too, even when nothing was said (#117).
-		const sentInput = (this.toolCalls?.list() ?? []).some((c) => c.name === USER_INPUT_NAME);
+		const calls = this.toolCalls?.list() ?? [];
+		const sentInput = hasUserInput(calls);
 
 		if (fragments.length === 0 && !sentInput) {
 			// Nothing was said: don't leave an empty conversation behind. Billed seconds still
@@ -480,7 +482,7 @@ export class ConversationRecorder {
 		const patch: Partial<Conversation> = {
 			endedAt: this.deps.now(),
 			endReason: reason,
-			title: titleFrom(fragments),
+			title: titleFrom(fragments) ?? inputTitle(calls),
 			...(this.usage !== undefined && { usage: this.usage }),
 			backendUsage: this.backendUsage,
 			...(reason === 'error' && { error: this.error ?? detail }),

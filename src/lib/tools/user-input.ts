@@ -62,3 +62,25 @@ export function inputTranscriptLine(args: JsonValue): string {
 	const images = n === 0 ? '' : n === 1 ? ' [1 image]' : ` [${n} images]`;
 	return `User (typed): ${JSON.stringify(input.text)}${images}`;
 }
+
+/** Whether any of these calls is something the user sent: then the conversation has content. */
+export function hasUserInput(calls: readonly { name: string }[]): boolean {
+	return calls.some((c) => c.name === USER_INPUT_NAME);
+}
+
+/** A title from the first thing the user sent, for a conversation where nothing was said. */
+export function inputTitle(
+	calls: readonly { name: string; args: JsonValue }[],
+	max = 60
+): string | undefined {
+	for (const call of calls) {
+		if (call.name !== USER_INPUT_NAME) continue;
+		const input = readInput(call.args);
+		if (!input) continue;
+		const text = input.text.trim().replace(/\s+/g, ' ');
+		if (text) return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+		const n = input.images.length;
+		return n === 1 ? 'Sent an image' : `Sent ${n} images`;
+	}
+	return undefined;
+}

@@ -351,6 +351,12 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
   added while a request was in flight gets its own request afterwards. A
   top-level `error` clears a request in flight; after 45 s of waiting the app
   asks anyway, so a response whose end never arrives can't hold input back.
+  If `response.create` can't be sent it tries again every 400 ms until it is
+  sent or the session ends; its own request that gets neither
+  `response.created` nor `error` within 45 s is asked again, and after 3
+  requests for the same input that were refused or got no answer it gives up
+  (a warning in the console; the items stay in the conversation for the next
+  turn).
 - ❓ Items added while a function call waits for its output land between the
   `function_call` and its `function_call_output`; whether the backend accepts
   that order is unknown.

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	hasUserInput,
+	inputTitle,
 	INPUT_TEXT_LIMIT,
 	inputArgs,
 	inputLabel,
@@ -29,6 +31,25 @@ describe('user input records', () => {
 		expect(inputLabel('hi', 0)).toBe('You sent text');
 		expect(inputLabel('', 1)).toBe('You sent 1 image');
 		expect(inputLabel('hi', 3)).toBe('You sent text and 3 images');
+	});
+
+	it('titles a conversation from the first thing sent', () => {
+		const call = (args: ReturnType<typeof inputArgs>, name = 'user.input') => ({ name, args });
+		expect(inputTitle([call({}, 'web_search'), call(inputArgs('  a\n b ', []))])).toBe('a b');
+		expect(
+			inputTitle([
+				call(
+					inputArgs('', [
+						{ name: 'x', thumb },
+						{ name: 'y', thumb }
+					])
+				)
+			])
+		).toBe('Sent 2 images');
+		expect(inputTitle([call(inputArgs('x'.repeat(80), []))])).toHaveLength(60);
+		expect(inputTitle([])).toBeUndefined();
+		expect(hasUserInput([{ name: 'user.input' }])).toBe(true);
+		expect(hasUserInput([{ name: 'reasoning.reply' }])).toBe(false);
 	});
 
 	it('reads stored data defensively', () => {

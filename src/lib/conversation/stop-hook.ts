@@ -1,6 +1,7 @@
 // The stop hook (#15): after a conversation ends with a transcript, one
 // Responses API call writes a summary and the new memory documents, which are
 // applied automatically (docs/architecture.md §6).
+import { hasUserInput } from '#lib/tools/user-input.ts';
 import { apiErrorMessage } from '#lib/live/index.ts';
 import { mergeMemory } from '#lib/memory.ts';
 import {
@@ -265,7 +266,10 @@ export async function runStopHook(
 		store.getMemory(GLOBAL_MEMORY),
 		store.getMemory(project.id)
 	]);
-	if (fragments.length === 0) throw new StopHookError('Nothing to summarise.');
+	// Something typed or pasted counts too (#117): it is in the transcript as a "User (typed)" line.
+	if (fragments.length === 0 && !hasUserInput(toolCalls)) {
+		throw new StopHookError('Nothing to summarise.');
+	}
 
 	let response: Response;
 	try {

@@ -3,6 +3,7 @@
 // the stop hook runs for them afterwards (#33, `catch-up.ts`). Conversations
 // still live in another tab (`isLive`) are left alone.
 import { conversationDelta } from '#lib/usage-totals.ts';
+import { hasUserInput, inputTitle } from '#lib/tools/user-input.ts';
 import { titleFrom } from './transcript';
 import type { Store, UsageDelta } from '#lib/store/index.ts';
 
@@ -25,7 +26,9 @@ export async function repairUnfinished(
 	for (const c of await store.listConversations()) {
 		if (c.endedAt !== undefined || isLive(c.id)) continue;
 		const fragments = await store.listFragments(c.id);
-		if (fragments.length === 0) {
+		const calls = await store.listToolCalls(c.id);
+		// Something typed or pasted is content too, even when nothing was said (#117).
+		if (fragments.length === 0 && !hasUserInput(calls)) {
 			// Seconds a silent session was billed still count, as when it ends normally (#124).
 			// Counted first, marking the record; if the count fails the record stays for the next
 			// startup, and a delete that fails after it can't count them twice.
@@ -33,9 +36,13 @@ export async function repairUnfinished(
 			if (billed && !(await count(store, billed, now, c.id))) continue;
 			await store.deleteConversation(c.id);
 		} else {
-			const last = fragments.reduce((m, f) => Math.max(m, f.endMs), 0);
+			// Only typed input and no speech: end at the last tool call (typed input or a call it led to).
+			const last =
+				fragments.length > 0
+					? fragments.reduce((m, f) => Math.max(m, f.endMs), 0)
+					: calls.reduce((m, call) => Math.max(m, call.endMs ?? call.startMs), 0);
 			// Calls in flight at the reload will never report back.
-			for (const call of await store.listToolCalls(c.id)) {
+			for (const call of calls) {
 				if (call.status !== 'running') continue;
 				await store.saveToolCall({
 					...call,
@@ -48,7 +55,7 @@ export async function repairUnfinished(
 				endedAt: Math.min(now, c.startedAt + last),
 				endReason: 'dropped',
 				error: 'The page was closed or reloaded during the conversation.',
-				title: c.title ?? titleFrom(fragments),
+				title: c.title ?? titleFrom(fragments) ?? inputTitle(calls),
 				summaryPending: true
 			};
 			// Its usage was saved as it arrived; count it once (#124) before it counts as ended,

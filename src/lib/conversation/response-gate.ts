@@ -6,6 +6,7 @@ import { RESPONSE_DONE_EVENTS } from '#lib/usage.ts';
 export interface ResponseGateDeps {
 	/** Sends `response.create`; false when it couldn't be sent. */
 	request(): boolean;
+	warn?(message: string): void;
 	/** Local function tools still running: their results start the next response. */
 	toolsRunning(): number;
 	sleep(ms: number): Promise<void>;
@@ -15,6 +16,8 @@ export interface ResponseGateDeps {
 export const GATE_SETTLE_MS = 400;
 /** Longest wait for a running or requested response before asking anyway. */
 export const GATE_MAX_WAIT_MS = 45_000;
+/** Requests sent for one input before giving up (refused, or never started). */
+export const GATE_MAX_ATTEMPTS = 3;
 
 export class ResponseGate {
 	/** A backend response is running. */
@@ -33,6 +36,8 @@ export class ResponseGate {
 	private waiting = 0;
 	/** The session ended. */
 	private cancelled = false;
+	/** Requests sent for the input waiting now. */
+	private attempts = 0;
 	/** Identifies the request in flight, for its own longest-wait timer. */
 	private inFlight = 0;
 
@@ -41,6 +46,7 @@ export class ResponseGate {
 	/** New user items need an answer: now when nothing runs, else once the backend is free. */
 	request(): void {
 		const fresh = !this.pending;
+		if (fresh) this.attempts = 0;
 		// Input added while a request is in flight may be missed by that response.
 		if (fresh || this.requested) this.pendingAfterRequest = this.requested;
 		this.pending = true;
@@ -63,6 +69,7 @@ export class ResponseGate {
 			this.error();
 		} else if (type === 'response.created') {
 			this.busy = true;
+			this.attempts = 0;
 			this.requested = false;
 			this.ownRequest = false;
 			this.inFlight++;
@@ -111,6 +118,15 @@ export class ResponseGate {
 	/** Sends `response.create` for the waiting input; it keeps waiting until one goes out. */
 	private send() {
 		if (this.cancelled) return;
+		if (this.attempts >= GATE_MAX_ATTEMPTS) {
+			// Refused or unanswered every time: stop asking. The input stays in the backend's
+			// conversation, so the next response sees it.
+			this.deps.warn?.(`no response started after ${this.attempts} requests; giving up`);
+			this.pending = false;
+			this.pendingAfterRequest = false;
+			this.waiting++;
+			return;
+		}
 		if (!this.deps.request()) {
 			// Not sent (e.g. the channel's buffer is full): the input still waits; try again.
 			this.settleThenFlush();
@@ -120,6 +136,7 @@ export class ResponseGate {
 		this.pendingAfterRequest = false;
 		this.waiting++;
 		this.requested = this.ownRequest = true;
+		this.attempts++;
 		this.armRequestWait(++this.inFlight);
 	}
 
