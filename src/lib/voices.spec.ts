@@ -5,6 +5,8 @@ describe('voiceOptions', () => {
 	it('lists the built-in voices without duplicates', () => {
 		expect(new Set(VOICES).size).toBe(VOICES.length);
 		expect(VOICES).toContain('marin');
+		expect(VOICES).toContain('willow');
+		expect(VOICES).toHaveLength(38);
 		expect(voiceOptions('').voices).toEqual(VOICES);
 	});
 
@@ -16,7 +18,7 @@ describe('voiceOptions', () => {
 	});
 
 	it('keeps a voice that is not in the list', () => {
-		expect(voiceOptions('willow').current).toBe('willow');
-		expect(voiceOptions(' willow ').current).toBe('willow');
+		expect(voiceOptions('my-voice').current).toBe('my-voice');
+		expect(voiceOptions(' my-voice ').current).toBe('my-voice');
 	});
 });

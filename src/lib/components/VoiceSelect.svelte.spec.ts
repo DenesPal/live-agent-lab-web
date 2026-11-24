@@ -43,9 +43,9 @@ describe('VoiceSelect', () => {
 	});
 
 	it('keeps a saved voice that is not in the list, selected and marked', () => {
-		const { container } = render(VoiceSelect, { ...base, value: 'willow' });
-		expect(options(container)[1]).toBe('willow (not in the list)');
-		expect(select(container).value).toBe('willow');
+		const { container } = render(VoiceSelect, { ...base, value: 'my-voice' });
+		expect(options(container)[1]).toBe('my-voice (not in the list)');
+		expect(select(container).value).toBe('my-voice');
 	});
 
 	it('sets the value to what is typed in the "Other" field', async () => {
@@ -62,8 +62,8 @@ describe('VoiceSelect', () => {
 		select(container).value = '(other)';
 		await fireEvent.change(select(container));
 		await tick();
-		await fireEvent.input(getByLabelText('Voice: voice id'), { target: { value: 'willow' } });
-		expect(bound.value).toBe('willow');
+		await fireEvent.input(getByLabelText('Voice: voice id'), { target: { value: 'my-voice' } });
+		expect(bound.value).toBe('my-voice');
 		expect(select(container).value).toBe('(other)');
 	});
 

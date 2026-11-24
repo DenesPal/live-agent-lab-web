@@ -1,21 +1,50 @@
-// The built-in voices offered in the Voice dropdown. Pure and UI-independent.
+// The built-in GPT-Live voices offered in the Voice dropdown. Pure and UI-independent.
 
 /**
- * The voice ids OpenAI documents for its Realtime voices (guides/realtime-conversations).
- * No page lists the GPT-Live voices separately, so this is the documented set, not a verified
- * GPT-Live list: the dropdown also offers "Other" for any id not here, and keeps a saved one.
+ * The built-in voice ids of a GPT-Live session (`session.audio.output.voice` in the live
+ * `create` API reference, in the order it lists them). `marin` is the API's default. A custom
+ * voice is a different shape (an object with an id) and is not offered here; "Other" in the
+ * dropdown takes any id that isn't listed, and a saved one is kept.
  */
 export const VOICES: readonly string[] = [
-	'marin',
-	'cedar',
 	'alloy',
 	'ash',
 	'ballad',
+	'beacon',
+	'bossa',
+	'brise',
+	'calandria',
+	'cedar',
+	'cinder',
+	'compas',
 	'coral',
+	'delta',
+	'destello',
 	'echo',
+	'flitz',
+	'gleam',
+	'halo',
+	'harema',
+	'hornero',
+	'juni',
+	'luciernaga',
+	'marin',
+	'meridian',
+	'nira',
+	'noeul',
+	'nuri',
+	'pearl',
+	'quartz',
+	'ripple',
 	'sage',
+	'shida',
 	'shimmer',
-	'verse'
+	'sillage',
+	'stone',
+	'tempo',
+	'verse',
+	'vesper',
+	'willow'
 ];
 
 export interface VoiceOptions {
