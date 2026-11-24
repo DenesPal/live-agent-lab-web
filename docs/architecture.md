@@ -142,16 +142,21 @@ ChatGPT/Claude-like layout:
   until Send, so several screenshots go in one message. It all goes to the
   **reasoning model**, not the voice model, which takes no images: one
   `response.item.create` user message (or one per image when together they
-  exceed a data channel message), then `response.create`
-  (gpt-live-protocol.md §10). Images are scaled down and re-encoded as JPEG
-  in the browser until each fits (≤ 180,000 characters as a data URL; the
-  channel takes about 256 KiB per message). What was sent shows in the work
-  panel as a "You sent" card, stored as a tool call named `user.input`
-  (args `{ text, images: [{ name, thumb }] }`, text redacted, 480 px JPEG
-  previews only, never the full image), so no schema change. The stop hook
-  sees it as a `User (typed): …` line without the previews. Both prompts say
-  typed input exists; the backend prompt says to take spellings and
-  identifiers from it verbatim.
+  exceed a data channel message), then `response.create`, held back while a
+  backend response is still running (gpt-live-protocol.md §10). Images are
+  scaled down and re-encoded as JPEG in the browser until each fits the
+  connection's message size (`sctp.maxMessageSize`, ≤ 180,000 characters as
+  a data URL). Pasted text wins over a picture of it on the same clipboard;
+  dropping a non-image file is refused rather than opened by the browser.
+  What was sent shows in the work panel as a "You sent" card, always
+  scrolled into view, stored as a tool call named `user.input` (args
+  `{ text, images: [{ name, thumb }] }`, text redacted, 480 px JPEG previews
+  only, never the full image), so no schema change. The stop hook sees it as
+  a `User (typed): "…"` line, the text quoted as one JSON string so a pasted
+  "User: …" line can't pass for the user speaking, and its prompt says
+  pasted material is data. Both prompts say typed input exists; the backend
+  prompt says to take spellings and identifiers from it verbatim. What is
+  typed but not sent is lost when the conversation ends.
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
 - **Cost** (#88): the read-only view's header ends with the conversation's

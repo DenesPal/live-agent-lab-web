@@ -13,7 +13,9 @@ describe('userMessageEvents', () => {
 					item: {
 						type: 'message',
 						role: 'user',
-						content: [{ type: 'input_text', text: 'The repo is svelte-gpt-live' }]
+						content: [
+							{ type: 'input_text', text: 'Typed by the user:\nThe repo is svelte-gpt-live' }
+						]
 					}
 				}
 			]
@@ -34,7 +36,7 @@ describe('userMessageEvents', () => {
 				type: 'message',
 				role: 'user',
 				content: [
-					{ type: 'input_text', text: 'Why does this fail?' },
+					{ type: 'input_text', text: 'Typed by the user:\nWhy does this fail?' },
 					{ type: 'input_image', image_url: image(10), detail: 'auto' },
 					{ type: 'input_image', image_url: image(20), detail: 'auto' }
 				]
@@ -56,9 +58,18 @@ describe('userMessageEvents', () => {
 		const contents = result.events.map(
 			(e) => (e.item as { content: { type: string; text?: string }[] }).content
 		);
-		expect(contents[0]).toEqual([{ type: 'input_text', text: 'Both screens' }]);
+		expect(contents[0]).toEqual([{ type: 'input_text', text: 'Typed by the user:\nBoth screens' }]);
 		expect(contents[1][0].text).toBe('Image 1 of 2, pasted by the user:');
 		expect(contents[2][1].type).toBe('input_image');
+	});
+
+	it('splits and checks against a smaller limit when the connection has one', () => {
+		const limit = 65_536;
+		const result = userMessageEvents({ text: 'x', images: [image(40_000), image(40_000)] }, limit);
+		expect(result.ok && result.events).toHaveLength(3);
+		expect(userMessageEvents({ text: 'x', images: [image(70_000)] }, limit)).toEqual({
+			ok: false
+		});
 	});
 
 	it('fails when one image alone is too large, or there is nothing to send', () => {

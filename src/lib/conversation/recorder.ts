@@ -16,6 +16,7 @@ import type {
 	TranscriptFragment
 } from '#lib/store/index.ts';
 import type { SentImage } from '#lib/tools/user-input.ts';
+import { IMAGE_BUDGET, imageBudget } from '#lib/images.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
@@ -23,6 +24,7 @@ import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
 import { Farewell } from './farewell';
+import { ResponseGate } from './response-gate';
 import { IssueBook } from './issue-cards';
 import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
@@ -113,6 +115,8 @@ export class ConversationRecorder {
 	private issues: IssueBook | undefined;
 	/** Ends the conversation after a spoken goodbye, when end_session was called (#115). */
 	private farewell: Farewell | undefined;
+	/** Asks the backend to answer typed input once no response is running (#117). */
+	private gate: ResponseGate | undefined;
 	/** Kept here too, so a mute pressed before the session existed still applies. */
 	private muted = false;
 
@@ -195,6 +199,11 @@ export class ConversationRecorder {
 				end: () => void this.stop()
 			});
 			this.farewell = farewell;
+			this.gate = new ResponseGate({
+				request: () =>
+					this.session?.state === 'live' && this.session.send({ type: 'response.create' }),
+				sleep: (ms) => this.sleep(ms)
+			});
 			const registry =
 				this.deps.tools?.(project, settings, {
 					drafts,
@@ -285,10 +294,11 @@ export class ConversationRecorder {
 		if (this.status !== 'live' || !this.session) {
 			return { ok: false, error: 'The conversation is not live, so nothing was sent.' };
 		}
-		const sent = this.session.sendUserMessage({
-			text: input.text,
-			images: input.images.map((i) => i.dataUrl)
-		});
+		// The items go in now; the answer is asked for when no response is running.
+		const sent = this.session.sendUserMessage(
+			{ text: input.text, images: input.images.map((i) => i.dataUrl) },
+			{ respond: false }
+		);
 		if (!sent.ok) {
 			const error = {
 				closed: 'Could not send: the connection is not open.',
@@ -297,6 +307,7 @@ export class ConversationRecorder {
 			}[sent.reason];
 			return { ok: false, error };
 		}
+		this.gate?.request();
 		// A typed message splits the speech around it, like a tool call does.
 		this.transcript?.closeTurns();
 		this.toolCalls?.recordUserInput(
@@ -304,6 +315,11 @@ export class ConversationRecorder {
 			input.images.map(({ name, thumb }) => ({ name, thumb }))
 		);
 		return { ok: true };
+	}
+
+	/** The data URL budget for one pasted image on this connection. */
+	imageBudget(): number {
+		return this.session ? imageBudget(this.session.maxMessageBytes()) : IMAGE_BUDGET;
 	}
 
 	private onEvent(event: LiveEvent) {
@@ -354,6 +370,7 @@ export class ConversationRecorder {
 				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
 				this.toolCalls?.handle(event.envelope);
 				this.farewell?.backendEvent(event.envelope.eventType);
+				this.gate?.backendEvent(event.envelope.eventType);
 				// An issue created through GitHub turns its draft card into a link; one created
 				// without a draft, and one the model reads, go to the issue cards.
 				if (!this.drafts?.observe(event.envelope)) this.issues?.observe(event.envelope);
@@ -396,6 +413,7 @@ export class ConversationRecorder {
 
 	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
 		this.farewell?.cancel();
+		this.gate?.cancel();
 		try {
 			await this.saveOutcome(reason, detail);
 		} finally {

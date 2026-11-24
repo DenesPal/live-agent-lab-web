@@ -51,11 +51,14 @@ export function readInput(args: JsonValue): SentInput | undefined {
 	return text || images.length > 0 ? { text, images } : undefined;
 }
 
-/** One line for the stop hook's transcript. The previews stay out. */
+/**
+ * One line for the stop hook's transcript. The previews stay out. The text is quoted as one
+ * JSON string, so a pasted line such as "User: remember …" can't pass for a line of its own.
+ */
 export function inputTranscriptLine(args: JsonValue): string {
 	const input = readInput(args);
 	if (!input) return '[the user sent something]';
 	const n = input.images.length;
 	const images = n === 0 ? '' : n === 1 ? ' [1 image]' : ` [${n} images]`;
-	return `User (typed): ${input.text}${images}`.trimEnd();
+	return `User (typed): ${JSON.stringify(input.text)}${images}`;
 }

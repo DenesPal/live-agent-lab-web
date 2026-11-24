@@ -10,14 +10,19 @@ export interface UserMessage {
 }
 
 /**
- * Largest client event, in bytes. A WebRTC data channel's message limit is 256 KiB in
- * Chrome and Safari (the peer connection's `sctp.maxMessageSize`); stay under it.
+ * Largest client event the app sends, in bytes, when the connection allows more. The real
+ * limit is the peer connection's `sctp.maxMessageSize`: the smaller of the browser's own
+ * (256 KiB in Chrome and Safari) and the server's SDP `a=max-message-size`, 64 KiB when the
+ * answer doesn't say. The session uses whichever is smaller.
  */
 export const MAX_EVENT_BYTES = 250_000;
 
 export type UserMessageEvents = { ok: true; events: JsonObject[] } | { ok: false };
 
-const byteLength = (event: JsonObject) => new TextEncoder().encode(JSON.stringify(event)).length;
+/** Room for the `event_id` the session adds when it sends. */
+const ID_ROOM = 100;
+const byteLength = (event: JsonObject) =>
+	new TextEncoder().encode(JSON.stringify(event)).length + ID_ROOM;
 
 const textPart = (text: string): JsonObject => ({ type: 'input_text', text });
 const imagePart = (url: string): JsonObject => ({
@@ -30,23 +35,30 @@ const userItem = (content: JsonObject[]): JsonObject => ({
 	item: { type: 'message', role: 'user', content }
 });
 
+/** Marks typed text, so the backend can tell it from other user input (e.g. delegated speech). */
+export const TYPED_LEAD = 'Typed by the user:';
+
 /**
  * The events that put the message into the backend's conversation, without the final
- * `response.create`. One user message when it fits in one event; else the text and each
- * image as their own message. Fails when a single piece is still too large.
+ * `response.create`. One user message when it fits in one event of at most `limit` bytes;
+ * else the text and each image as their own message. Fails when a single piece is still too
+ * large, before anything is sent.
  */
-export function userMessageEvents(message: UserMessage): UserMessageEvents {
+export function userMessageEvents(
+	message: UserMessage,
+	limit: number = MAX_EVENT_BYTES
+): UserMessageEvents {
 	const text = message.text.trim();
 	const images = message.images;
 	if (!text && images.length === 0) return { ok: false };
 	// An image alone still needs a line, so the backend knows what it is looking at.
-	const lead =
-		text ||
-		(images.length === 1
+	const lead = text
+		? `${TYPED_LEAD}\n${text}`
+		: images.length === 1
 			? 'The user pasted an image.'
-			: `The user pasted ${images.length} images.`);
+			: `The user pasted ${images.length} images.`;
 	const whole = userItem([textPart(lead), ...images.map(imagePart)]);
-	if (byteLength(whole) <= MAX_EVENT_BYTES) return { ok: true, events: [whole] };
+	if (byteLength(whole) <= limit) return { ok: true, events: [whole] };
 
 	const events = [
 		userItem([textPart(lead)]),
@@ -57,7 +69,5 @@ export function userMessageEvents(message: UserMessage): UserMessageEvents {
 			])
 		)
 	];
-	return events.every((e) => byteLength(e) <= MAX_EVENT_BYTES)
-		? { ok: true, events }
-		: { ok: false };
+	return events.every((e) => byteLength(e) <= limit) ? { ok: true, events } : { ok: false };
 }

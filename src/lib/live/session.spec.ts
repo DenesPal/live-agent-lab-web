@@ -186,7 +186,7 @@ describe('createSession: events and sending', () => {
 					type: 'message',
 					role: 'user',
 					content: [
-						{ type: 'input_text', text: 'Spell it Szőke' },
+						{ type: 'input_text', text: 'Typed by the user:\nSpell it Szőke' },
 						{ type: 'input_image', image_url: image, detail: 'auto' }
 					]
 				}
@@ -221,6 +221,51 @@ describe('createSession: events and sending', () => {
 		expect(session.sendUserMessage({ text: 'late', images: [] })).toEqual({
 			ok: false,
 			reason: 'closed'
+		});
+	});
+
+	it('sendUserMessage can leave response.create to the caller', async () => {
+		const { session, dc } = await startedSession();
+		expect(session.sendUserMessage({ text: 'x', images: [] }, { respond: false })).toEqual({
+			ok: true
+		});
+		expect(dc.sentTypes()).toEqual(['response.item.create']);
+	});
+
+	it('keeps to the connection’s message size, checking every piece before sending any', async () => {
+		const env = fakeEnv();
+		const { session, dc } = await startedSession(env);
+		expect(session.maxMessageBytes()).toBe(MAX_EVENT_BYTES);
+		// No a=max-message-size in the answer: the browser allows 64 KiB.
+		Object.assign(env.pc, { sctp: { maxMessageSize: 65_536 } });
+		expect(session.maxMessageBytes()).toBe(65_536);
+		const image = (n: number) => `data:image/jpeg;base64,${'A'.repeat(n)}`;
+		expect(session.sendUserMessage({ text: 'x', images: [image(10_000), image(70_000)] })).toEqual({
+			ok: false,
+			reason: 'too_large'
+		});
+		expect(dc.sent).toEqual([]);
+		expect(session.sendUserMessage({ text: 'x', images: [image(40_000), image(40_000)] })).toEqual({
+			ok: true
+		});
+		expect(dc.sentTypes()).toEqual([
+			'response.item.create',
+			'response.item.create',
+			'response.item.create',
+			'response.create'
+		]);
+		Object.assign(env.pc, { sctp: { maxMessageSize: Infinity } });
+		expect(session.maxMessageBytes()).toBe(MAX_EVENT_BYTES);
+	});
+
+	it('reports too_large when the browser refuses a message on an open channel', async () => {
+		const { session, dc } = await startedSession();
+		dc.send = () => {
+			throw new TypeError('Message too large');
+		};
+		expect(session.sendUserMessage({ text: 'x', images: [] })).toEqual({
+			ok: false,
+			reason: 'too_large'
 		});
 	});
 

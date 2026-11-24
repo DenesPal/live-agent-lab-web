@@ -6,8 +6,15 @@ import LiveInput from './LiveInput.svelte';
 
 /** jsdom has no canvas: "renders" to a data URL naming the edge, so the sent image is known. */
 const deps: ImageDeps = {
-	render: (_blob, edge) =>
-		Promise.resolve({ dataUrl: `data:image/jpeg;base64,E${edge}`, width: edge, height: edge })
+	open: () =>
+		Promise.resolve({
+			render: (edge: number) => ({
+				dataUrl: `data:image/jpeg;base64,E${edge}`,
+				width: edge,
+				height: edge
+			}),
+			close: () => {}
+		})
 };
 
 function setup(result: SendInputResult = { ok: true }) {
@@ -25,9 +32,11 @@ function setup(result: SendInputResult = { ok: true }) {
 const screenshot = (name = '') => new File(['png'], name, { type: 'image/png' });
 
 /** A paste event carrying files, as the browser builds it for a screenshot. */
-function pasteFiles(target: HTMLElement, files: File[]) {
+function pasteFiles(target: HTMLElement, files: File[], plain = '') {
 	const event = new Event('paste', { bubbles: true, cancelable: true });
-	Object.defineProperty(event, 'clipboardData', { value: { files } });
+	Object.defineProperty(event, 'clipboardData', {
+		value: { files, getData: (type: string) => (type === 'text/plain' ? plain : '') }
+	});
 	target.dispatchEvent(event);
 	return event;
 }
@@ -122,11 +131,86 @@ describe('LiveInput (#117)', () => {
 	});
 
 	it('shows an image that cannot be read as an error', async () => {
-		const failing: ImageDeps = { render: () => Promise.reject(new Error('decode')) };
+		const failing: ImageDeps = { open: () => Promise.reject(new Error('decode')) };
 		render(LiveInput, { onsend: () => ({ ok: true }), deps: failing });
 		pasteFiles(screen.getByRole('textbox'), [screenshot('bad.png')]);
 		await waitFor(() =>
 			expect(screen.getByRole('alert').textContent).toBe('Could not read bad.png as an image.')
+		);
+	});
+
+	it('pastes text as text when the clipboard also carries a picture of it', () => {
+		const t = setup();
+		const event = pasteFiles(t.box, [screenshot()], 'A1: build-42');
+		expect(event.defaultPrevented).toBe(false);
+		expect(screen.queryAllByRole('img')).toHaveLength(0);
+	});
+
+	/** A drop event carrying files. */
+	function drop(target: Element, files: File[]) {
+		const event = new Event('drop', { bubbles: true, cancelable: true });
+		Object.defineProperty(event, 'dataTransfer', { value: { files, types: ['Files'] } });
+		target.dispatchEvent(event);
+		return event;
+	}
+
+	it('takes dropped images, and keeps the browser from opening other dropped files', async () => {
+		const t = setup();
+		const zone = t.container.querySelector('.live-input')!;
+		const pdf = drop(zone, [new File(['%PDF'], 'spec.pdf', { type: 'application/pdf' })]);
+		expect(pdf.defaultPrevented).toBe(true);
+		await waitFor(() =>
+			expect(screen.getByRole('alert').textContent).toBe('Only images can be sent.')
+		);
+		expect(drop(zone, [screenshot('drop.png')]).defaultPrevented).toBe(true);
+		await waitFor(() => expect(screen.getByRole('img', { name: 'drop.png' })).toBeTruthy());
+	});
+
+	it('scales images to the budget the connection allows', async () => {
+		let asked = 0;
+		const budget = () => {
+			asked++;
+			return 1000;
+		};
+		// The first renderings are too large for the budget; a smaller edge fits.
+		const sized: ImageDeps = {
+			open: () =>
+				Promise.resolve({
+					render: (edge: number) => ({
+						dataUrl: `data:image/jpeg;base64,${'A'.repeat(edge > 512 ? 5000 : 10)}`,
+						width: edge,
+						height: edge
+					}),
+					close: () => {}
+				})
+		};
+		const sent: UserInput[] = [];
+		render(LiveInput, {
+			onsend: (input: UserInput) => {
+				sent.push(input);
+				return { ok: true } as const;
+			},
+			deps: sized,
+			budget
+		});
+		pasteFiles(screen.getByRole('textbox'), [screenshot('a.png')]);
+		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
+		await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+		expect(asked).toBe(1);
+		expect(sent[0].images[0].dataUrl.length).toBeLessThanOrEqual(1000);
+	});
+
+	it('links the error to the box and returns focus to it after a send', async () => {
+		const t = setup();
+		t.box.focus();
+		await fireEvent.input(t.box, { target: { value: 'hello' } });
+		await fireEvent.click(t.sendButton);
+		expect(document.activeElement).toBe(t.box);
+		const zone = t.container.querySelector('.live-input')!;
+		drop(zone, [new File(['x'], 'a.txt', { type: 'text/plain' })]);
+		await waitFor(() => expect(t.box.getAttribute('aria-invalid')).toBe('true'));
+		expect(document.getElementById(t.box.getAttribute('aria-describedby')!)?.textContent).toBe(
+			'Only images can be sent.'
 		);
 	});
 

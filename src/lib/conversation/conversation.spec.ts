@@ -908,8 +908,31 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		const key = 'sk-' + 'c'.repeat(30);
 		expect(t.recorder.sendUserInput({ text: `use ${key}`, images: [] }).ok).toBe(true);
 		const item = t.dc().sent[0].item as { content: { text: string }[] };
-		expect(item.content[0].text).toBe(`use ${key}`);
+		expect(item.content[0].text).toBe(`Typed by the user:\nuse ${key}`);
 		expect(JSON.stringify(t.last().toolCalls)).not.toContain(key);
+	});
+
+	it('waits for a running backend response before asking for an answer', async () => {
+		const t = setup();
+		const waits: (() => void)[] = [];
+		const recorder = new ConversationRecorder(
+			{ ...t.deps, sleep: () => new Promise<void>((r) => waits.push(r)) },
+			(s) => t.snapshots.push(s)
+		);
+		await recorder.start(settings, project);
+		t.dc().open();
+		t.dc().receive({ type: 'session.started' });
+		const event = (type: string) => t.dc().receive({ type: 'response.event', event: { type } });
+		event('response.created');
+		expect(recorder.sendUserInput({ text: 'A GitHub search is running', images: [] }).ok).toBe(
+			true
+		);
+		// The item goes in at once; the answer is asked for after the running response.
+		expect(t.dc().sentTypes()).toEqual(['response.item.create']);
+		event('response.completed');
+		waits.shift()!();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(t.dc().sentTypes()).toEqual(['response.item.create', 'response.create']);
 	});
 
 	it('keeps the next words apart from the ones before the typed message', async () => {

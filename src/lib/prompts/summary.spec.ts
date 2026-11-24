@@ -35,6 +35,6 @@ describe('transcriptText', () => {
 			images: [{ name: 'a.png', thumb: 'data:image/jpeg;base64,QQ' }]
 		};
 		const text = transcriptText([], [call({ name: 'user.input', args })]);
-		expect(text).toBe('User (typed): The id is ABC-12 [1 image]');
+		expect(text).toBe('User (typed): "The id is ABC-12" [1 image]');
 	});
 });

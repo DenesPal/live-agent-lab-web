@@ -183,7 +183,7 @@
 
 	{#if mine && live.active}
 		<!-- Only while live: text and images go to the model through the open session (#117). -->
-		<LiveInput onsend={sendInput} disabled={status !== 'live'} />
+		<LiveInput onsend={sendInput} budget={() => live.imageBudget()} disabled={status !== 'live'} />
 	{/if}
 
 	<footer class="flex items-center gap-3 border-t pt-3">

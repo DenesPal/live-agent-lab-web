@@ -11,6 +11,7 @@ import { holdConversationLock, withSummaryLock } from '#lib/conversation/locks.t
 import { runStopHook, StopHookError, type StopHookDeps } from '#lib/conversation/stop-hook.ts';
 import { browserDeps, createSession, devLogger } from '#lib/live/index.ts';
 import { apiBaseProblem } from '#lib/settings.ts';
+import { IMAGE_BUDGET } from '#lib/images.ts';
 import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { endSessionTool } from '#lib/tools/end-session.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
@@ -358,6 +359,11 @@ class LiveConversationState {
 		return (
 			this.recorder?.sendUserInput(input) ?? { ok: false, error: 'There is no live conversation.' }
 		);
+	}
+
+	/** The data URL budget for one pasted image on the running conversation's connection. */
+	imageBudget(): number {
+		return this.recorder?.imageBudget() ?? IMAGE_BUDGET;
 	}
 
 	async stop(): Promise<void> {

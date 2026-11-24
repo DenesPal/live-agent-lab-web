@@ -315,7 +315,7 @@ dc.send(JSON.stringify({
     type: 'message',
     role: 'user',
     content: [
-      { type: 'input_text', text: 'Why does this fail?' },
+      { type: 'input_text', text: 'Typed by the user:\nWhy does this fail?' },
       { type: 'input_image', image_url: 'data:image/jpeg;base64,…', detail: 'auto' },
     ],
   },
@@ -326,12 +326,28 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
 - 💎 The docs' image example uses a sideband WebSocket and warns that "a
   WebRTC data channel's message limit can be smaller" for large image events.
   ❓ Whether the browser's data channel accepts `response.item.create` with an
-  `input_image` is not documented; the app tries it. Chrome and Safari cap a
-  message at 256 KiB (`RTCSctpTransport.maxMessageSize`), so the app keeps
-  each event under 250,000 bytes: images are scaled and re-encoded as JPEG to
-  at most 180,000 characters each, and when text plus images don't fit in one
-  event, the text and each image go as separate user messages (one
-  `response.create` after all of them).
+  `input_image` is not documented; the app tries it.
+- ❓ Message size: the limit is the peer connection's
+  `sctp.maxMessageSize`, the smaller of the browser's own (256 KiB in Chrome
+  and Safari) and the server's SDP `a=max-message-size`, which defaults to
+  64 KiB when the answer doesn't carry one. Whether OpenAI's answer sets it is
+  unknown. The app reads `pc.sctp.maxMessageSize` when it sends (capped at
+  250,000 bytes; the dev log prints it with each typed message) and sizes
+  everything to it: images are scaled and re-encoded as JPEG to fit (at most
+  180,000 characters, less on a smaller limit), and when text plus images
+  don't fit in one event, the text and each image go as separate user
+  messages, one `response.create` after all of them. Every piece is checked
+  before anything is sent.
+- Typed text starts with `Typed by the user:` so the backend can tell it from
+  other user input.
+- ❓ `response.create` while a backend response is still running may be
+  refused (the Realtime API answers `conversation_already_has_active_response`).
+  The app adds the items at once but holds `response.create` until the
+  running response ends (`response.completed`, `.incomplete` or `.failed`),
+  then waits 400 ms: if the next response starts by itself (after a tool
+  result), that one sees the items and nothing more is sent.
+- Not handled: an `error` event about a typed item isn't tied back to it, so
+  its "You sent" card stays even if the server refused it.
 - ❓ That the backend's answer is spoken by the voice model like a delegated
   answer, and that the user message item comes back as a `message` item with
   `role: 'user'` (the app ignores those for the work panel).

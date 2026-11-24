@@ -136,6 +136,17 @@
 		const below = first
 			? first.getBoundingClientRect().top - container.getBoundingClientRect().bottom
 			: Infinity;
+		// What the user just sent is always brought into view: they expect to see it go.
+		const sentNow = fresh.find((k) => entries.find((e) => e.key === k)?.kind === 'sent');
+		if (sentNow !== undefined && below > FOLLOW_SLACK_PX) {
+			reveal(sentNow);
+			const rest = fresh.length - 1;
+			if (rest > 0) {
+				unseen += rest;
+				firstUnseen ??= fresh.find((k) => k !== sentNow);
+			}
+			return;
+		}
 		if (previous.length === 0 || below <= FOLLOW_SLACK_PX) {
 			reveal(fresh[0]);
 		} else {

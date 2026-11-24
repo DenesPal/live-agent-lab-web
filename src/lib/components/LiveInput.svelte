@@ -7,6 +7,7 @@
 	import type { SendInputResult, UserInput } from '#lib/conversation/recorder.ts';
 	import {
 		browserImageDeps,
+		IMAGE_BUDGET,
 		ImageError,
 		MAX_IMAGES,
 		prepareImage,
@@ -23,10 +24,13 @@
 	let {
 		onsend,
 		disabled = false,
+		budget = () => IMAGE_BUDGET,
 		deps = browserImageDeps
 	}: {
 		onsend: (input: UserInput) => SendInputResult;
 		disabled?: boolean;
+		/** Longest data URL per image the connection takes, asked when an image is added. */
+		budget?: () => number;
 		/** Renders images; replaced in tests (jsdom has no canvas). */
 		deps?: ImageDeps;
 	} = $props();
@@ -38,7 +42,9 @@
 	let error = $state<string | undefined>();
 	let dragging = $state(false);
 	let fileInput: HTMLInputElement | undefined = $state();
+	let box: HTMLTextAreaElement | null = $state(null);
 	let counter = 0;
+	const errorId = `live-input-error-${Math.random().toString(36).slice(2)}`;
 
 	const canSend = $derived(
 		!disabled && preparing === 0 && (text.trim().length > 0 || images.length > 0)
@@ -56,7 +62,7 @@
 				preparing++;
 				try {
 					const name = file.name || 'Pasted image';
-					const image = await prepareImage(file, name, `img${++counter}`, deps);
+					const image = await prepareImage(file, name, `img${++counter}`, deps, budget());
 					images = [...images, image];
 				} catch (e) {
 					error = e instanceof ImageError ? e.message : 'Could not read that image.';
@@ -71,17 +77,26 @@
 		[...(list ?? [])].filter((f) => f.type.startsWith('image/'));
 
 	function onpaste(e: ClipboardEvent) {
+		// Text wins: Office apps put a picture of the copied text on the clipboard too.
+		if (e.clipboardData?.getData('text/plain')) return;
 		const files = imageFiles(e.clipboardData?.files);
-		if (files.length === 0) return; // plain text pastes as usual
+		if (files.length === 0) return;
 		e.preventDefault();
 		void add(files);
 	}
 
+	const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
+
 	function ondrop(e: DragEvent) {
 		dragging = false;
-		const files = imageFiles(e.dataTransfer?.files);
-		if (files.length === 0) return;
+		if (!hasFiles(e)) return; // dropped text goes into the box as usual
+		// Never let the browser open a dropped file: that would leave the live conversation.
 		e.preventDefault();
+		const files = imageFiles(e.dataTransfer?.files);
+		if (files.length === 0) {
+			error = 'Only images can be sent.';
+			return;
+		}
 		void add(files);
 	}
 
@@ -95,6 +110,8 @@
 			text = '';
 			images = [];
 			error = undefined;
+			// The disabled Send button would otherwise drop focus to the page.
+			box?.focus();
 		} else {
 			// Kept as typed, so nothing has to be pasted again.
 			error = result.error;
@@ -117,12 +134,17 @@
 		dragging && 'border-ring bg-accent/40'
 	]}
 	ondragover={(e) => {
-		if (e.dataTransfer?.types.includes('Files')) {
+		if (hasFiles(e)) {
 			e.preventDefault();
 			dragging = true;
 		}
 	}}
-	ondragleave={() => (dragging = false)}
+	ondragleave={(e) => {
+		// Moving onto a child also fires dragleave; only leaving the box counts.
+		if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) {
+			dragging = false;
+		}
+	}}
 	{ondrop}
 >
 	{#if images.length > 0 || preparing > 0}
@@ -136,7 +158,7 @@
 					/>
 					<button
 						type="button"
-						class="bg-background hover:bg-accent focus-visible:ring-ring/50 absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border shadow-xs outline-none focus-visible:ring-[3px]"
+						class="bg-background hover:bg-accent focus-visible:ring-ring/50 absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border shadow-xs outline-none focus-visible:ring-[3px]"
 						aria-label="Remove {image.name}"
 						onclick={() => (images = images.filter((i) => i.id !== image.id))}
 					>
@@ -145,15 +167,20 @@
 				</li>
 			{/each}
 			{#if preparing > 0}
-				<li class="text-muted-foreground flex h-16 items-center px-2 text-sm" role="status">
-					Preparing {preparing === 1 ? 'an image' : `${preparing} images`}…
+				<li class="text-muted-foreground flex h-16 items-center px-2 text-sm">
+					<span role="status">
+						Preparing {preparing === 1 ? 'an image' : `${preparing} images`}…
+					</span>
 				</li>
 			{/if}
 		</ul>
 	{/if}
 	<div class="flex items-end gap-2">
 		<Textarea
+			bind:ref={box}
 			bind:value={text}
+			aria-invalid={error ? true : undefined}
+			aria-describedby={error ? errorId : undefined}
 			{onpaste}
 			{onkeydown}
 			{disabled}
@@ -197,6 +224,6 @@
 		</Button>
 	</div>
 	{#if error}
-		<p class="text-destructive mt-1.5 text-sm" role="alert">{error}</p>
+		<p id={errorId} class="text-destructive mt-1.5 text-sm" role="alert">{error}</p>
 	{/if}
 </div>
