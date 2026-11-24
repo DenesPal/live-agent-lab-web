@@ -2,6 +2,7 @@
 // conversation that writes a summary and the new memory documents.
 import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
 import { REASONING_REPLY_NAME } from '#lib/tools/reasoning-reply.ts';
+import { inputTranscriptLine, USER_INPUT_NAME } from '#lib/tools/user-input.ts';
 import { userText } from './backend';
 
 export const SUMMARY_INSTRUCTIONS = `You maintain the memory of a voice planning assistant. You get the transcript of one conversation and the current memory documents. Return JSON only, matching the schema.
@@ -45,7 +46,11 @@ export function transcriptText(
 			.filter((c) => c.name !== REASONING_REPLY_NAME)
 			.map((c) => ({
 				at: c.startMs,
-				text: `[tool ${c.name} ${c.status}${c.error ? `: ${c.error}` : ''}] ${JSON.stringify(c.args)}`
+				// What the user typed is their own line; its image previews stay out.
+				text:
+					c.name === USER_INPUT_NAME
+						? inputTranscriptLine(c.args)
+						: `[tool ${c.name} ${c.status}${c.error ? `: ${c.error}` : ''}] ${JSON.stringify(c.args)}`
 			}))
 	];
 	return lines

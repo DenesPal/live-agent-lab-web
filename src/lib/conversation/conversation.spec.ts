@@ -866,6 +866,83 @@ describe('ConversationRecorder: mute', () => {
 	});
 });
 
+describe('ConversationRecorder: typed text and images (#117)', () => {
+	const image = {
+		name: 'shot.png',
+		thumb: 'data:image/jpeg;base64,VA==',
+		dataUrl: 'data:image/jpeg;base64,QUJD'
+	};
+
+	it('sends text and images to the model and shows them in the work panel', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Go on.' });
+		t.tick(500);
+		expect(t.recorder.sendUserInput({ text: 'Error: ENOENT /tmp/x', images: [image] })).toEqual({
+			ok: true
+		});
+		expect(t.dc().sentTypes()).toEqual(['response.item.create', 'response.create']);
+		const item = t.dc().sent[0].item as { role: string; content: { type: string }[] };
+		expect(item.role).toBe('user');
+		expect(item.content.map((c) => c.type)).toEqual(['input_text', 'input_image']);
+		expect(t.last().toolCalls).toMatchObject([
+			{
+				name: 'user.input',
+				status: 'done',
+				label: 'You sent text and 1 image',
+				startMs: 500,
+				// Only the preview is kept, never the full image.
+				args: { text: 'Error: ENOENT /tmp/x', images: [{ name: 'shot.png', thumb: image.thumb }] }
+			}
+		]);
+		expect(JSON.stringify(t.last().toolCalls)).not.toContain(image.dataUrl);
+		// It reaches the store too, so a saved conversation shows it.
+		const stopping = t.recorder.stop();
+		t.dc().receive({ type: 'session.closed' });
+		await stopping;
+		const saved = await t.store.listToolCalls(t.last().conversation!.id);
+		expect(saved.map((c) => c.name)).toEqual(['user.input']);
+	});
+
+	it('sends typed text alone, and redacts a key in what it stores but not in what it sends', async () => {
+		const t = await live();
+		const key = 'sk-' + 'c'.repeat(30);
+		expect(t.recorder.sendUserInput({ text: `use ${key}`, images: [] }).ok).toBe(true);
+		const item = t.dc().sent[0].item as { content: { text: string }[] };
+		expect(item.content[0].text).toBe(`use ${key}`);
+		expect(JSON.stringify(t.last().toolCalls)).not.toContain(key);
+	});
+
+	it('keeps the next words apart from the ones before the typed message', async () => {
+		const t = await live();
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'One.' });
+		t.recorder.sendUserInput({ text: 'x', images: [] });
+		t.dc().receive({ type: 'session.output_transcript.delta', delta: 'Two.' });
+		expect(t.last().fragments.map((f) => f.text)).toEqual(['One.', 'Two.']);
+	});
+
+	it('records nothing when the send fails', async () => {
+		const t = await live();
+		const huge = { ...image, dataUrl: `data:image/jpeg;base64,${'A'.repeat(300_000)}` };
+		expect(t.recorder.sendUserInput({ text: 'x', images: [huge] })).toEqual({
+			ok: false,
+			error: 'That is too large to send. Try fewer or smaller images.'
+		});
+		expect(t.recorder.sendUserInput({ text: '', images: [] })).toMatchObject({ ok: false });
+		expect(t.last().toolCalls).toEqual([]);
+		expect(t.dc().sent).toEqual([]);
+	});
+
+	it('refuses before the session is live and after it ended', async () => {
+		const t = setup();
+		expect(t.recorder.sendUserInput({ text: 'x', images: [] })).toMatchObject({ ok: false });
+		const l = await live();
+		const stopping = l.recorder.stop();
+		expect(l.recorder.sendUserInput({ text: 'x', images: [] })).toMatchObject({ ok: false });
+		l.dc().receive({ type: 'session.closed' });
+		await stopping;
+	});
+});
+
 describe('ConversationRecorder: end_session (#115)', () => {
 	/** A conversation whose backend can call end_session; `quiet` resolves the farewell's waits. */
 	async function withEndTool() {

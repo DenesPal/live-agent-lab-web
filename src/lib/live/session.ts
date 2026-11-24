@@ -2,6 +2,7 @@
 // Owns the mic, the peer connection and the `oai-events` data channel.
 import { redactText } from '#lib/redact.ts';
 import { createDispatcher } from './dispatch';
+import { userMessageEvents } from './user-input';
 import {
 	LiveError,
 	type EndReason,
@@ -11,6 +12,8 @@ import {
 	type LiveSession,
 	type LiveState,
 	type PeerConnectionLike,
+	type SendMessageResult,
+	type UserMessage,
 	type DataChannelLike,
 	type SessionDeps,
 	type SessionOptions
@@ -342,6 +345,20 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			});
 			// Appending the item alone doesn't resume the backend; response.create does.
 			return ok && send({ type: 'response.create' });
+		},
+		sendUserMessage(message: UserMessage): SendMessageResult {
+			if (state !== 'live' || !dc || dc.readyState !== 'open')
+				return { ok: false, reason: 'closed' };
+			const built = userMessageEvents(message);
+			if (!built.ok) {
+				const empty = !message.text.trim() && message.images.length === 0;
+				return { ok: false, reason: empty ? 'empty' : 'too_large' };
+			}
+			// The items first, then one response.create: appending alone doesn't resume the backend.
+			for (const event of [...built.events, { type: 'response.create' }]) {
+				if (!send(event)) return { ok: false, reason: 'closed' };
+			}
+			return { ok: true };
 		},
 		setMuted(value: boolean) {
 			muted = value;

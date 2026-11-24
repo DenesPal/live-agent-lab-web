@@ -135,6 +135,23 @@ ChatGPT/Claude-like layout:
   disables the mic track (`track.enabled = false`), so WebRTC keeps sending
   silence and the session, transcript and model audio carry on; nothing is
   sent over the data channel. Every conversation starts unmuted.
+- **Typed text and images** (#117): while a conversation is live, a box
+  above Start/Stop takes typed or pasted text (URLs, log lines, the right
+  spelling of a name) and pasted, dropped or picked images (up to 8 per
+  message). Enter sends, Shift+Enter is a new line; images wait as previews
+  until Send, so several screenshots go in one message. It all goes to the
+  **reasoning model**, not the voice model, which takes no images: one
+  `response.item.create` user message (or one per image when together they
+  exceed a data channel message), then `response.create`
+  (gpt-live-protocol.md §10). Images are scaled down and re-encoded as JPEG
+  in the browser until each fits (≤ 180,000 characters as a data URL; the
+  channel takes about 256 KiB per message). What was sent shows in the work
+  panel as a "You sent" card, stored as a tool call named `user.input`
+  (args `{ text, images: [{ name, thumb }] }`, text redacted, 480 px JPEG
+  previews only, never the full image), so no schema change. The stop hook
+  sees it as a `User (typed): …` line without the previews. Both prompts say
+  typed input exists; the backend prompt says to take spellings and
+  identifiers from it verbatim.
 - **Memory view:** global and project memory, viewable and editable.
 - Past conversations are **read-only**; no reopening/continuing.
 - **Cost** (#88): the read-only view's header ends with the conversation's

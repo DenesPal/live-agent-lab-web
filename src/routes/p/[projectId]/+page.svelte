@@ -8,10 +8,11 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import ConversationView from '#lib/components/ConversationView.svelte';
+	import LiveInput from '#lib/components/LiveInput.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { IDLE } from '#lib/conversation/recorder.ts';
+	import { IDLE, type UserInput } from '#lib/conversation/recorder.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -40,6 +41,10 @@
 	};
 
 	let starting = $state(false);
+
+	function sendInput(input: UserInput) {
+		return live.sendInput(input);
+	}
 
 	async function start() {
 		if (!project) return;
@@ -174,6 +179,11 @@
 				<strong>Stop</strong> when you're done. Conversations are saved in this browser.
 			</p>
 		</div>
+	{/if}
+
+	{#if mine && live.active}
+		<!-- Only while live: text and images go to the model through the open session (#117). -->
+		<LiveInput onsend={sendInput} disabled={status !== 'live'} />
 	{/if}
 
 	<footer class="flex items-center gap-3 border-t pt-3">

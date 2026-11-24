@@ -1,0 +1,61 @@
+// What the user typed or pasted during a conversation (#117), kept as a tool call so the work
+// panel shows it in order and a reload keeps it, without a new store entity (like
+// `reasoning.reply`). The full images went to the model; only small previews are kept here.
+import { redactText } from '#lib/redact.ts';
+import type { JsonValue } from '#lib/store/index.ts';
+
+/** The name stored on the tool call that holds something the user sent. */
+export const USER_INPUT_NAME = 'user.input';
+
+/** Most characters of typed text kept (the same cap the input has). */
+export const INPUT_TEXT_LIMIT = 20_000;
+
+export interface SentImage {
+	/** The file name, or a generic one for a pasted screenshot. */
+	name: string;
+	/** Small JPEG data URL for the work panel. */
+	thumb: string;
+}
+
+export interface SentInput {
+	text: string;
+	images: SentImage[];
+}
+
+/** The tool call arguments for a sent message. Text is redacted: logs often hold keys. */
+export function inputArgs(text: string, images: readonly SentImage[]): JsonValue {
+	return {
+		text: redactText(text.trim()).slice(0, INPUT_TEXT_LIMIT),
+		images: images.map((i) => ({ name: i.name, thumb: i.thumb }))
+	};
+}
+
+export function inputLabel(text: string, imageCount: number): string {
+	const images = imageCount === 0 ? '' : imageCount === 1 ? '1 image' : `${imageCount} images`;
+	if (images && text.trim()) return `You sent text and ${images}`;
+	return images ? `You sent ${images}` : 'You sent text';
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+	typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Reads a stored call's arguments back (stored data: checked), or undefined when unusable. */
+export function readInput(args: JsonValue): SentInput | undefined {
+	if (!isObject(args)) return undefined;
+	const text = typeof args.text === 'string' ? args.text : '';
+	const images = (Array.isArray(args.images) ? args.images : []).flatMap((i): SentImage[] =>
+		isObject(i) && typeof i.thumb === 'string' && i.thumb.startsWith('data:image/')
+			? [{ name: typeof i.name === 'string' ? i.name : 'Image', thumb: i.thumb }]
+			: []
+	);
+	return text || images.length > 0 ? { text, images } : undefined;
+}
+
+/** One line for the stop hook's transcript. The previews stay out. */
+export function inputTranscriptLine(args: JsonValue): string {
+	const input = readInput(args);
+	if (!input) return '[the user sent something]';
+	const n = input.images.length;
+	const images = n === 0 ? '' : n === 1 ? ' [1 image]' : ` [${n} images]`;
+	return `User (typed): ${input.text}${images}`.trimEnd();
+}

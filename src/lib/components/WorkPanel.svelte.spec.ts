@@ -175,6 +175,44 @@ describe('WorkPanel', () => {
 		expect(container.querySelectorAll('.reply a')).toHaveLength(0);
 	});
 
+	it('shows what the user typed and pasted as plain text with image previews (#117)', () => {
+		const thumb = 'data:image/jpeg;base64,QQ==';
+		const { container } = render(WorkPanel, {
+			toolCalls: [
+				reply('m', 'Answer', 20),
+				call({
+					callId: 'user-input-1',
+					name: 'user.input',
+					kind: 'function',
+					label: 'You sent text and 2 images',
+					args: {
+						text: 'line one\n<b>not bold</b>',
+						images: [
+							{ name: 'a.png', thumb },
+							{ name: 'b.png', thumb }
+						]
+					},
+					startMs: 10
+				})
+			]
+		});
+		const sent = container.querySelector('.sent')!;
+		expect(sent.getAttribute('aria-label')).toBe('You sent text and 2 images');
+		expect(sent.querySelector('p')!.textContent).toBe('line one\n<b>not bold</b>');
+		expect(sent.querySelector('b')).toBeNull();
+		expect([...sent.querySelectorAll('img')].map((i) => i.getAttribute('alt'))).toEqual([
+			'a.png',
+			'b.png'
+		]);
+		// In time order, before the answer it led to; no activity line of its own.
+		const entries = [...container.querySelectorAll('[data-entry]')].map(
+			(e) => e.firstElementChild?.className
+		);
+		expect(entries[0]).toContain('sent');
+		expect(entries[1]).toContain('reply');
+		expect(container.querySelector('.activity')).toBeNull();
+	});
+
 	it('says what shows up here, live or past', async () => {
 		const view = render(WorkPanel, {});
 		expect(view.container.querySelector('.empty')?.textContent).toContain('No tool calls');

@@ -1,5 +1,11 @@
 // The active voice conversation, shared by the layout and the pages.
-import { ConversationRecorder, IDLE, type RecorderSnapshot } from '#lib/conversation/recorder.ts';
+import {
+	ConversationRecorder,
+	IDLE,
+	type RecorderSnapshot,
+	type SendInputResult,
+	type UserInput
+} from '#lib/conversation/recorder.ts';
 import { summariseRepaired, type CatchUpProgress } from '#lib/conversation/catch-up.ts';
 import { holdConversationLock, withSummaryLock } from '#lib/conversation/locks.ts';
 import { runStopHook, StopHookError, type StopHookDeps } from '#lib/conversation/stop-hook.ts';
@@ -345,6 +351,13 @@ class LiveConversationState {
 	/** Mute or unmute the microphone of the running conversation. */
 	toggleMute(): void {
 		this.recorder?.setMuted(!this.snapshot.muted);
+	}
+
+	/** Sends typed text and pasted images to the model of the running conversation (#117). */
+	sendInput(input: UserInput): SendInputResult {
+		return (
+			this.recorder?.sendUserInput(input) ?? { ok: false, error: 'There is no live conversation.' }
+		);
 	}
 
 	async stop(): Promise<void> {

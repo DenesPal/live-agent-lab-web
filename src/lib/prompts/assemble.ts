@@ -4,6 +4,7 @@
 import type { JsonObject, LiveSessionConfig } from '#lib/live/index.ts';
 import type { Project, Settings } from '#lib/store/index.ts';
 import { BACKEND_INTRO, oneLine, reposBody, section, toolsBody, userText } from './backend';
+import { BACKEND_TYPED_INPUT, VOICE_TYPED_INPUT } from './typed-input';
 import {
 	DEFAULT_VOICE_PROMPT,
 	VOICE_STYLE,
@@ -54,6 +55,7 @@ export function voicePrompt(ctx: PromptContext): string {
 		DEFAULT_VOICE_PROMPT,
 		languageLine(ctx.settings.conversationLanguage),
 		VOICE_STYLE,
+		VOICE_TYPED_INPUT,
 		voiceToolsSection(ctx.tools.map((t) => t.voiceHint)),
 		projectLine(oneLine(ctx.project.name)),
 		// Only when a tool can reach them; otherwise the voice would promise what the backend can't do.
@@ -68,6 +70,7 @@ export function backendPrompt(ctx: PromptContext): string {
 	const name = oneLine(ctx.project.name);
 	return join([
 		BACKEND_INTRO,
+		BACKEND_TYPED_INPUT,
 		section(
 			"User's standing instructions",
 			userText('standing_instructions', ctx.settings.globalInstructions)

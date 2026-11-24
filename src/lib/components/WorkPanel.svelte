@@ -6,6 +6,7 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { untrack } from 'svelte';
 	import { REASONING_REPLY_NAME, replyText } from '#lib/tools/reasoning-reply.ts';
+	import { readInput, USER_INPUT_NAME, type SentInput } from '#lib/tools/user-input.ts';
 	import { linkSources } from '#lib/tools/web-search.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import DraftCard from './DraftCard.svelte';
@@ -33,14 +34,22 @@
 	type Entry =
 		| { kind: 'tool'; key: string; at: number; call: ToolCall }
 		| { kind: 'reply'; key: string; at: number; text: string }
+		| { kind: 'sent'; key: string; at: number; input: SentInput; label: string }
 		| { kind: 'draft'; key: string; at: number; draft: IssueDraft }
 		| { kind: 'issue'; key: string; at: number; card: IssueCard };
 
-	const order: Record<Entry['kind'], number> = { reply: 0, tool: 1, draft: 2, issue: 3 };
+	const order: Record<Entry['kind'], number> = { sent: -1, reply: 0, tool: 1, draft: 2, issue: 3 };
 
 	const entries = $derived(
 		[
 			...toolCalls.flatMap((c): Entry[] => {
+				if (c.name === USER_INPUT_NAME) {
+					// What the user typed or pasted (#117).
+					const input = readInput(c.args);
+					return input
+						? [{ kind: 'sent', key: `t${c.callId}`, at: c.startMs, input, label: c.label }]
+						: [];
+				}
 				if (c.name !== REASONING_REPLY_NAME) {
 					return [{ kind: 'tool', key: `t${c.callId}`, at: c.startMs, call: c }];
 				}
@@ -97,6 +106,7 @@
 		const entry = entries.find((e) => e.key === key);
 		if (!entry) return 'New item';
 		if (entry.kind === 'reply') return 'Reasoning model answered';
+		if (entry.kind === 'sent') return entry.label;
 		if (entry.kind === 'draft') return `Issue draft: ${entry.draft.title}`;
 		if (entry.kind === 'issue') return `GitHub issue ${entry.card.repo}#${entry.card.number}`;
 		return entry.call.label;
@@ -185,6 +195,32 @@
 					<DraftCard draft={entry.draft} />
 				{:else if entry.kind === 'issue'}
 					<GithubIssueCard card={entry.card} />
+				{:else if entry.kind === 'sent'}
+					<article
+						class="sent bg-muted/60 mb-4 ml-auto max-w-160 rounded-lg border px-4 py-3"
+						aria-label={entry.label}
+					>
+						<h3 class="text-muted-foreground mb-1 text-xs font-semibold tracking-wide uppercase">
+							You sent
+						</h3>
+						{#if entry.input.text}
+							<!-- Plain text, as typed: logs and code keep their line breaks. -->
+							<p class="text-sm break-words whitespace-pre-wrap">{entry.input.text}</p>
+						{/if}
+						{#if entry.input.images.length > 0}
+							<ul class="mt-2 flex flex-wrap gap-2">
+								{#each entry.input.images as image, i (i)}
+									<li>
+										<img
+											src={image.thumb}
+											alt={image.name}
+											class="max-h-28 max-w-48 rounded-md border"
+										/>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</article>
 				{:else if entry.kind === 'reply'}
 					<article
 						class="reply bg-card text-card-foreground mb-4 max-w-184 rounded-lg border px-4 py-3 shadow-xs"
@@ -241,7 +277,7 @@
 		{:else}
 			<p class="empty text-muted-foreground text-sm">
 				{#if live}
-					Issue cards, tool calls and the reasoning model's answers show up here as you talk.
+					Cards, tool calls, answers and what you type or paste show up here.
 				{:else}
 					No tool calls, cards or answers in this conversation.
 				{/if}

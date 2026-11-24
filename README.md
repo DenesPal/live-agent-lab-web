@@ -19,7 +19,8 @@ receives:
 - **At Start:** your instructions, project and repository names, memory and
   the last summary. If a project lists GitHub repositories and a token is set,
   also your GitHub token, because OpenAI makes the GitHub calls.
-- **While talking:** your voice, and the results of the colleague's tools.
+- **While talking:** your voice, the results of the colleague's tools, and
+  any text or images you type or paste into the conversation.
   OpenAI stores the colleague's replies during the session under its usual
   retention.
 - **Afterwards** (or on the next app open, if a reload cut the conversation

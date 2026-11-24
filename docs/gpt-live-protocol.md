@@ -295,6 +295,55 @@ and a price table (`src/lib/pricing.ts`, dated; update it there). Checked
 Not modelled: long-context rates (over 272K input tokens per request),
 cache-write surcharges, Batch/Flex/priority tiers.
 
+## 10. Typed text and images from the user (#117)
+
+Sources: OpenAI "Delegation and tools in GPT-Live" and the Live primary
+WebSocket reference (read 2026-11-24). Nothing here has run against the real
+API yet.
+
+- 💎 The Live voice frontend doesn't take images. Typed values and images go
+  to the **Responses backend** as user input with `response.item.create`, and
+  `response.create` asks it to answer ("appending an item alone does not
+  resume the backend"; both need Responses delegation). The backend reads the
+  image and returns text for GPT-Live to speak.
+
+```ts
+dc.send(JSON.stringify({
+  type: 'response.item.create',
+  event_id: uniqueId(),
+  item: {
+    type: 'message',
+    role: 'user',
+    content: [
+      { type: 'input_text', text: 'Why does this fail?' },
+      { type: 'input_image', image_url: 'data:image/jpeg;base64,…', detail: 'auto' },
+    ],
+  },
+}));
+dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
+```
+
+- 💎 The docs' image example uses a sideband WebSocket and warns that "a
+  WebRTC data channel's message limit can be smaller" for large image events.
+  ❓ Whether the browser's data channel accepts `response.item.create` with an
+  `input_image` is not documented; the app tries it. Chrome and Safari cap a
+  message at 256 KiB (`RTCSctpTransport.maxMessageSize`), so the app keeps
+  each event under 250,000 bytes: images are scaled and re-encoded as JPEG to
+  at most 180,000 characters each, and when text plus images don't fit in one
+  event, the text and each image go as separate user messages (one
+  `response.create` after all of them).
+- ❓ That the backend's answer is spoken by the voice model like a delegated
+  answer, and that the user message item comes back as a `message` item with
+  `role: 'user'` (the app ignores those for the work panel).
+- 💎 Alternatives not used: `session.instructions.append` (plain text, at most
+  500 tokens, goes to the voice model and "is included in future backend
+  delegations") takes no images; `session.input` seeds text history only at
+  start.
+- If images don't work over the data channel, the documented route is a
+  sideband WebSocket to the same session, which needs a server holding the
+  key (not in the PoC), or uploading the image (`/v1/files`) and sending
+  `input_image` with a `file_id` (❓ untested, needs CORS).
+
 ## Logs of a real session from the browser's console
 
 ```JSON

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeEnv } from './fakes';
+import { MAX_EVENT_BYTES } from './user-input';
 import { apiErrorMessage, createSession, MIC_CONSTRAINTS } from './session';
 import { LiveError, type LiveEvent, type SessionDeps } from './types';
 
@@ -169,6 +170,58 @@ describe('createSession: events and sending', () => {
 		const { session, dc } = await startedSession();
 		session.sendFunctionResult('c', 'done');
 		expect((dc.sent[0].item as { output: string }).output).toBe('done');
+	});
+
+	it('sendUserMessage adds the user message to the backend, then response.create', async () => {
+		const { session, dc } = await startedSession();
+		const image = 'data:image/jpeg;base64,QUJD';
+		expect(session.sendUserMessage({ text: 'Spell it Szőke', images: [image] })).toEqual({
+			ok: true
+		});
+		expect(dc.sent).toEqual([
+			{
+				type: 'response.item.create',
+				event_id: 'evt_1',
+				item: {
+					type: 'message',
+					role: 'user',
+					content: [
+						{ type: 'input_text', text: 'Spell it Szőke' },
+						{ type: 'input_image', image_url: image, detail: 'auto' }
+					]
+				}
+			},
+			{ type: 'response.create', event_id: 'evt_2' }
+		]);
+	});
+
+	it('sendUserMessage sends nothing when it is not live, empty or too large', async () => {
+		const env = fakeEnv();
+		const early = createSession(options, env.deps);
+		await early.start();
+		env.pc.channels[0].open();
+		// Connecting: session.started has not arrived.
+		expect(early.sendUserMessage({ text: 'hi', images: [] })).toEqual({
+			ok: false,
+			reason: 'closed'
+		});
+
+		const { session, dc } = await startedSession();
+		expect(session.sendUserMessage({ text: ' ', images: [] })).toEqual({
+			ok: false,
+			reason: 'empty'
+		});
+		const huge = `data:image/jpeg;base64,${'A'.repeat(MAX_EVENT_BYTES)}`;
+		expect(session.sendUserMessage({ text: 'x', images: [huge] })).toEqual({
+			ok: false,
+			reason: 'too_large'
+		});
+		expect(dc.sent).toEqual([]);
+		void session.close();
+		expect(session.sendUserMessage({ text: 'late', images: [] })).toEqual({
+			ok: false,
+			reason: 'closed'
+		});
 	});
 
 	it('does not send when the channel is not open', async () => {

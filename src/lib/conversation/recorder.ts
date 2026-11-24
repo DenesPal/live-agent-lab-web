@@ -15,6 +15,7 @@ import type {
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
+import type { SentImage } from '#lib/tools/user-input.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
@@ -45,6 +46,14 @@ export interface RecorderSnapshot {
 	/** The microphone is muted (the session stays open). */
 	muted: boolean;
 }
+
+/** What the user sent during a conversation (#117): text and images (data URLs plus previews). */
+export interface UserInput {
+	text: string;
+	images: readonly (SentImage & { dataUrl: string })[];
+}
+
+export type SendInputResult = { ok: true } | { ok: false; error: string };
 
 /** What a tool factory gets about the conversation it serves. */
 export interface ToolContext {
@@ -266,6 +275,35 @@ export class ConversationRecorder {
 		this.muted = muted;
 		this.session?.setMuted(muted);
 		this.changed();
+	}
+
+	/**
+	 * Gives the model what the user typed or pasted, and shows it in the work panel. Fails with a
+	 * message to show when the session isn't live or the images don't fit; nothing is kept then.
+	 */
+	sendUserInput(input: UserInput): SendInputResult {
+		if (this.status !== 'live' || !this.session) {
+			return { ok: false, error: 'The conversation is not live, so nothing was sent.' };
+		}
+		const sent = this.session.sendUserMessage({
+			text: input.text,
+			images: input.images.map((i) => i.dataUrl)
+		});
+		if (!sent.ok) {
+			const error = {
+				closed: 'Could not send: the connection is not open.',
+				too_large: 'That is too large to send. Try fewer or smaller images.',
+				empty: 'Type something or paste an image first.'
+			}[sent.reason];
+			return { ok: false, error };
+		}
+		// A typed message splits the speech around it, like a tool call does.
+		this.transcript?.closeTurns();
+		this.toolCalls?.recordUserInput(
+			input.text,
+			input.images.map(({ name, thumb }) => ({ name, thumb }))
+		);
+		return { ok: true };
 	}
 
 	private onEvent(event: LiveEvent) {
