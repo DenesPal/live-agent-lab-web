@@ -4,4 +4,4 @@ export const VOICE_TYPED_INPUT = `The user can also type text or paste images an
 
 export const BACKEND_TYPED_INPUT = `The user can type text or paste images and screenshots into the conversation; they arrive as user messages.
 - Typed text is exact: take spellings, names, identifiers, URLs and log lines from it verbatim, and prefer it over what you heard.
-- Look at images before answering and say what you saw that matters. Keep it brief: the answer is spoken.`;
+- Look at images before answering and say what you saw that matters, in the spoken lead; details go in the Markdown part.`;

@@ -14,7 +14,7 @@ exports[`assembleSessionConfig > builds a config with no memory, repos or tools 
 
 The user can type text or paste images and screenshots into the conversation; they arrive as user messages.
 - Typed text is exact: take spellings, names, identifiers, URLs and log lines from it verbatim, and prefer it over what you heard.
-- Look at images before answering and say what you saw that matters. Keep it brief: the answer is spoken.
+- Look at images before answering and say what you saw that matters, in the spoken lead; details go in the Markdown part.
 
 ## User's standing instructions
 (empty)
@@ -72,7 +72,7 @@ exports[`assembleSessionConfig > builds the full config (snapshot) 1`] = `
 
 The user can type text or paste images and screenshots into the conversation; they arrive as user messages.
 - Typed text is exact: take spellings, names, identifiers, URLs and log lines from it verbatim, and prefer it over what you heard.
-- Look at images before answering and say what you saw that matters. Keep it brief: the answer is spoken.
+- Look at images before answering and say what you saw that matters, in the spoken lead; details go in the Markdown part.
 
 ## User's standing instructions
 <standing_instructions>
