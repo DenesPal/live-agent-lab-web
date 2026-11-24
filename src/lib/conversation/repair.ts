@@ -36,11 +36,11 @@ export async function repairUnfinished(
 			if (billed && !(await count(store, billed, now, c.id))) continue;
 			await store.deleteConversation(c.id);
 		} else {
-			// Only typed input and no speech: end at the last tool call (typed input or a call it led to).
-			const last =
-				fragments.length > 0
-					? fragments.reduce((m, f) => Math.max(m, f.endMs), 0)
-					: calls.reduce((m, call) => Math.max(m, call.endMs ?? call.startMs), 0);
+			// End at the last thing said, typed or called, whichever came last.
+			const last = Math.max(
+				fragments.reduce((m, f) => Math.max(m, f.endMs), 0),
+				calls.reduce((m, call) => Math.max(m, call.endMs ?? call.startMs), 0)
+			);
 			// Calls in flight at the reload will never report back.
 			for (const call of calls) {
 				if (call.status !== 'running') continue;

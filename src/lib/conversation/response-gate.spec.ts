@@ -199,6 +199,21 @@ describe('ResponseGate (#117)', () => {
 		expect(t.requests()).toBe(4);
 	});
 
+	it('gives new input its own budget while a refused request settles', async () => {
+		const t = setup();
+		t.gate.request();
+		t.gate.error();
+		await t.elapse(GATE_SETTLE_MS);
+		t.gate.error();
+		await t.elapse(GATE_SETTLE_MS);
+		expect(t.requests()).toBe(3);
+		// Refused a third time; new input arrives before the settle ends.
+		t.gate.error();
+		t.gate.request();
+		expect(t.requests()).toBe(4);
+		expect(t.warnings).toEqual([]);
+	});
+
 	it('asks nothing after the session ended', async () => {
 		const t = setup();
 		t.gate.request();

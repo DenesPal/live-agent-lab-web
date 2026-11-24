@@ -46,7 +46,8 @@ export class ResponseGate {
 	/** New user items need an answer: now when nothing runs, else once the backend is free. */
 	request(): void {
 		const fresh = !this.pending;
-		if (fresh) this.attempts = 0;
+		// Each submission gets its own budget, also one added while a refused request settles.
+		this.attempts = 0;
 		// Input added while a request is in flight may be missed by that response.
 		if (fresh || this.requested) this.pendingAfterRequest = this.requested;
 		this.pending = true;

@@ -839,6 +839,35 @@ describe('repairUnfinished', () => {
 		});
 	});
 
+	it('ends a cut-off conversation at input typed after the last words (#117)', async () => {
+		const store = createMemoryStore();
+		await store.saveConversation({ id: 'both', projectId: 'p', startedAt: 100 });
+		await store.saveFragment({
+			conversationId: 'both',
+			seq: 0,
+			speaker: 'user',
+			startMs: 0,
+			endMs: 1000,
+			text: 'Plan the beta'
+		});
+		await store.saveToolCall({
+			conversationId: 'both',
+			callId: 'user-input-1',
+			name: 'user.input',
+			kind: 'function',
+			args: { text: 'release/2026-12', images: [] },
+			status: 'done',
+			label: 'You sent text',
+			startMs: 60_000,
+			endMs: 60_000
+		});
+		await repairUnfinished(store, 1_000_000);
+		expect(await store.getConversation('both')).toMatchObject({
+			endedAt: 60_100,
+			title: 'Plan the beta'
+		});
+	});
+
 	it('counts the usage a cut-off conversation had saved, once (#124)', async () => {
 		const store = createMemoryStore();
 		await store.saveConversation({

@@ -213,7 +213,7 @@ Reloads and closed tabs: on `pagehide` the app sends `session.close` best
 effort without waiting. On startup, **repair** finds conversations without
 `endedAt`: empty ones (nothing said or typed) are deleted, the rest are
 marked `dropped` ("The page was closed or reloaded…") with `endedAt` from the
-last fragment (or the last tool call when nothing was said) and
+last fragment or tool call, whichever came later, and
 `summaryPending`, so the stop hook runs for them afterwards (§6). Utterance
 writes still queued at `pagehide` can be lost (at most the last ~second). A
 tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its
