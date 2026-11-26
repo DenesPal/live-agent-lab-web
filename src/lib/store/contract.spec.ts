@@ -54,6 +54,17 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(s.reasoningModel).toBe(DEFAULT_SETTINGS.reasoningModel);
 	});
 
+	it('defaults the conversation language to English, also when a blank one was saved', async () => {
+		expect(DEFAULT_SETTINGS.conversationLanguage).toBe('English');
+		const store = create();
+		await store.saveSettings({ ...DEFAULT_SETTINGS, conversationLanguage: '' });
+		expect((await store.getSettings()).conversationLanguage).toBe('English');
+		await store.saveSettings({ ...DEFAULT_SETTINGS, conversationLanguage: '  ' });
+		expect((await store.getSettings()).conversationLanguage).toBe('English');
+		await store.saveSettings({ ...DEFAULT_SETTINGS, conversationLanguage: 'Hungarian' });
+		expect((await store.getSettings()).conversationLanguage).toBe('Hungarian');
+	});
+
 	it('fills in settings fields added after they were saved', async () => {
 		const store = create();
 		const partial: Record<string, unknown> = { ...DEFAULT_SETTINGS };
