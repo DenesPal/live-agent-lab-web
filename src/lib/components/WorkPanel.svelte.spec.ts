@@ -233,13 +233,14 @@ describe('WorkPanel', () => {
 					callId: 'user-input-1',
 					name: 'user.input',
 					kind: 'function',
-					label: 'You sent 2 files',
+					label: 'You sent 3 files',
 					args: {
 						text: '',
 						images: [],
 						files: [
 							{ name: 'spec.pdf', size: 52_000, kind: 'pdf' },
-							{ name: 'notes.md', size: 640, kind: 'text' }
+							{ name: 'notes.md', size: 640, kind: 'text' },
+							{ name: 'b.xlsx', size: 4, kind: 'other' }
 						]
 					},
 					startMs: 10
@@ -249,8 +250,8 @@ describe('WorkPanel', () => {
 		const chips = [...container.querySelectorAll('.sent li')].map((li) =>
 			(li.textContent ?? '').replace(/\s+/g, ' ').trim()
 		);
-		expect(chips).toEqual(['spec.pdf PDF · 52 KB', 'notes.md Text · 640 B']);
-		expect(container.querySelector('.sent')!.getAttribute('aria-label')).toBe('You sent 2 files');
+		expect(chips).toEqual(['spec.pdf PDF · 52 KB', 'notes.md Text · 640 B', 'b.xlsx File · 4 B']);
+		expect(container.querySelector('.sent')!.getAttribute('aria-label')).toBe('You sent 3 files');
 	});
 
 	it('shows what the user typed and pasted as plain text with image previews (#117)', () => {

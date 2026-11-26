@@ -143,7 +143,7 @@ ChatGPT/Claude-like layout:
   name. Every other file (PDF, Office files, archives, audio…) is sent as it is
   as `input_file` and OpenAI refuses what it can't read: its error shows in the
   page's alert (the app doesn't guess which types the models take). Only
-  `.env`, `.pem`, `.key` and similar secrets files are refused by name. A text
+  `.env`, `.pem`, `.key`, SSH keys (`id_rsa`…), `.netrc`, `.npmrc` and similar secrets files are refused by name. A text
   file too large for one data channel message goes in several (parts 1 of N); a
   non-text file over the connection's limit (about 130 KB) is refused, and
   larger ones wait for an upload route (`/v1/files`). The work panel shows files

@@ -47,7 +47,9 @@ describe('fileKind', () => {
 		expect(fileKind(file('a.png', 'image/png'))).toBeUndefined();
 		expect(isAttachable(file('a.png', 'image/png'))).toBe(true);
 		// `.ts` as MPEG transport stream video is not source code.
-		expect(fileKind(file('clip.ts', 'video/mp2t'))).toBe('other');
+		// Source files some systems report as MPEG transport stream video are read as text.
+		expect(fileKind(file('app.ts', 'video/mp2t'))).toBe('text');
+		expect(fileKind(file('clip.mp4', 'video/mp4'))).toBe('other');
 		// Everything else is sent, and OpenAI refuses what it can't read.
 		for (const name of ['sheet.xlsx', 'doc.docx', 'a.zip', 'song.mp3', 'tool.exe']) {
 			expect(isAttachable(file(name)), name).toBe(true);
@@ -55,6 +57,18 @@ describe('fileKind', () => {
 		}
 		// Environment files usually hold secrets, so they are not on the list.
 		expect(isAttachable(file('.env'))).toBe(false);
+		for (const name of [
+			'id_rsa',
+			'id_ed25519',
+			'keys.ppk',
+			'db.kdbx',
+			'.netrc',
+			'.npmrc',
+			'credentials'
+		]) {
+			expect(isAttachable(file(name)), name).toBe(false);
+		}
+		expect(isAttachable(file('id_rsa.pub'))).toBe(true);
 		// Whatever type the browser reports for it.
 		for (const name of ['.env', '.env.local', 'prod.env', 'server.pem', 'id.key']) {
 			expect(isAttachable(file(name, 'text/plain')), name).toBe(false);
@@ -103,10 +117,22 @@ describe('prepareFile', () => {
 		);
 	});
 
+	it('sends text with NUL bytes as a file, and gives an odd type no parameters or commas', async () => {
+		const utf16 = await prepareFile(file('log.txt', 'text/plain', 'a\u0000b'), 'f', deps, 1000);
+		expect(utf16).toMatchObject({ kind: 'other', payload: { kind: 'other' } });
+		const odd = await prepareFile(file('a.bin', 'a/b,c'), 'f', deps, 1000);
+		expect(odd.payload).toEqual({
+			kind: 'other',
+			dataUrl: 'data:application/octet-stream;base64,AAAA'
+		});
+		const params = await prepareFile(file('a.bin', 'application/x-foo; v=1'), 'f', deps, 1000);
+		expect(params.payload).toEqual({
+			kind: 'other',
+			dataUrl: 'data:application/octet-stream;base64,AAAA'
+		});
+	});
+
 	it('refuses binary, empty and over-long text, and unreadable files', async () => {
-		await expect(prepareFile(file('a.txt', '', 'a\u0000b'), 'f', deps, 1)).rejects.toThrow(
-			'a.txt is not a text file.'
-		);
 		await expect(prepareFile(file('a.txt', '', '  \n'), 'f', deps, 1)).rejects.toThrow(
 			'a.txt is empty.'
 		);

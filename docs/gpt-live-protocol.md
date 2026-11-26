@@ -357,7 +357,8 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
   the backend reads, and what its refusal looks like. The app expects a
   top-level `error` event, which it shows in the page's alert like any other
   API error; the "You sent" card stays (see "Not handled" below). `.env`, `.pem`,
-  `.key` and similar files are refused by the app, since they hold secrets.
+  `.key`, SSH keys, `.netrc`, `.npmrc` and similar files are refused by the app, since
+  they hold secrets. A file the app can't tell is text (NUL bytes) goes as a file too.
 - ❓ `response.create` while a backend response is running, or while another
   `response.create` is on its way, may be refused (the Realtime API answers
   `conversation_already_has_active_response`). The app adds the items at once

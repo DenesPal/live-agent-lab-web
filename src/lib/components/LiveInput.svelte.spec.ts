@@ -370,12 +370,10 @@ describe('LiveInput (#117)', () => {
 			expect(screen.queryByText('c.txt')).toBeNull();
 		});
 
-		it('refuses a file that is not text, and a PDF over the connection limit', async () => {
+		it('sends a file that only looks like text as a file, and refuses a file over the connection limit', async () => {
 			const t = setupFiles();
 			pasteFiles(t.box, [new File(['\u0000\u0001'], 'blob.txt', { type: 'text/plain' })]);
-			await waitFor(() =>
-				expect(screen.getByRole('alert').textContent).toBe('blob.txt is not a text file.')
-			);
+			await waitFor(() => expect(screen.getByText(/^File · /)).toBeTruthy());
 			render(LiveInput, { onsend: () => ({ ok: true }), deps, fileDeps, budget: () => 20 });
 			pasteFiles(screen.getAllByRole('textbox')[1], [pdf('big.pdf')]);
 			await waitFor(() =>

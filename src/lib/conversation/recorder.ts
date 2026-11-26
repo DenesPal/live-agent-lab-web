@@ -56,7 +56,7 @@ export type UserInputFile = SentFile & { payload: FilePayload };
 
 /**
  * What the user sent during a conversation (#117, #133): text, images (data URLs plus
- * previews) and files (PDFs and text).
+ * previews) and files (text, PDFs and others).
  */
 export interface UserInput {
 	text: string;

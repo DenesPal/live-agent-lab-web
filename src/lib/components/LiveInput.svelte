@@ -32,7 +32,7 @@
 	/**
 	 * Type or paste text, URLs, logs, screenshots and files to the model during a live
 	 * conversation (#117, #133). Enter sends, Shift+Enter starts a new line. Images and files
-	 * (PDFs, text and code) wait here as previews and chips until Send, so several go in one
+	 * (text, PDFs, anything else) wait here as previews and chips until Send, so several go in one
 	 * message.
 	 */
 	let {
@@ -44,7 +44,7 @@
 	}: {
 		onsend: (input: UserInput) => SendInputResult;
 		disabled?: boolean;
-		/** Longest data URL per image or PDF the connection takes, asked when one is added. */
+		/** Longest data URL per image or non-text file the connection takes, asked when one is added. */
 		budget?: () => number;
 		/** Renders images; replaced in tests (jsdom has no canvas). */
 		deps?: ImageDeps;

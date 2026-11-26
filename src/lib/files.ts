@@ -1,6 +1,7 @@
-// Prepares attached PDFs and text files for sending (#133). Images are handled in images.ts.
-// A PDF goes to the model as a base64 `input_file`; a text file is read in the browser and
-// goes as text with its name, which every model accepts and costs fewer tokens than a PDF.
+// Prepares attached files for sending (#133). Images are handled in images.ts.
+// A text file is read in the browser and goes as text with its name, which every model accepts
+// and costs fewer tokens. Any other file (PDF, Office, …) goes as a base64 `input_file`, and
+// OpenAI refuses what it can't read.
 
 /** Most characters of one text file; longer files are refused rather than cut silently. */
 export const TEXT_FILE_LIMIT = 200_000;
@@ -69,10 +70,15 @@ function extensionOf(name: string): string {
 	return dot === -1 ? base : base.slice(dot + 1);
 }
 
-/** Environment files and keys hold secrets; refused whatever type the browser reports. */
+/** Environment files, private keys and credentials; refused whatever type the browser reports. */
 export function isSecretFile(name: string): boolean {
 	const base = name.split(/[\\/]/).pop()?.toLowerCase() ?? '';
-	return /^\.env($|\.)/.test(base) || /\.env$/.test(base) || /\.(pem|key|p12|pfx)$/.test(base);
+	return (
+		/^\.env($|\.)/.test(base) ||
+		/\.(env|pem|key|p12|pfx|ppk|kdbx|jks|keystore)$/.test(base) ||
+		/^id_(rsa|dsa|ecdsa|ed25519)$/.test(base) ||
+		['.netrc', '.npmrc', '.pgpass', 'credentials'].includes(base)
+	);
 }
 
 /**
@@ -84,7 +90,9 @@ export function fileKind(file: Pick<File, 'name' | 'type'>): FileKind | undefine
 	const ext = extensionOf(file.name);
 	if (isSecretFile(file.name)) return undefined;
 	if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
-	// `.ts` is also MPEG transport stream video.
+	// `.ts` is also MPEG transport stream video, and some systems report source files as that.
+	// A real clip has NUL bytes, so `prepareFile` sends it as a file after all.
+	if (type.startsWith('video/') && ['ts', 'mts', 'cts'].includes(ext)) return 'text';
 	if (type.startsWith('video/') || type.startsWith('audio/')) return 'other';
 	// SVG is an image type, but it is XML text the model reads better as text.
 	if (type.startsWith('image/') && ext !== 'svg') return undefined;
@@ -108,16 +116,22 @@ export function formatSize(bytes: number): string {
 	return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
+/** A plain `type/subtype`; anything else (parameters, odd characters) would break the data URL. */
+const SAFE_MIME = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
 const mimeOf = (file: Pick<File, 'type'>, kind: FileKind): string =>
-	kind === 'pdf' ? 'application/pdf' : file.type || 'application/octet-stream';
+	kind === 'pdf'
+		? 'application/pdf'
+		: SAFE_MIME.test(file.type)
+			? file.type
+			: 'application/octet-stream';
 
 /** The data URL's length for a file of this many bytes (base64 plus the prefix). */
 const dataUrlLength = (bytes: number, mime: string) =>
 	Math.ceil(bytes / 3) * 4 + `data:${mime};base64,`.length;
 
 /**
- * Reads one file. `budget` is the longest PDF or other file data URL the connection takes; text files are
- * split over messages when needed, so they only have the character limit.
+ * Reads one file. `budget` is the longest data URL of a PDF or other file the connection
+ * takes; text files are split over messages when needed, so they only have the character limit.
  */
 export async function prepareFile(
 	file: File,
@@ -128,8 +142,9 @@ export async function prepareFile(
 	const kind = fileKind(file);
 	const name = file.name || 'Attachment';
 	if (!kind) throw new FileError(`${name} isn't sent: it looks like a secrets file.`);
-	if (kind !== 'text') {
-		const mime = mimeOf(file, kind);
+
+	async function asData(as: 'pdf' | 'other'): Promise<PreparedFile> {
+		const mime = mimeOf(file, as);
 		if (dataUrlLength(file.size, mime) > budget) {
 			const most = formatSize(Math.floor(((budget - mime.length - 13) / 4) * 3));
 			throw new FileError(`${name} is too large to send on this connection (files up to ${most}).`);
@@ -144,8 +159,10 @@ export async function prepareFile(
 		const comma = dataUrl.indexOf(',');
 		const url = `data:${mime};base64,${comma === -1 ? '' : dataUrl.slice(comma + 1)}`;
 		if (url.length > budget) throw new FileError(`${name} is too large to send.`);
-		return { id, name, kind, size: file.size, payload: { kind, dataUrl: url } };
+		return { id, name, kind: as, size: file.size, payload: { kind: as, dataUrl: url } };
 	}
+
+	if (kind !== 'text') return asData(kind);
 	if (file.size > TEXT_FILE_LIMIT * 4) {
 		throw new FileError(
 			`${name} is too large to send (text files up to ${TEXT_FILE_LIMIT} characters).`
@@ -157,7 +174,8 @@ export async function prepareFile(
 	} catch {
 		throw new FileError(`Could not read ${name}.`);
 	}
-	if (text.includes('\u0000')) throw new FileError(`${name} is not a text file.`);
+	// Not text after all (a UTF-16 file, a video named .ts): sent as a file, as it is.
+	if (text.includes('\u0000')) return asData('other');
 	if (text.length > TEXT_FILE_LIMIT) {
 		throw new FileError(
 			`${name} is too large to send (text files up to ${TEXT_FILE_LIMIT} characters).`

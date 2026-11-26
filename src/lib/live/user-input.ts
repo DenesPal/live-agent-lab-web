@@ -3,7 +3,7 @@
 // then `response.create` asks it to answer. The voice model itself takes no images.
 import type { JsonObject } from './types';
 
-/** A file the user attached (#133): a PDF as a data URL, or a text file as its text. */
+/** A file the user attached (#133): a text file as its text, any other as a data URL. */
 export type UserFile =
 	| { kind: 'pdf' | 'other'; name: string; dataUrl: string }
 	| { kind: 'text'; name: string; text: string };
