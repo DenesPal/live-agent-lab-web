@@ -41,6 +41,9 @@ describe('fileKind', () => {
 		expect(fileKind(file('x', 'application/ld+json'))).toBe('text');
 		// SVG is XML the model reads as text; the image decoder may not take it.
 		expect(fileKind(file('logo.svg', 'image/svg+xml'))).toBe('text');
+		// Also when the name has no .svg.
+		expect(fileKind(file('logo', 'image/svg+xml'))).toBe('text');
+		expect(isAttachable(file('logo', 'image/svg+xml'))).toBe(true);
 	});
 
 	it('leaves images to the image path, sends any other file, and refuses secrets', () => {
@@ -50,6 +53,8 @@ describe('fileKind', () => {
 		// Source files some systems report as MPEG transport stream video are read as text.
 		expect(fileKind(file('app.ts', 'video/mp2t'))).toBe('text');
 		expect(fileKind(file('clip.mp4', 'video/mp4'))).toBe('other');
+		// A large `.MTS` is a camcorder clip, not source code.
+		expect(fileKind({ name: 'a.MTS', type: 'video/mp2t', size: 50_000_000 })).toBe('other');
 		// Everything else is sent, and OpenAI refuses what it can't read.
 		for (const name of ['sheet.xlsx', 'doc.docx', 'a.zip', 'song.mp3', 'tool.exe']) {
 			expect(isAttachable(file(name)), name).toBe(true);
@@ -64,6 +69,9 @@ describe('fileKind', () => {
 			'db.kdbx',
 			'.netrc',
 			'.npmrc',
+			'.pypirc',
+			'.git-credentials',
+			'id_rsa_work',
 			'credentials'
 		]) {
 			expect(isAttachable(file(name)), name).toBe(false);

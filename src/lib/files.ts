@@ -76,8 +76,17 @@ export function isSecretFile(name: string): boolean {
 	return (
 		/^\.env($|\.)/.test(base) ||
 		/\.(env|pem|key|p12|pfx|ppk|kdbx|jks|keystore)$/.test(base) ||
-		/^id_(rsa|dsa|ecdsa|ed25519)$/.test(base) ||
-		['.netrc', '.npmrc', '.pgpass', 'credentials'].includes(base)
+		/^id_(rsa|dsa|ecdsa|ed25519)(_.*)?$/.test(base) ||
+		[
+			'.netrc',
+			'.npmrc',
+			'.pgpass',
+			'.pypirc',
+			'.htpasswd',
+			'.s3cfg',
+			'.git-credentials',
+			'credentials'
+		].includes(base)
 	);
 }
 
@@ -85,17 +94,26 @@ export function isSecretFile(name: string): boolean {
  * What kind of file this is for sending, or undefined for what goes another way (images) or
  * isn't sent (secrets). Anything else is sent, and OpenAI refuses what it can't read.
  */
-export function fileKind(file: Pick<File, 'name' | 'type'>): FileKind | undefined {
+export function fileKind(
+	file: Pick<File, 'name' | 'type'> & { size?: number }
+): FileKind | undefined {
 	const type = file.type.toLowerCase();
 	const ext = extensionOf(file.name);
 	if (isSecretFile(file.name)) return undefined;
 	if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
 	// `.ts` is also MPEG transport stream video, and some systems report source files as that.
 	// A real clip has NUL bytes, so `prepareFile` sends it as a file after all.
-	if (type.startsWith('video/') && ['ts', 'mts', 'cts'].includes(ext)) return 'text';
+	if (
+		type.startsWith('video/') &&
+		['ts', 'mts', 'cts'].includes(ext) &&
+		(file.size ?? 0) <= TEXT_FILE_LIMIT * 4
+	) {
+		return 'text';
+	}
 	if (type.startsWith('video/') || type.startsWith('audio/')) return 'other';
 	// SVG is an image type, but it is XML text the model reads better as text.
-	if (type.startsWith('image/') && ext !== 'svg') return undefined;
+	if (type === 'image/svg+xml' || ext === 'svg') return 'text';
+	if (type.startsWith('image/')) return undefined;
 	if (type.startsWith('text/') || type.endsWith('+json') || type.endsWith('+xml')) return 'text';
 	if (TEXT_MIME_EXACT.has(type) || TEXT_EXTENSIONS.has(ext)) return 'text';
 	return 'other';
