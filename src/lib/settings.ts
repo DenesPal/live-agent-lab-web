@@ -1,10 +1,14 @@
 // Pure helpers around Settings. UI-independent and unit-tested.
+import { DEFAULT_LANGUAGE } from '#lib/languages.ts';
 import type { Settings } from '#lib/store/index.ts';
 
 /** Settings fields that hold text. */
 type TextKey = { [K in keyof Settings]: Settings[K] extends string ? K : never }[keyof Settings];
 
-/** Trims every text field and drops trailing slashes from the API base. */
+/**
+ * Trims every text field, drops trailing slashes from the API base and falls back to the
+ * default conversation language when it is blank.
+ */
 export function normalizeSettings(s: Settings): Settings {
 	const out = { ...s };
 	for (const key of Object.keys(out) as (keyof Settings)[]) {
@@ -12,6 +16,7 @@ export function normalizeSettings(s: Settings): Settings {
 		if (typeof value === 'string') out[key as TextKey] = value.trim();
 	}
 	out.apiBase = out.apiBase.replace(/\/+$/, '');
+	if (!out.conversationLanguage) out.conversationLanguage = DEFAULT_LANGUAGE;
 	return out;
 }
 

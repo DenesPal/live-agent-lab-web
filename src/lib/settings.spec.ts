@@ -20,6 +20,18 @@ describe('normalizeSettings', () => {
 	});
 });
 
+describe('conversation language', () => {
+	it('falls back to English when blank, and keeps a chosen language', () => {
+		expect(normalizeSettings({ ...DEFAULT_SETTINGS, conversationLanguage: '  ' })).toMatchObject({
+			conversationLanguage: 'English'
+		});
+		expect(
+			normalizeSettings({ ...DEFAULT_SETTINGS, conversationLanguage: ' Hungarian ' })
+				.conversationLanguage
+		).toBe('Hungarian');
+	});
+});
+
 describe('missingForSession', () => {
 	it('asks for the key by default', () => {
 		expect(missingForSession(DEFAULT_SETTINGS)).toEqual(['OpenAI API key']);

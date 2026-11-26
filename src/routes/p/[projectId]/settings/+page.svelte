@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -188,10 +189,10 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="project-language">Conversation language</Label>
-					<Input
+					<LanguageSelect
 						id="project-language"
 						bind:value={draft.conversationLanguage}
-						placeholder={settings.current.conversationLanguage || 'The model decides'}
+						inherit={settings.current.conversationLanguage}
 					/>
 				</div>
 				<div class="grid gap-2">

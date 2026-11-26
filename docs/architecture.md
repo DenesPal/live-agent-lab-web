@@ -228,7 +228,7 @@ storage interface so Google Drive or a backend can replace it later.
 
 | Entity | Fields (initial) |
 |---|---|
-| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage, webSearch |
+| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage (never empty), webSearch |
 | `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage, usageCounted |
@@ -240,6 +240,15 @@ storage interface so Google Drive or a backend can replace it later.
 Project-level `reasoningModel` and `conversationLanguage` override the global
 defaults when set (`effectiveSettings()` in `src/lib/projects.ts`; blank means
 "use the global").
+
+Conversation language (#127) is a dropdown (`LanguageSelect`, list in
+`src/lib/languages.ts`) in both places. The stored value is the English name,
+which the prompt uses as "Speak <name>". The global setting always has a
+language and defaults to English; a blank one saved earlier (when it was a
+text field and empty meant "the model decides") becomes English when settings
+are read (`withDefaults()`) or saved (`normalizeSettings()`). The project's
+dropdown keeps an empty "Global setting (…)" choice. A saved value that isn't
+in the list stays selectable as an extra choice instead of being replaced.
 Project-level `webSearch` (on, off, or unset = "use the global") overrides the
 global web search switch the same way (#52, see §8).
 
