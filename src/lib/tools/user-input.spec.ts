@@ -31,6 +31,9 @@ describe('user input records', () => {
 			files: [{ name: 'plan.pdf', size: 1234, kind: 'pdf' }]
 		});
 		expect(readInput(args)?.files).toEqual([{ name: 'plan.pdf', size: 1234, kind: 'pdf' }]);
+		expect(readInput({ files: [{ name: 'b.xlsx', size: 1, kind: 'other' }] })?.files).toEqual([
+			{ name: 'b.xlsx', size: 1, kind: 'other' }
+		]);
 		expect(
 			readInput({ files: [{ name: 'a.txt', size: -1, kind: 'x' }, { size: 3 }, 'x'] })?.files
 		).toEqual([{ name: 'a.txt', size: 0, kind: 'text' }]);

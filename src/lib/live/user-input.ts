@@ -5,7 +5,8 @@ import type { JsonObject } from './types';
 
 /** A file the user attached (#133): a PDF as a data URL, or a text file as its text. */
 export type UserFile =
-	{ kind: 'pdf'; name: string; dataUrl: string } | { kind: 'text'; name: string; text: string };
+	| { kind: 'pdf' | 'other'; name: string; dataUrl: string }
+	| { kind: 'text'; name: string; text: string };
 
 /** What the user sent: text, images (data URLs) and/or files. */
 export interface UserMessage {
@@ -35,7 +36,7 @@ const imagePart = (url: string): JsonObject => ({
 	image_url: url,
 	detail: 'auto'
 });
-const pdfPart = (name: string, dataUrl: string): JsonObject => ({
+const dataFilePart = (name: string, dataUrl: string): JsonObject => ({
 	type: 'input_file',
 	filename: name,
 	file_data: dataUrl
@@ -109,8 +110,8 @@ export function userMessageEvents(
 	// An attachment alone still needs a line, so the backend knows what it is looking at.
 	const lead = text ? `${TYPED_LEAD}\n${text}` : attachedLead(images.length, files.length);
 	const fileParts = (file: UserFile): JsonObject[] =>
-		file.kind === 'pdf'
-			? [pdfPart(file.name, file.dataUrl)]
+		file.kind !== 'text'
+			? [dataFilePart(file.name, file.dataUrl)]
 			: [textPart(fileText(file.name, file.text, mark))];
 	const whole = userItem([textPart(lead), ...images.map(imagePart), ...files.flatMap(fileParts)]);
 	if (byteLength(whole) <= limit) return { ok: true, events: [whole] };
@@ -124,10 +125,10 @@ export function userMessageEvents(
 			])
 		),
 		...files.flatMap((file) =>
-			file.kind === 'pdf'
+			file.kind !== 'text'
 				? [
 						userItem([
-							textPart(`PDF ${JSON.stringify(file.name)}, attached by the user:`),
+							textPart(`File ${JSON.stringify(file.name)}, attached by the user:`),
 							...fileParts(file)
 						])
 					]

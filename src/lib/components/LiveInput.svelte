@@ -8,10 +8,10 @@
 	import type { SendInputResult, UserInput } from '#lib/conversation/recorder.ts';
 	import {
 		browserFileDeps,
-		FILE_ACCEPT,
 		FileError,
 		fileKind,
 		formatSize,
+		kindLabel,
 		isAttachable,
 		MAX_ATTACHMENTS,
 		TEXT_TOTAL_LIMIT,
@@ -79,7 +79,7 @@
 		const refused = picked.length - list.length;
 		if (refused > 0) {
 			const first = picked.find((f) => !isAttachable(f))?.name || 'That file';
-			error = `${refused === 1 ? first : `${refused} files`} can't be sent: only images, PDFs and text files.`;
+			error = `${refused === 1 ? first : `${refused} files`} ${refused === 1 ? 'looks' : 'look'} like secrets (.env, keys), so ${refused === 1 ? 'it' : 'they'} can't be sent.`;
 		}
 		const room = MAX_ATTACHMENTS - attachments - preparing;
 		if (list.length > room) {
@@ -153,7 +153,7 @@
 		const limit = budget();
 		const tooLarge =
 			images.find((i) => i.dataUrl.length > limit) ??
-			files.find((f) => f.payload.kind === 'pdf' && f.payload.dataUrl.length > limit);
+			files.find((f) => f.payload.kind !== 'text' && f.payload.dataUrl.length > limit);
 		if (tooLarge) {
 			error = `${tooLarge.name} is too large for this connection. Remove it and add it again.`;
 			return;
@@ -232,7 +232,7 @@
 					<span class="min-w-0 text-sm">
 						<span class="block truncate font-medium" title={file.name}>{file.name}</span>
 						<span class="text-muted-foreground block text-xs">
-							{file.kind === 'pdf' ? 'PDF' : 'Text'} · {formatSize(file.size)}
+							{kindLabel(file.kind)} · {formatSize(file.size)}
 						</span>
 					</span>
 					<button
@@ -272,7 +272,6 @@
 		<input
 			bind:this={fileInput}
 			type="file"
-			accept={FILE_ACCEPT}
 			multiple
 			class="hidden"
 			tabindex="-1"

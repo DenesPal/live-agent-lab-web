@@ -122,6 +122,24 @@ describe('userMessageEvents with files (#133)', () => {
 		});
 	});
 
+	it('sends any other file as input_file with its own type, for OpenAI to take or refuse', () => {
+		const result = userMessageEvents({
+			text: '',
+			images: [],
+			files: [
+				{ kind: 'other', name: 'budget.xlsx', dataUrl: 'data:application/vnd.ms-excel;base64,UEs=' }
+			]
+		});
+		expect(result).toMatchObject({ ok: true });
+		if (!result.ok) return;
+		const content = (result.events[0].item as { content: object[] }).content;
+		expect(content[1]).toEqual({
+			type: 'input_file',
+			filename: 'budget.xlsx',
+			file_data: 'data:application/vnd.ms-excel;base64,UEs='
+		});
+	});
+
 	it('gives a lead line to attachments without typed text', () => {
 		const lead = (message: UserMessage) => {
 			const result = userMessageEvents(message);

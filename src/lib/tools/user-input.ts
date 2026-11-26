@@ -22,7 +22,7 @@ export interface SentFile {
 	name: string;
 	/** Bytes. */
 	size: number;
-	kind: 'pdf' | 'text';
+	kind: 'pdf' | 'text' | 'other';
 }
 
 export interface SentInput {
@@ -76,7 +76,7 @@ export function readInput(args: JsonValue): SentInput | undefined {
 					{
 						name: f.name,
 						size: typeof f.size === 'number' && f.size >= 0 ? f.size : 0,
-						kind: f.kind === 'pdf' ? 'pdf' : 'text'
+						kind: f.kind === 'pdf' || f.kind === 'other' ? f.kind : 'text'
 					}
 				]
 			: []

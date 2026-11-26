@@ -43,13 +43,15 @@ describe('fileKind', () => {
 		expect(fileKind(file('logo.svg', 'image/svg+xml'))).toBe('text');
 	});
 
-	it('leaves images to the image path, and refuses what no model reads', () => {
+	it('leaves images to the image path, sends any other file, and refuses secrets', () => {
 		expect(fileKind(file('a.png', 'image/png'))).toBeUndefined();
 		expect(isAttachable(file('a.png', 'image/png'))).toBe(true);
 		// `.ts` as MPEG transport stream video is not source code.
-		expect(isAttachable(file('clip.ts', 'video/mp2t'))).toBe(false);
+		expect(fileKind(file('clip.ts', 'video/mp2t'))).toBe('other');
+		// Everything else is sent, and OpenAI refuses what it can't read.
 		for (const name of ['sheet.xlsx', 'doc.docx', 'a.zip', 'song.mp3', 'tool.exe']) {
-			expect(isAttachable(file(name)), name).toBe(false);
+			expect(isAttachable(file(name)), name).toBe(true);
+			expect(fileKind(file(name)), name).toBe('other');
 		}
 		// Environment files usually hold secrets, so they are not on the list.
 		expect(isAttachable(file('.env'))).toBe(false);
@@ -85,6 +87,22 @@ describe('prepareFile', () => {
 		);
 	});
 
+	it('sends any other file as a data URL of its own type, within the budget', async () => {
+		const prepared = await prepareFile(file('b.xlsx', 'application/vnd.ms-excel'), 'f', deps, 1000);
+		expect(prepared).toMatchObject({
+			kind: 'other',
+			payload: { kind: 'other', dataUrl: 'data:application/vnd.ms-excel;base64,AAAA' }
+		});
+		const octet = await prepareFile(file('b.bin'), 'f', deps, 1000);
+		expect(octet.payload).toEqual({
+			kind: 'other',
+			dataUrl: 'data:application/octet-stream;base64,AAAA'
+		});
+		await expect(prepareFile(file('b.bin', '', 'x'.repeat(5000)), 'f', deps, 4000)).rejects.toThrow(
+			/b\.bin is too large.*files up to/
+		);
+	});
+
 	it('refuses binary, empty and over-long text, and unreadable files', async () => {
 		await expect(prepareFile(file('a.txt', '', 'a\u0000b'), 'f', deps, 1)).rejects.toThrow(
 			'a.txt is not a text file.'
@@ -99,8 +117,8 @@ describe('prepareFile', () => {
 		await expect(prepareFile(file('a.txt'), 'f', failing, 1)).rejects.toThrow(
 			'Could not read a.txt.'
 		);
-		await expect(prepareFile(file('a.docx'), 'f', deps, 1)).rejects.toThrow(
-			"a.docx can't be sent: only images, PDFs and text files."
+		await expect(prepareFile(file('.env', 'text/plain'), 'f', deps, 1)).rejects.toThrow(
+			".env isn't sent: it looks like a secrets file."
 		);
 	});
 });

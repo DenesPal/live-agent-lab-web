@@ -9,11 +9,12 @@ export const TEXT_TOTAL_LIMIT = 300_000;
 /** At most this many attachments (images and files) in one message. */
 export const MAX_ATTACHMENTS = 8;
 
-export type FileKind = 'pdf' | 'text';
+/** `other` is any file that isn't a PDF or text: sent as it is, for OpenAI to take or reject. */
+export type FileKind = 'pdf' | 'text' | 'other';
 
 /** What the model gets from one file. */
 export type FilePayload =
-	| { kind: 'pdf'; /** A `data:application/pdf;base64,…` URL. */ dataUrl: string }
+	| { kind: 'pdf' | 'other'; /** A `data:<type>;base64,…` URL. */ dataUrl: string }
 	| { kind: 'text'; text: string };
 
 export interface PreparedFile {
@@ -69,40 +70,36 @@ function extensionOf(name: string): string {
 }
 
 /** Environment files and keys hold secrets; refused whatever type the browser reports. */
-function isSecretFile(name: string): boolean {
+export function isSecretFile(name: string): boolean {
 	const base = name.split(/[\\/]/).pop()?.toLowerCase() ?? '';
 	return /^\.env($|\.)/.test(base) || /\.env$/.test(base) || /\.(pem|key|p12|pfx)$/.test(base);
 }
 
-/** What kind of file this is for sending, or undefined when it isn't one that is accepted. */
+/**
+ * What kind of file this is for sending, or undefined for what goes another way (images) or
+ * isn't sent (secrets). Anything else is sent, and OpenAI refuses what it can't read.
+ */
 export function fileKind(file: Pick<File, 'name' | 'type'>): FileKind | undefined {
 	const type = file.type.toLowerCase();
 	const ext = extensionOf(file.name);
 	if (isSecretFile(file.name)) return undefined;
 	if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
 	// `.ts` is also MPEG transport stream video.
-	if (type.startsWith('video/') || type.startsWith('audio/')) return undefined;
+	if (type.startsWith('video/') || type.startsWith('audio/')) return 'other';
 	// SVG is an image type, but it is XML text the model reads better as text.
 	if (type.startsWith('image/') && ext !== 'svg') return undefined;
 	if (type.startsWith('text/') || type.endsWith('+json') || type.endsWith('+xml')) return 'text';
 	if (TEXT_MIME_EXACT.has(type) || TEXT_EXTENSIONS.has(ext)) return 'text';
-	return undefined;
+	return 'other';
 }
 
-/** The `accept` attribute of the file picker: images, PDFs and the text types above. */
-export const FILE_ACCEPT = [
-	'image/*',
-	'application/pdf',
-	'.pdf',
-	'text/*',
-	...[...TEXT_EXTENSIONS].map((e) => `.${e}`),
-	...TEXT_MIME_EXACT
-].join(',');
-
-/** Whether a file can be attached at all: an image or one of the file kinds. */
+/** Whether a file can be attached at all: anything but a secrets file. */
 export const isAttachable = (file: Pick<File, 'name' | 'type'>): boolean =>
-	(file.type.startsWith('image/') && extensionOf(file.name) !== 'svg') ||
-	fileKind(file) !== undefined;
+	!isSecretFile(file.name);
+
+/** What a chip says about a file. */
+export const kindLabel = (kind: FileKind): string =>
+	kind === 'pdf' ? 'PDF' : kind === 'text' ? 'Text' : 'File';
 
 /** "12 KB", "1.4 MB". */
 export function formatSize(bytes: number): string {
@@ -111,12 +108,15 @@ export function formatSize(bytes: number): string {
 	return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
-/** The data URL's length for a PDF of this many bytes (base64 plus the prefix). */
-const dataUrlLength = (bytes: number) =>
-	Math.ceil(bytes / 3) * 4 + 'data:application/pdf;base64,'.length;
+const mimeOf = (file: Pick<File, 'type'>, kind: FileKind): string =>
+	kind === 'pdf' ? 'application/pdf' : file.type || 'application/octet-stream';
+
+/** The data URL's length for a file of this many bytes (base64 plus the prefix). */
+const dataUrlLength = (bytes: number, mime: string) =>
+	Math.ceil(bytes / 3) * 4 + `data:${mime};base64,`.length;
 
 /**
- * Reads one file. `budget` is the longest PDF data URL the connection takes; text files are
+ * Reads one file. `budget` is the longest PDF or other file data URL the connection takes; text files are
  * split over messages when needed, so they only have the character limit.
  */
 export async function prepareFile(
@@ -127,11 +127,12 @@ export async function prepareFile(
 ): Promise<PreparedFile> {
 	const kind = fileKind(file);
 	const name = file.name || 'Attachment';
-	if (!kind) throw new FileError(`${name} can't be sent: only images, PDFs and text files.`);
-	if (kind === 'pdf') {
-		if (dataUrlLength(file.size) > budget) {
-			const most = formatSize(Math.floor(((budget - 28) / 4) * 3));
-			throw new FileError(`${name} is too large to send on this connection (PDFs up to ${most}).`);
+	if (!kind) throw new FileError(`${name} isn't sent: it looks like a secrets file.`);
+	if (kind !== 'text') {
+		const mime = mimeOf(file, kind);
+		if (dataUrlLength(file.size, mime) > budget) {
+			const most = formatSize(Math.floor(((budget - mime.length - 13) / 4) * 3));
+			throw new FileError(`${name} is too large to send on this connection (files up to ${most}).`);
 		}
 		let dataUrl: string;
 		try {
@@ -139,9 +140,9 @@ export async function prepareFile(
 		} catch {
 			throw new FileError(`Could not read ${name}.`);
 		}
-		// Browsers label a PDF with an empty type when the system doesn't know it.
+		// Browsers label a file with an empty type when the system doesn't know it.
 		const comma = dataUrl.indexOf(',');
-		const url = `data:application/pdf;base64,${comma === -1 ? '' : dataUrl.slice(comma + 1)}`;
+		const url = `data:${mime};base64,${comma === -1 ? '' : dataUrl.slice(comma + 1)}`;
 		if (url.length > budget) throw new FileError(`${name} is too large to send.`);
 		return { id, name, kind, size: file.size, payload: { kind, dataUrl: url } };
 	}

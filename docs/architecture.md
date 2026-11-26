@@ -138,14 +138,16 @@ ChatGPT/Claude-like layout:
 - **Typed text, images and files** (#117, #133): while a conversation is live,
   a box above Start/Stop takes typed or pasted text (URLs, log lines, the right
   spelling of a name) and pasted, dropped or picked images and files (up to 8
-  attachments per message, mixed). Files are PDFs (sent as `input_file`) and
-  text-like files (txt, md, csv, json, logs, source code, SVG…), which the
-  browser reads and sends as text with the file name; other types (Office
-  files, archives, audio, `.env` and key files) are refused with a message. A text file too
-  large for one data channel message goes in several (parts 1 of N); a PDF
-  over the connection's limit (about 130 KB) is refused, and larger PDFs wait
-  for an upload route (`/v1/files`). The work panel shows files as chips; only
-  name, size and kind are stored, never contents. Enter sends, Shift+Enter is a new line; images wait as previews
+  attachments per message, mixed). Text-like files (txt, md, csv, json, logs,
+  source code, SVG…) are read in the browser and sent as text with the file
+  name. Every other file (PDF, Office files, archives, audio…) is sent as it is
+  as `input_file` and OpenAI refuses what it can't read: its error shows in the
+  page's alert (the app doesn't guess which types the models take). Only
+  `.env`, `.pem`, `.key` and similar secrets files are refused by name. A text
+  file too large for one data channel message goes in several (parts 1 of N); a
+  non-text file over the connection's limit (about 130 KB) is refused, and
+  larger ones wait for an upload route (`/v1/files`). The work panel shows files
+  as chips; only name, size and kind are stored, never contents. Enter sends, Shift+Enter is a new line; images wait as previews
   until Send, so several screenshots go in one message. It all goes to the
   **reasoning model**, not the voice model, which takes no images: one
   `response.item.create` user message (or one per image when together they

@@ -6,7 +6,7 @@
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { untrack } from 'svelte';
-	import { formatSize } from '#lib/files.ts';
+	import { formatSize, kindLabel } from '#lib/files.ts';
 	import { REASONING_REPLY_NAME, replyText } from '#lib/tools/reasoning-reply.ts';
 	import { readInput, USER_INPUT_NAME, type SentInput } from '#lib/tools/user-input.ts';
 	import { linkSources } from '#lib/tools/web-search.ts';
@@ -246,7 +246,7 @@
 										<span class="min-w-0 text-sm">
 											<span class="block truncate font-medium" title={file.name}>{file.name}</span>
 											<span class="text-muted-foreground block text-xs">
-												{file.kind === 'pdf' ? 'PDF' : 'Text'} · {formatSize(file.size)}
+												{kindLabel(file.kind)} · {formatSize(file.size)}
 											</span>
 										</span>
 									</li>

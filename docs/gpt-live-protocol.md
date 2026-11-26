@@ -351,8 +351,13 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
   channel; every part is checked before anything is sent. The whole PDF has to
   fit one event, so with the 180,000 character limit a PDF can be about 130 KB;
   `/v1/files` upload with a `file_id` (❓ untested, needs CORS) would lift that.
-  Office files (docx, xlsx, pptx) are not sent: whether the backend reads them
-  as `input_file` is untested.
+  Any other file (docx, xlsx, zip, audio…) goes the same way with its own MIME
+  type in the data URL (`application/octet-stream` when the browser has none),
+  and the app leaves it to OpenAI to take or refuse it. ❓ Untested: which types
+  the backend reads, and what its refusal looks like. The app expects a
+  top-level `error` event, which it shows in the page's alert like any other
+  API error; the "You sent" card stays (see "Not handled" below). `.env`, `.pem`,
+  `.key` and similar files are refused by the app, since they hold secrets.
 - ❓ `response.create` while a backend response is running, or while another
   `response.create` is on its way, may be refused (the Realtime API answers
   `conversation_already_has_active_response`). The app adds the items at once

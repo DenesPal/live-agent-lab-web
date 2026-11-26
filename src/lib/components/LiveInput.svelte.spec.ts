@@ -97,17 +97,17 @@ describe('LiveInput (#117)', () => {
 		expect(t.sent[0]).toMatchObject({ text: '', images: [{ name: 'b.png' }] });
 	});
 
-	it('adds images picked with the file button, and says which other files cannot be sent', async () => {
+	it('adds images picked with the file button, and names a secrets file it will not send', async () => {
 		const t = setup();
 		const input = t.container.querySelector('input[type=file]') as HTMLInputElement;
 		Object.defineProperty(input, 'files', {
-			value: [screenshot('pick.png'), new File(['x'], 'sheet.xlsx', { type: '' })]
+			value: [screenshot('pick.png'), new File(['x'], '.env', { type: 'text/plain' })]
 		});
 		await fireEvent.change(input);
 		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
 		expect(screen.getByRole('img', { name: 'pick.png' })).toBeTruthy();
 		expect(screen.getByRole('alert').textContent).toBe(
-			"sheet.xlsx can't be sent: only images, PDFs and text files."
+			".env looks like secrets (.env, keys), so it can't be sent."
 		);
 	});
 
@@ -161,11 +161,11 @@ describe('LiveInput (#117)', () => {
 	it('takes dropped images, and keeps the browser from opening files it cannot send', async () => {
 		const t = setup();
 		const zone = t.container.querySelector('.live-input')!;
-		const doc = drop(zone, [new File(['PK'], 'spec.docx', { type: '' })]);
+		const doc = drop(zone, [new File(['KEY=1'], 'prod.env', { type: '' })]);
 		expect(doc.defaultPrevented).toBe(true);
 		await waitFor(() =>
 			expect(screen.getByRole('alert').textContent).toBe(
-				"spec.docx can't be sent: only images, PDFs and text files."
+				"prod.env looks like secrets (.env, keys), so it can't be sent."
 			)
 		);
 		expect(drop(zone, [screenshot('drop.png')]).defaultPrevented).toBe(true);
@@ -228,10 +228,10 @@ describe('LiveInput (#117)', () => {
 		await fireEvent.click(t.sendButton);
 		expect(document.activeElement).toBe(t.box);
 		const zone = t.container.querySelector('.live-input')!;
-		drop(zone, [new File(['x'], 'a.zip', { type: 'application/zip' })]);
+		drop(zone, [new File(['x'], 'id.pem', { type: 'application/x-pem-file' })]);
 		await waitFor(() => expect(t.box.getAttribute('aria-invalid')).toBe('true'));
 		expect(document.getElementById(t.box.getAttribute('aria-describedby')!)?.textContent).toBe(
-			"a.zip can't be sent: only images, PDFs and text files."
+			"id.pem looks like secrets (.env, keys), so it can't be sent."
 		);
 	});
 
@@ -320,6 +320,22 @@ describe('LiveInput (#117)', () => {
 			expect(screen.queryByText('notes.md')).toBeNull();
 		});
 
+		it('sends any other file as it is, for OpenAI to take or refuse', async () => {
+			const t = setupFiles();
+			pasteFiles(t.box, [new File(['PK'], 'budget.xlsx', { type: '' })]);
+			await waitFor(() => expect(screen.getByText('budget.xlsx')).toBeTruthy());
+			expect(screen.getByText(/^File · /)).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+			expect(t.sent[0].files).toEqual([
+				{
+					name: 'budget.xlsx',
+					size: 2,
+					kind: 'other',
+					payload: { kind: 'other', dataUrl: 'data:application/octet-stream;base64,JVBERg==' }
+				}
+			]);
+		});
+
 		it('sends a file alone, and lets it be removed first', async () => {
 			const t = setupFiles();
 			pasteFiles(t.box, [note('a.md'), note('b.md')]);
@@ -336,12 +352,12 @@ describe('LiveInput (#117)', () => {
 			await waitFor(() => expect(screen.getByText('dropped.log')).toBeTruthy());
 		});
 
-		it('names unsupported files that are pasted, and caps the text in one message', async () => {
+		it('names pasted secrets files, and caps the text in one message', async () => {
 			const t = setupFiles();
-			pasteFiles(t.box, [new File(['PK'], 'report.docx', { type: '' })]);
+			pasteFiles(t.box, [new File(['PK'], '.env.local', { type: '' })]);
 			await waitFor(() =>
 				expect(screen.getByRole('alert').textContent).toBe(
-					"report.docx can't be sent: only images, PDFs and text files."
+					".env.local looks like secrets (.env, keys), so it can't be sent."
 				)
 			);
 			const big = (name: string) => note(name, 'x'.repeat(150_000));
