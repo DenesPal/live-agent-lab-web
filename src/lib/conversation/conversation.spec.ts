@@ -1065,6 +1065,44 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		expect(saved.map((c) => c.name)).toEqual(['user.input']);
 	});
 
+	it('sends files to the model, and keeps only their names and sizes (#133)', async () => {
+		const t = await live();
+		const files = [
+			{
+				name: 'spec.pdf',
+				size: 4,
+				kind: 'pdf' as const,
+				payload: { kind: 'pdf' as const, dataUrl: 'data:application/pdf;base64,JVBERg==' }
+			},
+			{
+				name: 'log.txt',
+				size: 22,
+				kind: 'text' as const,
+				payload: { kind: 'text' as const, text: 'secret file contents' }
+			}
+		];
+		expect(t.recorder.sendUserInput({ text: '', images: [], files })).toEqual({ ok: true });
+		const item = t.dc().sent[0].item as { content: { type: string }[] };
+		expect(item.content.map((c) => c.type)).toEqual(['input_text', 'input_file', 'input_text']);
+		expect(t.last().toolCalls).toMatchObject([
+			{
+				name: 'user.input',
+				label: 'You sent 2 files',
+				args: {
+					text: '',
+					images: [],
+					files: [
+						{ name: 'spec.pdf', size: 4, kind: 'pdf' },
+						{ name: 'log.txt', size: 22, kind: 'text' }
+					]
+				}
+			}
+		]);
+		const stored = JSON.stringify(t.last().toolCalls);
+		expect(stored).not.toContain('JVBERg');
+		expect(stored).not.toContain('secret file contents');
+	});
+
 	it('keeps a conversation where something was sent but nothing said', async () => {
 		const t = await live();
 		expect(t.recorder.sendUserInput({ text: 'Just the log', images: [] }).ok).toBe(true);
@@ -1178,7 +1216,7 @@ describe('ConversationRecorder: typed text and images (#117)', () => {
 		const huge = { ...image, dataUrl: `data:image/jpeg;base64,${'A'.repeat(300_000)}` };
 		expect(t.recorder.sendUserInput({ text: 'x', images: [huge] })).toEqual({
 			ok: false,
-			error: 'That is too large to send. Shorten the text, or send fewer or smaller images.'
+			error: 'That is too large to send. Shorten the text, or send fewer or smaller attachments.'
 		});
 		expect(t.recorder.sendUserInput({ text: '', images: [] })).toMatchObject({ ok: false });
 		expect(t.last().toolCalls).toEqual([]);

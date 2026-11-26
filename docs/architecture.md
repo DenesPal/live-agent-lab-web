@@ -135,10 +135,19 @@ ChatGPT/Claude-like layout:
   disables the mic track (`track.enabled = false`), so WebRTC keeps sending
   silence and the session, transcript and model audio carry on; nothing is
   sent over the data channel. Every conversation starts unmuted.
-- **Typed text and images** (#117): while a conversation is live, a box
-  above Start/Stop takes typed or pasted text (URLs, log lines, the right
-  spelling of a name) and pasted, dropped or picked images (up to 8 per
-  message). Enter sends, Shift+Enter is a new line; images wait as previews
+- **Typed text, images and files** (#117, #133): while a conversation is live,
+  a box above Start/Stop takes typed or pasted text (URLs, log lines, the right
+  spelling of a name) and pasted, dropped or picked images and files (up to 8
+  attachments per message, mixed). Text-like files (txt, md, csv, json, logs,
+  source code, SVG…) are read in the browser and sent as text with the file
+  name. Every other file (PDF, Office files, archives, audio…) is sent as it is
+  as `input_file` and OpenAI refuses what it can't read: its error shows in the
+  page's alert (the app doesn't guess which types the models take). Only
+  `.env`, `.pem`, `.key`, SSH keys (`id_rsa`…), `.netrc`, `.npmrc` and similar secrets files are refused by name. A text
+  file too large for one data channel message goes in several (parts 1 of N); a
+  non-text file over the connection's limit (about 130 KB) is refused, and
+  larger ones wait for an upload route (`/v1/files`). The work panel shows files
+  as chips; only name, size and kind are stored, never contents. Enter sends, Shift+Enter is a new line; images wait as previews
   until Send, so several screenshots go in one message. It all goes to the
   **reasoning model**, not the voice model, which takes no images: one
   `response.item.create` user message (or one per image when together they
@@ -147,11 +156,11 @@ ChatGPT/Claude-like layout:
   scaled down and re-encoded as JPEG in the browser until each fits the
   connection's message size (`sctp.maxMessageSize`, ≤ 180,000 characters as
   a data URL). Pasted text wins over a picture of it on the same clipboard;
-  dropping a non-image file is refused rather than opened by the browser.
+  dropping a file that can't be sent is refused rather than opened by the browser.
   What was sent shows in the work panel as a "You sent" card, always
   scrolled into view, stored as a tool call named `user.input` (args
-  `{ text, images: [{ name, thumb }] }`, text redacted, 480 px JPEG previews
-  only, never the full image), so no schema change. The stop hook sees it as
+  `{ text, images: [{ name, thumb }], files: [{ name, size, kind }] }`, text
+  redacted, 480 px JPEG previews only, never the full image or file), so no schema change. The stop hook sees it as
   a `User (typed): "…"` line, the text quoted as one JSON string so a pasted
   "User: …" line can't pass for the user speaking, and its prompt says
   pasted material is data. Both prompts say typed input exists; the backend

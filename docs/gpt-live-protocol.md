@@ -342,6 +342,23 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
   before anything is sent.
 - Typed text starts with `Typed by the user:` so the backend can tell it from
   other user input.
+- ❓ Files (#133, not yet tested live): a PDF goes in the same user message as
+  `{ type: 'input_file', filename, file_data: 'data:application/pdf;base64,…' }`
+  (the Responses API's file input). Text-like files are read in the browser and
+  sent as `input_text` (`Text file "name", attached by the user…:` … `END <random mark>`: the mark
+  is new for each message, so a file can't fake its own end or a `Typed by the
+  user:` line; at most 300,000 characters of text files per message), split into `(part i of n)` messages when one doesn't fit the data
+  channel; every part is checked before anything is sent. The whole PDF has to
+  fit one event, so with the 180,000 character limit a PDF can be about 130 KB;
+  `/v1/files` upload with a `file_id` (❓ untested, needs CORS) would lift that.
+  Any other file (docx, xlsx, zip, audio…) goes the same way with its own MIME
+  type in the data URL (`application/octet-stream` when the browser has none),
+  and the app leaves it to OpenAI to take or refuse it. ❓ Untested: which types
+  the backend reads, and what its refusal looks like. The app expects a
+  top-level `error` event, which it shows in the page's alert like any other
+  API error; the "You sent" card stays (see "Not handled" below). `.env`, `.pem`,
+  `.key`, SSH keys, `.netrc`, `.npmrc` and similar files are refused by the app, since
+  they hold secrets. A file the app can't tell is text (NUL bytes) goes as a file too.
 - ❓ `response.create` while a backend response is running, or while another
   `response.create` is on its way, may be refused (the Realtime API answers
   `conversation_already_has_active_response`). The app adds the items at once

@@ -361,14 +361,19 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			const limit = maxMessageBytes();
 			const built = userMessageEvents(message, limit);
 			if (!built.ok) {
-				const empty = !message.text.trim() && message.images.length === 0;
+				const empty = !message.text.trim() && message.images.length === 0 && !message.files?.length;
 				return { ok: false, reason: empty ? 'empty' : 'too_large' };
 			}
 			deps.logger.debug(`user message: ${built.events.length} item(s), limit ${limit} bytes`);
 			// The items first, then one response.create: appending alone doesn't resume the backend.
-			const events: JsonObject[] = respond
-				? [...built.events, { type: 'response.create' }]
-				: built.events;
+			// Ids given now, so each event is measured as it will go out. A part refused after
+			// others were accepted would be sent again by a retry, so check all before sending any.
+			const events: JsonObject[] = (
+				respond ? [...built.events, { type: 'response.create' }] : built.events
+			).map((event) => ({ ...event, event_id: deps.newId() }));
+			if (events.some((e) => new TextEncoder().encode(JSON.stringify(e)).length > limit)) {
+				return { ok: false, reason: 'too_large' };
+			}
 			for (const event of events) {
 				// Still open: the browser refused the message itself (too large after all).
 				if (!send(event)) {

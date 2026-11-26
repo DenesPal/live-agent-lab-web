@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { SendInputResult, UserInput } from '#lib/conversation/recorder.ts';
+import type { FileDeps } from '#lib/files.ts';
 import type { ImageDeps } from '#lib/images.ts';
 import LiveInput from './LiveInput.svelte';
 
@@ -47,7 +48,7 @@ describe('LiveInput (#117)', () => {
 		expect(t.sendButton).toHaveProperty('disabled', true);
 		await fireEvent.input(t.box, { target: { value: 'The flag is --no-verify' } });
 		await fireEvent.keyDown(t.box, { key: 'Enter' });
-		expect(t.sent).toEqual([{ text: 'The flag is --no-verify', images: [] }]);
+		expect(t.sent).toEqual([{ text: 'The flag is --no-verify', images: [], files: [] }]);
 		expect(t.box.value).toBe('');
 	});
 
@@ -96,25 +97,28 @@ describe('LiveInput (#117)', () => {
 		expect(t.sent[0]).toMatchObject({ text: '', images: [{ name: 'b.png' }] });
 	});
 
-	it('adds images picked with the file button, ignoring other files', async () => {
+	it('adds images picked with the file button, and names a secrets file it will not send', async () => {
 		const t = setup();
 		const input = t.container.querySelector('input[type=file]') as HTMLInputElement;
 		Object.defineProperty(input, 'files', {
-			value: [screenshot('pick.png'), new File(['x'], 'notes.txt', { type: 'text/plain' })]
+			value: [screenshot('pick.png'), new File(['x'], '.env', { type: 'text/plain' })]
 		});
 		await fireEvent.change(input);
 		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
 		expect(screen.getByRole('img', { name: 'pick.png' })).toBeTruthy();
+		expect(screen.getByRole('alert').textContent).toBe(
+			".env looks like secrets (.env, keys), so it can't be sent."
+		);
 	});
 
-	it('limits a message to 8 images', async () => {
+	it('limits a message to 8 attachments', async () => {
 		const t = setup();
 		pasteFiles(
 			t.box,
 			Array.from({ length: 10 }, (_, i) => screenshot(`s${i}.png`))
 		);
 		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(8));
-		expect(screen.getByRole('alert').textContent).toContain('At most 8 images');
+		expect(screen.getByRole('alert').textContent).toContain('At most 8 attachments');
 	});
 
 	it('keeps what was typed and pasted when the send fails, and says why', async () => {
@@ -154,13 +158,15 @@ describe('LiveInput (#117)', () => {
 		return event;
 	}
 
-	it('takes dropped images, and keeps the browser from opening other dropped files', async () => {
+	it('takes dropped images, and keeps the browser from opening files it cannot send', async () => {
 		const t = setup();
 		const zone = t.container.querySelector('.live-input')!;
-		const pdf = drop(zone, [new File(['%PDF'], 'spec.pdf', { type: 'application/pdf' })]);
-		expect(pdf.defaultPrevented).toBe(true);
+		const doc = drop(zone, [new File(['KEY=1'], 'prod.env', { type: '' })]);
+		expect(doc.defaultPrevented).toBe(true);
 		await waitFor(() =>
-			expect(screen.getByRole('alert').textContent).toBe('Only images can be sent.')
+			expect(screen.getByRole('alert').textContent).toBe(
+				"prod.env looks like secrets (.env, keys), so it can't be sent."
+			)
 		);
 		expect(drop(zone, [screenshot('drop.png')]).defaultPrevented).toBe(true);
 		await waitFor(() => expect(screen.getByRole('img', { name: 'drop.png' })).toBeTruthy());
@@ -222,10 +228,10 @@ describe('LiveInput (#117)', () => {
 		await fireEvent.click(t.sendButton);
 		expect(document.activeElement).toBe(t.box);
 		const zone = t.container.querySelector('.live-input')!;
-		drop(zone, [new File(['x'], 'a.txt', { type: 'text/plain' })]);
+		drop(zone, [new File(['x'], 'id.pem', { type: 'application/x-pem-file' })]);
 		await waitFor(() => expect(t.box.getAttribute('aria-invalid')).toBe('true'));
 		expect(document.getElementById(t.box.getAttribute('aria-describedby')!)?.textContent).toBe(
-			'Only images can be sent.'
+			"id.pem looks like secrets (.env, keys), so it can't be sent."
 		);
 	});
 
@@ -259,6 +265,122 @@ describe('LiveInput (#117)', () => {
 		await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(2));
 		await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
 		expect(sent[0].images.map((i) => i.name)).toEqual(['first.png', 'second.png']);
+	});
+
+	describe('files (#133)', () => {
+		const fileDeps: FileDeps = {
+			readText: (blob) => blob.text(),
+			readDataUrl: () => Promise.resolve('data:;base64,JVBERg==')
+		};
+		const note = (name = 'notes.md', body = '# Plan\nship it') =>
+			new File([body], name, { type: '' });
+		const pdf = (name = 'spec.pdf') => new File(['%PDF-1.7'], name, { type: 'application/pdf' });
+
+		function setupFiles() {
+			const sent: UserInput[] = [];
+			const onsend = vi.fn((input: UserInput) => {
+				sent.push(input);
+				return { ok: true } as const;
+			});
+			const view = render(LiveInput, { onsend, deps, fileDeps });
+			return { ...view, sent, box: screen.getByRole('textbox') };
+		}
+
+		it('stages several files as chips and sends them together with images and text', async () => {
+			const t = setupFiles();
+			const input = t.container.querySelector('input[type=file]') as HTMLInputElement;
+			Object.defineProperty(input, 'files', {
+				value: [pdf(), note(), screenshot('shot.png')]
+			});
+			await fireEvent.change(input);
+			await waitFor(() => expect(screen.getByText('notes.md')).toBeTruthy());
+			expect(screen.getByText('spec.pdf')).toBeTruthy();
+			expect(screen.getByText(/^PDF · /)).toBeTruthy();
+			expect(screen.getByText(/^Text · /)).toBeTruthy();
+			await waitFor(() => expect(screen.getByRole('img', { name: 'shot.png' })).toBeTruthy());
+			await fireEvent.input(t.box, { target: { value: 'Compare these' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+			expect(t.sent).toHaveLength(1);
+			expect(t.sent[0].text).toBe('Compare these');
+			expect(t.sent[0].images.map((i) => i.name)).toEqual(['shot.png']);
+			expect(t.sent[0].files).toEqual([
+				{
+					name: 'spec.pdf',
+					size: 8,
+					kind: 'pdf',
+					payload: { kind: 'pdf', dataUrl: 'data:application/pdf;base64,JVBERg==' }
+				},
+				{
+					name: 'notes.md',
+					size: 14,
+					kind: 'text',
+					payload: { kind: 'text', text: '# Plan\nship it' }
+				}
+			]);
+			expect(screen.queryByText('notes.md')).toBeNull();
+		});
+
+		it('sends any other file as it is, for OpenAI to take or refuse', async () => {
+			const t = setupFiles();
+			pasteFiles(t.box, [new File(['PK'], 'budget.xlsx', { type: '' })]);
+			await waitFor(() => expect(screen.getByText('budget.xlsx')).toBeTruthy());
+			expect(screen.getByText(/^File · /)).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+			expect(t.sent[0].files).toEqual([
+				{
+					name: 'budget.xlsx',
+					size: 2,
+					kind: 'other',
+					payload: { kind: 'other', dataUrl: 'data:application/octet-stream;base64,JVBERg==' }
+				}
+			]);
+		});
+
+		it('sends a file alone, and lets it be removed first', async () => {
+			const t = setupFiles();
+			pasteFiles(t.box, [note('a.md'), note('b.md')]);
+			await waitFor(() => expect(screen.getByText('b.md')).toBeTruthy());
+			await fireEvent.click(screen.getByRole('button', { name: 'Remove a.md' }));
+			await fireEvent.click(screen.getByRole('button', { name: 'Send to the model' }));
+			expect(t.sent[0]).toMatchObject({ text: '', images: [], files: [{ name: 'b.md' }] });
+		});
+
+		it('takes dropped files', async () => {
+			const t = setupFiles();
+			const zone = t.container.querySelector('.live-input')!;
+			expect(drop(zone, [note('dropped.log')]).defaultPrevented).toBe(true);
+			await waitFor(() => expect(screen.getByText('dropped.log')).toBeTruthy());
+		});
+
+		it('names pasted secrets files, and caps the text in one message', async () => {
+			const t = setupFiles();
+			pasteFiles(t.box, [new File(['PK'], '.env.local', { type: '' })]);
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toBe(
+					".env.local looks like secrets (.env, keys), so it can't be sent."
+				)
+			);
+			const big = (name: string) => note(name, 'x'.repeat(150_000));
+			pasteFiles(t.box, [big('a.txt'), big('b.txt')]);
+			await waitFor(() => expect(screen.getByText('a.txt')).toBeTruthy());
+			pasteFiles(t.box, [big('c.txt')]);
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toContain('over 300000 characters')
+			);
+			expect(screen.queryByText('c.txt')).toBeNull();
+		});
+
+		it('sends a file that only looks like text as a file, and refuses a file over the connection limit', async () => {
+			const t = setupFiles();
+			pasteFiles(t.box, [new File(['\u0000\u0001'], 'blob.txt', { type: 'text/plain' })]);
+			await waitFor(() => expect(screen.getByText(/^File · /)).toBeTruthy());
+			render(LiveInput, { onsend: () => ({ ok: true }), deps, fileDeps, budget: () => 20 });
+			pasteFiles(screen.getAllByRole('textbox')[1], [pdf('big.pdf')]);
+			await waitFor(() =>
+				expect(screen.getAllByRole('alert').at(-1)?.textContent).toContain('big.pdf is too large')
+			);
+			expect(screen.queryByText('big.pdf')).toBeNull();
+		});
 	});
 
 	it('sends nothing while disabled', async () => {

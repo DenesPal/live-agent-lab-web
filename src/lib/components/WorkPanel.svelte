@@ -2,9 +2,11 @@
 	import type { IssueCard, IssueDraft, ToolCall } from '#lib/store/index.ts';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { untrack } from 'svelte';
+	import { formatSize, kindLabel } from '#lib/files.ts';
 	import { REASONING_REPLY_NAME, replyText } from '#lib/tools/reasoning-reply.ts';
 	import { readInput, USER_INPUT_NAME, type SentInput } from '#lib/tools/user-input.ts';
 	import { linkSources } from '#lib/tools/web-search.ts';
@@ -227,6 +229,26 @@
 											alt={image.name}
 											class="max-h-28 max-w-48 rounded-md border"
 										/>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+						{#if entry.input.files.length > 0}
+							<ul class="mt-2 flex flex-wrap gap-2" aria-label="Files sent">
+								{#each entry.input.files as file, i (i)}
+									<li
+										class="bg-background flex max-w-56 items-center gap-2 rounded-md border px-2.5 py-1.5"
+									>
+										<FileTextIcon
+											class="text-muted-foreground size-4 shrink-0"
+											aria-hidden="true"
+										/>
+										<span class="min-w-0 text-sm">
+											<span class="block truncate font-medium" title={file.name}>{file.name}</span>
+											<span class="text-muted-foreground block text-xs">
+												{kindLabel(file.kind)} · {formatSize(file.size)}
+											</span>
+										</span>
 									</li>
 								{/each}
 							</ul>
