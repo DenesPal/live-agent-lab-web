@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 import { effectiveSettings, newProject, parseRepos } from './projects';
 
 describe('effectiveSettings', () => {
@@ -56,7 +57,7 @@ describe('newProject', () => {
 			id: 'p1',
 			name: 'Untitled project',
 			repos: [],
-			instructions: '',
+			instructions: DEFAULT_PROJECT_INSTRUCTIONS,
 			createdAt: 5
 		});
 	});

@@ -1,4 +1,5 @@
 // Pure project helpers. Effective settings = project override ?? global default.
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 import type { Project, Settings } from '#lib/store/index.ts';
 
 /** Global settings with the project's overrides applied (blank overrides are ignored). */
@@ -33,7 +34,7 @@ export function newProject(id: string, name: string, now: number): Project {
 		id,
 		name: name.trim() || 'Untitled project',
 		repos: [],
-		instructions: '',
+		instructions: DEFAULT_PROJECT_INSTRUCTIONS,
 		createdAt: now
 	};
 }

@@ -10,6 +10,7 @@
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
+	import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 	import { parseRepos } from '#lib/projects.ts';
 	import { live } from '#lib/state/live.svelte.ts';
 	import { models } from '#lib/state/models.svelte.ts';
@@ -151,9 +152,25 @@
 						class="field-sizing-fixed"
 						id="project-instructions"
 						bind:value={draft.instructions}
-						rows={5}
-						placeholder="What this project is, who it's for, conventions the colleague should follow."
+						rows={8}
+						placeholder="Who the assistant is in this project and what it should do."
+						aria-describedby="project-instructions-help"
 					/>
+					<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+						<small id="project-instructions-help" class="text-muted-foreground">
+							Both the voice and the reasoning model get these. New projects start with a planning
+							colleague; replace it to use the project for something else.
+						</small>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={draft.instructions.trim() === DEFAULT_PROJECT_INSTRUCTIONS}
+							onclick={() => (draft.instructions = DEFAULT_PROJECT_INSTRUCTIONS)}
+						>
+							Reset to default
+						</Button>
+					</div>
 				</div>
 			</Card.Content>
 		</Card.Root>
