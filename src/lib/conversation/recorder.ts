@@ -15,7 +15,8 @@ import type {
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
-import { hasUserInput, inputTitle, type SentImage } from '#lib/tools/user-input.ts';
+import { hasUserInput, inputTitle, type SentFile, type SentImage } from '#lib/tools/user-input.ts';
+import type { FilePayload } from '#lib/files.ts';
 import { IMAGE_BUDGET, imageBudget } from '#lib/images.ts';
 import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
@@ -50,10 +51,17 @@ export interface RecorderSnapshot {
 	muted: boolean;
 }
 
-/** What the user sent during a conversation (#117): text and images (data URLs plus previews). */
+/** A file in what the user sent (#133): what is shown and kept, and what the model gets. */
+export type UserInputFile = SentFile & { payload: FilePayload };
+
+/**
+ * What the user sent during a conversation (#117, #133): text, images (data URLs plus
+ * previews) and files (PDFs and text).
+ */
 export interface UserInput {
 	text: string;
 	images: readonly (SentImage & { dataUrl: string })[];
+	files?: readonly UserInputFile[];
 }
 
 export type SendInputResult = { ok: true } | { ok: false; error: string };
@@ -301,16 +309,22 @@ export class ConversationRecorder {
 		if (this.status !== 'live' || !this.session) {
 			return { ok: false, error: 'The conversation is not live, so nothing was sent.' };
 		}
+		const files = input.files ?? [];
 		// The items go in now; the answer is asked for when no response is running.
 		const sent = this.session.sendUserMessage(
-			{ text: input.text, images: input.images.map((i) => i.dataUrl) },
+			{
+				text: input.text,
+				images: input.images.map((i) => i.dataUrl),
+				files: files.map(({ name, payload }) => ({ name, ...payload }))
+			},
 			{ respond: false }
 		);
 		if (!sent.ok) {
 			const error = {
 				closed: 'Could not send: the connection is not open.',
-				too_large: 'That is too large to send. Shorten the text, or send fewer or smaller images.',
-				empty: 'Type something or paste an image first.'
+				too_large:
+					'That is too large to send. Shorten the text, or send fewer or smaller attachments.',
+				empty: 'Type something or attach an image or file first.'
 			}[sent.reason];
 			return { ok: false, error };
 		}
@@ -319,7 +333,8 @@ export class ConversationRecorder {
 		this.transcript?.closeTurns();
 		this.toolCalls?.recordUserInput(
 			input.text,
-			input.images.map(({ name, thumb }) => ({ name, thumb }))
+			input.images.map(({ name, thumb }) => ({ name, thumb })),
+			files.map(({ name, size, kind }) => ({ name, size, kind }))
 		);
 		return { ok: true };
 	}

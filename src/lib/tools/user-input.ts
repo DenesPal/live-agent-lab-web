@@ -17,23 +17,45 @@ export interface SentImage {
 	thumb: string;
 }
 
+/** A file that was sent (#133). Only its name and size are kept, never the contents. */
+export interface SentFile {
+	name: string;
+	/** Bytes. */
+	size: number;
+	kind: 'pdf' | 'text';
+}
+
 export interface SentInput {
 	text: string;
 	images: SentImage[];
+	files: SentFile[];
 }
 
 /** The tool call arguments for a sent message. Text is redacted: logs often hold keys. */
-export function inputArgs(text: string, images: readonly SentImage[]): JsonValue {
+export function inputArgs(
+	text: string,
+	images: readonly SentImage[],
+	files: readonly SentFile[] = []
+): JsonValue {
 	return {
 		text: redactText(text.trim()).slice(0, INPUT_TEXT_LIMIT),
-		images: images.map((i) => ({ name: i.name, thumb: i.thumb }))
+		images: images.map((i) => ({ name: i.name, thumb: i.thumb })),
+		// Added only when there are files, so a message without any is stored as before.
+		...(files.length > 0 && {
+			files: files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }))
+		})
 	};
 }
 
-export function inputLabel(text: string, imageCount: number): string {
-	const images = imageCount === 0 ? '' : imageCount === 1 ? '1 image' : `${imageCount} images`;
-	if (images && text.trim()) return `You sent text and ${images}`;
-	return images ? `You sent ${images}` : 'You sent text';
+export function inputLabel(text: string, imageCount: number, fileCount = 0): string {
+	const things = [
+		text.trim() ? 'text' : '',
+		imageCount === 0 ? '' : imageCount === 1 ? '1 image' : `${imageCount} images`,
+		fileCount === 0 ? '' : fileCount === 1 ? '1 file' : `${fileCount} files`
+	].filter(Boolean);
+	if (things.length === 0) return 'You sent text';
+	const last = things.pop();
+	return `You sent ${things.length > 0 ? `${things.join(', ')} and ` : ''}${last}`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -48,7 +70,18 @@ export function readInput(args: JsonValue): SentInput | undefined {
 			? [{ name: typeof i.name === 'string' ? i.name : 'Image', thumb: i.thumb }]
 			: []
 	);
-	return text || images.length > 0 ? { text, images } : undefined;
+	const files = (Array.isArray(args.files) ? args.files : []).flatMap((f): SentFile[] =>
+		isObject(f) && typeof f.name === 'string'
+			? [
+					{
+						name: f.name,
+						size: typeof f.size === 'number' && f.size >= 0 ? f.size : 0,
+						kind: f.kind === 'pdf' ? 'pdf' : 'text'
+					}
+				]
+			: []
+	);
+	return text || images.length > 0 || files.length > 0 ? { text, images, files } : undefined;
 }
 
 /**
@@ -60,7 +93,12 @@ export function inputTranscriptLine(args: JsonValue): string {
 	if (!input) return '[the user sent something]';
 	const n = input.images.length;
 	const images = n === 0 ? '' : n === 1 ? ' [1 image]' : ` [${n} images]`;
-	return `User (typed): ${JSON.stringify(input.text)}${images}`;
+	// Names are quoted like the text; the contents stay out.
+	const files =
+		input.files.length === 0
+			? ''
+			: ` [files: ${input.files.map((f) => JSON.stringify(f.name)).join(', ')}]`;
+	return `User (typed): ${JSON.stringify(input.text)}${images}${files}`;
 }
 
 /** Whether any of these calls is something the user sent: then the conversation has content. */
@@ -80,6 +118,9 @@ export function inputTitle(
 		const text = input.text.trim().replace(/\s+/g, ' ');
 		if (text) return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 		const n = input.images.length;
+		const f = input.files.length;
+		if (n > 0 && f > 0) return `Sent ${n + f} attachments`;
+		if (f > 0) return f === 1 ? `Sent ${input.files[0].name}` : `Sent ${f} files`;
 		return n === 1 ? 'Sent an image' : `Sent ${n} images`;
 	}
 	return undefined;

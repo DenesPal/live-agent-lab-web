@@ -18,8 +18,25 @@ describe('user input records', () => {
 		expect(args).toEqual({ text: 'key is sk-…bbbb', images: [{ name: 'a.png', thumb }] });
 		expect(readInput(args)).toEqual({
 			text: 'key is sk-…bbbb',
-			images: [{ name: 'a.png', thumb }]
+			images: [{ name: 'a.png', thumb }],
+			files: []
 		});
+	});
+
+	it('keeps the names and sizes of files, never their contents (#133)', () => {
+		const args = inputArgs('', [], [{ name: 'plan.pdf', size: 1234, kind: 'pdf' }]);
+		expect(args).toEqual({
+			text: '',
+			images: [],
+			files: [{ name: 'plan.pdf', size: 1234, kind: 'pdf' }]
+		});
+		expect(readInput(args)?.files).toEqual([{ name: 'plan.pdf', size: 1234, kind: 'pdf' }]);
+		expect(
+			readInput({ files: [{ name: 'a.txt', size: -1, kind: 'x' }, { size: 3 }, 'x'] })?.files
+		).toEqual([{ name: 'a.txt', size: 0, kind: 'text' }]);
+		expect(
+			inputTranscriptLine(inputArgs('see', [], [{ name: 'a "b".md', size: 5, kind: 'text' }]))
+		).toBe('User (typed): "see" [files: "a \\"b\\".md"]');
 	});
 
 	it('cuts very long text', () => {
@@ -31,6 +48,9 @@ describe('user input records', () => {
 		expect(inputLabel('hi', 0)).toBe('You sent text');
 		expect(inputLabel('', 1)).toBe('You sent 1 image');
 		expect(inputLabel('hi', 3)).toBe('You sent text and 3 images');
+		expect(inputLabel('', 0, 1)).toBe('You sent 1 file');
+		expect(inputLabel('', 0, 2)).toBe('You sent 2 files');
+		expect(inputLabel('hi', 1, 2)).toBe('You sent text, 1 image and 2 files');
 	});
 
 	it('titles a conversation from the first thing sent', () => {
@@ -47,6 +67,12 @@ describe('user input records', () => {
 			])
 		).toBe('Sent 2 images');
 		expect(inputTitle([call(inputArgs('x'.repeat(80), []))])).toHaveLength(60);
+		const file = (name: string) => ({ name, size: 1, kind: 'text' as const });
+		expect(inputTitle([call(inputArgs('', [], [file('notes.md')]))])).toBe('Sent notes.md');
+		expect(inputTitle([call(inputArgs('', [], [file('a'), file('b')]))])).toBe('Sent 2 files');
+		expect(inputTitle([call(inputArgs('', [{ name: 'x', thumb }], [file('a')]))])).toBe(
+			'Sent 2 attachments'
+		);
 		expect(inputTitle([])).toBeUndefined();
 		expect(hasUserInput([{ name: 'user.input' }])).toBe(true);
 		expect(hasUserInput([{ name: 'reasoning.reply' }])).toBe(false);
@@ -57,7 +83,7 @@ describe('user input records', () => {
 		expect(readInput('x')).toBeUndefined();
 		expect(
 			readInput({ text: '', images: [{ name: 1, thumb: 'javascript:alert(1)' }, { thumb }] })
-		).toEqual({ text: '', images: [{ name: 'Image', thumb }] });
+		).toEqual({ text: '', images: [{ name: 'Image', thumb }], files: [] });
 	});
 
 	it('writes a transcript line without the previews', () => {

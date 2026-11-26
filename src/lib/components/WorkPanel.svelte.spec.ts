@@ -226,6 +226,33 @@ describe('WorkPanel', () => {
 		expect(container.querySelectorAll('.reply a')).toHaveLength(0);
 	});
 
+	it('shows the files the user sent as chips with their names and sizes (#133)', () => {
+		const { container } = render(WorkPanel, {
+			toolCalls: [
+				call({
+					callId: 'user-input-1',
+					name: 'user.input',
+					kind: 'function',
+					label: 'You sent 2 files',
+					args: {
+						text: '',
+						images: [],
+						files: [
+							{ name: 'spec.pdf', size: 52_000, kind: 'pdf' },
+							{ name: 'notes.md', size: 640, kind: 'text' }
+						]
+					},
+					startMs: 10
+				})
+			]
+		});
+		const chips = [...container.querySelectorAll('.sent li')].map((li) =>
+			(li.textContent ?? '').replace(/\s+/g, ' ').trim()
+		);
+		expect(chips).toEqual(['spec.pdf PDF · 52 KB', 'notes.md Text · 640 B']);
+		expect(container.querySelector('.sent')!.getAttribute('aria-label')).toBe('You sent 2 files');
+	});
+
 	it('shows what the user typed and pasted as plain text with image previews (#117)', () => {
 		const thumb = 'data:image/jpeg;base64,QQ==';
 		const { container } = render(WorkPanel, {

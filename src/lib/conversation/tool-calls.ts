@@ -6,7 +6,13 @@ import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
 import type { JsonValue, ToolCall } from '#lib/store/index.ts';
 import { REASONING_REPLY_NAME, replyResult } from '#lib/tools/reasoning-reply.ts';
-import { inputArgs, inputLabel, USER_INPUT_NAME, type SentImage } from '#lib/tools/user-input.ts';
+import {
+	inputArgs,
+	inputLabel,
+	USER_INPUT_NAME,
+	type SentFile,
+	type SentImage
+} from '#lib/tools/user-input.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
 import {
 	citedSources,
@@ -100,14 +106,18 @@ export class ToolCallTracker {
 	}
 
 	/** What the user typed or pasted and sent to the model (#117), shown in the work panel. */
-	recordUserInput(text: string, images: readonly SentImage[]): void {
+	recordUserInput(
+		text: string,
+		images: readonly SentImage[],
+		files: readonly SentFile[] = []
+	): void {
 		const callId = `user-input-${++this.inputs}`;
 		this.add({
 			callId,
 			name: USER_INPUT_NAME,
 			kind: 'function',
-			args: inputArgs(text, images),
-			label: inputLabel(text, images.length)
+			args: inputArgs(text, images, files),
+			label: inputLabel(text, images.length, files.length)
 		});
 		this.update(callId, { status: 'done', endMs: this.deps.sinceStart() });
 	}

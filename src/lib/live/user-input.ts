@@ -3,10 +3,15 @@
 // then `response.create` asks it to answer. The voice model itself takes no images.
 import type { JsonObject } from './types';
 
-/** What the user sent: text and/or images (data URLs). */
+/** A file the user attached (#133): a PDF as a data URL, or a text file as its text. */
+export type UserFile =
+	{ kind: 'pdf'; name: string; dataUrl: string } | { kind: 'text'; name: string; text: string };
+
+/** What the user sent: text, images (data URLs) and/or files. */
 export interface UserMessage {
 	text: string;
 	images: readonly string[];
+	files?: readonly UserFile[];
 }
 
 /**
@@ -30,6 +35,17 @@ const imagePart = (url: string): JsonObject => ({
 	image_url: url,
 	detail: 'auto'
 });
+const pdfPart = (name: string, dataUrl: string): JsonObject => ({
+	type: 'input_file',
+	filename: name,
+	file_data: dataUrl
+});
+// The name is the user's; the delimiters tell the backend where the file's text starts and ends.
+const fileText = (name: string, text: string, part?: [number, number]): string => {
+	const label = JSON.stringify(name);
+	const of = part ? ` (part ${part[0]} of ${part[1]})` : '';
+	return `Text file ${label}${of}, attached by the user:\n${text}\nEnd of ${label}${of}.`;
+};
 const userItem = (content: JsonObject[]): JsonObject => ({
 	type: 'response.item.create',
 	item: { type: 'message', role: 'user', content }
@@ -38,11 +54,40 @@ const userItem = (content: JsonObject[]): JsonObject => ({
 /** Marks typed text, so the backend can tell it from other user input (e.g. delegated speech). */
 export const TYPED_LEAD = 'Typed by the user:';
 
+/** Splits `text` into pieces of about `size` characters, at line breaks where there is one. */
+function chunks(text: string, size: number): string[] {
+	const out: string[] = [];
+	let start = 0;
+	while (start < text.length) {
+		let end = Math.min(text.length, start + size);
+		if (end < text.length) {
+			const cut = text.lastIndexOf('\n', end);
+			if (cut > start + size / 2) end = cut + 1;
+			// Never between the halves of a surrogate pair.
+			else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+		}
+		out.push(text.slice(start, end));
+		start = end;
+	}
+	return out;
+}
+
+/** What the lead says about attachments when the user typed nothing. */
+function attachedLead(images: number, files: number): string {
+	if (files === 0)
+		return images === 1 ? 'The user pasted an image.' : `The user pasted ${images} images.`;
+	const parts = [
+		images > 0 ? (images === 1 ? 'an image' : `${images} images`) : '',
+		files === 1 ? 'a file' : `${files} files`
+	].filter(Boolean);
+	return `The user attached ${parts.join(' and ')}.`;
+}
+
 /**
  * The events that put the message into the backend's conversation, without the final
  * `response.create`. One user message when it fits in one event of at most `limit` bytes;
- * else the text and each image as their own message. Fails when a single piece is still too
- * large, before anything is sent.
+ * else the text and each image or file as their own message, a long text file in several.
+ * Fails when a single piece is still too large, before anything is sent.
  */
 export function userMessageEvents(
 	message: UserMessage,
@@ -50,24 +95,64 @@ export function userMessageEvents(
 ): UserMessageEvents {
 	const text = message.text.trim();
 	const images = message.images;
-	if (!text && images.length === 0) return { ok: false };
-	// An image alone still needs a line, so the backend knows what it is looking at.
-	const lead = text
-		? `${TYPED_LEAD}\n${text}`
-		: images.length === 1
-			? 'The user pasted an image.'
-			: `The user pasted ${images.length} images.`;
-	const whole = userItem([textPart(lead), ...images.map(imagePart)]);
+	const files = message.files ?? [];
+	if (!text && images.length === 0 && files.length === 0) return { ok: false };
+	// An attachment alone still needs a line, so the backend knows what it is looking at.
+	const lead = text ? `${TYPED_LEAD}\n${text}` : attachedLead(images.length, files.length);
+	const fileParts = (file: UserFile): JsonObject[] =>
+		file.kind === 'pdf'
+			? [pdfPart(file.name, file.dataUrl)]
+			: [textPart(fileText(file.name, file.text))];
+	const whole = userItem([textPart(lead), ...images.map(imagePart), ...files.flatMap(fileParts)]);
 	if (byteLength(whole) <= limit) return { ok: true, events: [whole] };
 
-	const events = [
+	const single: JsonObject[] = [
 		userItem([textPart(lead)]),
 		...images.map((url, i) =>
 			userItem([
 				textPart(`Image ${i + 1} of ${images.length}, pasted by the user:`),
 				imagePart(url)
 			])
+		),
+		...files.flatMap((file) =>
+			file.kind === 'pdf'
+				? [
+						userItem([
+							textPart(`PDF ${JSON.stringify(file.name)}, attached by the user:`),
+							...fileParts(file)
+						])
+					]
+				: []
 		)
 	];
+	// A text file that doesn't fit in one event goes in pieces, each made to fit.
+	const pieces: JsonObject[] = [];
+	for (const file of files) {
+		if (file.kind !== 'text') continue;
+		const whole = userItem([textPart(fileText(file.name, file.text))]);
+		if (byteLength(whole) <= limit) {
+			pieces.push(whole);
+			continue;
+		}
+		const room = Math.max(
+			0,
+			limit - byteLength(userItem([textPart(fileText(file.name, '', [99, 99]))]))
+		);
+		// Every UTF-16 unit takes at most 6 bytes of the event (an escaped control character).
+		for (let size = Math.floor(room / 6); size >= 200; size = Math.floor(size / 2)) {
+			const parts = chunks(file.text, size);
+			const events = parts.map((p, i) =>
+				userItem([textPart(fileText(file.name, p, [i + 1, parts.length]))])
+			);
+			if (events.every((e) => byteLength(e) <= limit)) {
+				pieces.push(...events);
+				break;
+			}
+		}
+	}
+	const events = [...single, ...pieces];
+	const textFiles = files.filter((f) => f.kind === 'text').length;
+	const pieceCount = pieces.length;
+	if (pieceCount < textFiles) return { ok: false };
 	return events.every((e) => byteLength(e) <= limit) ? { ok: true, events } : { ok: false };
 }

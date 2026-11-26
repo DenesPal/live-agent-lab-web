@@ -1,15 +1,27 @@
 <script lang="ts">
-	import ImagePlusIcon from '@lucide/svelte/icons/image-plus';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import type { SendInputResult, UserInput } from '#lib/conversation/recorder.ts';
 	import {
+		browserFileDeps,
+		FILE_ACCEPT,
+		FileError,
+		fileKind,
+		formatSize,
+		isAttachable,
+		MAX_ATTACHMENTS,
+		prepareFile,
+		type FileDeps,
+		type PreparedFile
+	} from '#lib/files.ts';
+	import {
 		browserImageDeps,
 		IMAGE_BUDGET,
 		ImageError,
-		MAX_IMAGES,
 		prepareImage,
 		type ImageDeps,
 		type PreparedImage
@@ -17,27 +29,32 @@
 	import { INPUT_TEXT_LIMIT } from '#lib/tools/user-input.ts';
 
 	/**
-	 * Type or paste text, URLs, logs and screenshots to the model during a live conversation
-	 * (#117). Enter sends, Shift+Enter starts a new line. Pasted images wait here as previews
-	 * until Send, so several screenshots go in one message.
+	 * Type or paste text, URLs, logs, screenshots and files to the model during a live
+	 * conversation (#117, #133). Enter sends, Shift+Enter starts a new line. Images and files
+	 * (PDFs, text and code) wait here as previews and chips until Send, so several go in one
+	 * message.
 	 */
 	let {
 		onsend,
 		disabled = false,
 		budget = () => IMAGE_BUDGET,
-		deps = browserImageDeps
+		deps = browserImageDeps,
+		fileDeps = browserFileDeps
 	}: {
 		onsend: (input: UserInput) => SendInputResult;
 		disabled?: boolean;
-		/** Longest data URL per image the connection takes, asked when an image is added. */
+		/** Longest data URL per image or PDF the connection takes, asked when one is added. */
 		budget?: () => number;
 		/** Renders images; replaced in tests (jsdom has no canvas). */
 		deps?: ImageDeps;
+		/** Reads files; replaced in tests. */
+		fileDeps?: FileDeps;
 	} = $props();
 
 	let text = $state('');
 	let images = $state.raw<(PreparedImage & { order: number })[]>([]);
-	/** Images still being scaled. */
+	let files = $state.raw<(PreparedFile & { order: number })[]>([]);
+	/** Images and files still being prepared. */
 	let preparing = $state(0);
 	let error = $state<string | undefined>();
 	let dragging = $state(false);
@@ -48,27 +65,46 @@
 	const errorId = `${uid}-error`;
 
 	const canSend = $derived(
-		!disabled && preparing === 0 && (text.trim().length > 0 || images.length > 0)
+		!disabled &&
+			preparing === 0 &&
+			(text.trim().length > 0 || images.length > 0 || files.length > 0)
 	);
 
-	async function add(files: readonly File[]) {
+	const attachments = $derived(images.length + files.length);
+
+	async function add(picked: readonly File[]) {
 		error = undefined;
-		const room = MAX_IMAGES - images.length - preparing;
-		if (files.length > room) {
-			error = `At most ${MAX_IMAGES} images in one message.`;
-			files = files.slice(0, Math.max(0, room));
+		let list = picked.filter(isAttachable);
+		const refused = picked.length - list.length;
+		if (refused > 0) {
+			const first = picked.find((f) => !isAttachable(f))?.name || 'That file';
+			error = `${refused === 1 ? first : `${refused} files`} can't be sent: only images, PDFs and text files.`;
+		}
+		const room = MAX_ATTACHMENTS - attachments - preparing;
+		if (list.length > room) {
+			error = `At most ${MAX_ATTACHMENTS} attachments in one message.`;
+			list = list.slice(0, Math.max(0, room));
 		}
 		await Promise.all(
-			files.map(async (file) => {
+			list.map(async (file) => {
 				preparing++;
-				// Taken before decoding, so images keep the order they were added in.
+				// Taken before reading, so attachments keep the order they were added in.
 				const order = ++counter;
+				const isFile = fileKind(file) !== undefined;
 				try {
-					const name = file.name || 'Pasted image';
-					const image = await prepareImage(file, name, `img${order}`, deps, budget());
-					images = [...images, { ...image, order }].sort((a, b) => a.order - b.order);
+					if (isFile) {
+						const prepared = await prepareFile(file, `file${order}`, fileDeps, budget());
+						files = [...files, { ...prepared, order }].sort((a, b) => a.order - b.order);
+					} else {
+						const name = file.name || 'Pasted image';
+						const image = await prepareImage(file, name, `img${order}`, deps, budget());
+						images = [...images, { ...image, order }].sort((a, b) => a.order - b.order);
+					}
 				} catch (e) {
-					error = e instanceof ImageError ? e.message : 'Could not read that image.';
+					error =
+						e instanceof ImageError || e instanceof FileError
+							? e.message
+							: `Could not read that ${isFile ? 'file' : 'image'}.`;
 				} finally {
 					preparing--;
 				}
@@ -76,16 +112,16 @@
 		);
 	}
 
-	const imageFiles = (list: FileList | null | undefined): File[] =>
-		[...(list ?? [])].filter((f) => f.type.startsWith('image/'));
+	const attachableFiles = (list: FileList | null | undefined): File[] =>
+		[...(list ?? [])].filter(isAttachable);
 
 	function onpaste(e: ClipboardEvent) {
 		// Text wins: Office apps put a picture of the copied text on the clipboard too.
 		if (e.clipboardData?.getData('text/plain')) return;
-		const files = imageFiles(e.clipboardData?.files);
-		if (files.length === 0) return;
+		const pasted = attachableFiles(e.clipboardData?.files);
+		if (pasted.length === 0) return;
 		e.preventDefault();
-		void add(files);
+		void add(pasted);
 	}
 
 	const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
@@ -96,30 +132,30 @@
 		// Never let the browser open a dropped file: that would leave the live conversation.
 		e.preventDefault();
 		if (disabled) return;
-		const files = imageFiles(e.dataTransfer?.files);
-		if (files.length === 0) {
-			error = 'Only images can be sent.';
-			return;
-		}
-		void add(files);
+		// Files that can't be sent are named in the error by `add`.
+		void add([...(e.dataTransfer?.files ?? [])]);
 	}
 
 	function send() {
 		if (!canSend) return;
 		// Added before the connection said how large a message may be: it may not fit now.
 		const limit = budget();
-		const tooLarge = images.find((i) => i.dataUrl.length > limit);
+		const tooLarge =
+			images.find((i) => i.dataUrl.length > limit) ??
+			files.find((f) => f.payload.kind === 'pdf' && f.payload.dataUrl.length > limit);
 		if (tooLarge) {
 			error = `${tooLarge.name} is too large for this connection. Remove it and add it again.`;
 			return;
 		}
 		const result = onsend({
 			text,
-			images: images.map(({ name, thumb, dataUrl }) => ({ name, thumb, dataUrl }))
+			images: images.map(({ name, thumb, dataUrl }) => ({ name, thumb, dataUrl })),
+			files: files.map(({ name, size, kind, payload }) => ({ name, size, kind, payload }))
 		});
 		if (result.ok) {
 			text = '';
 			images = [];
+			files = [];
 			error = undefined;
 			// The disabled Send button would otherwise drop focus to the page.
 			box?.focus();
@@ -158,8 +194,8 @@
 	}}
 	{ondrop}
 >
-	{#if images.length > 0 || preparing > 0}
-		<ul class="mb-2 flex flex-wrap gap-2" aria-label="Images to send">
+	{#if attachments > 0 || preparing > 0}
+		<ul class="mb-2 flex flex-wrap gap-2" aria-label="Attachments to send">
 			{#each images as image (image.id)}
 				<li class="relative">
 					<img
@@ -177,10 +213,31 @@
 					</button>
 				</li>
 			{/each}
+			{#each files as file (file.id)}
+				<li
+					class="bg-muted/60 relative flex h-16 max-w-56 min-w-32 items-center gap-2 rounded-md border px-2.5"
+				>
+					<FileTextIcon class="text-muted-foreground size-5 shrink-0" aria-hidden="true" />
+					<span class="min-w-0 text-sm">
+						<span class="block truncate font-medium" title={file.name}>{file.name}</span>
+						<span class="text-muted-foreground block text-xs">
+							{file.kind === 'pdf' ? 'PDF' : 'Text'} · {formatSize(file.size)}
+						</span>
+					</span>
+					<button
+						type="button"
+						class="bg-background hover:bg-accent focus-visible:ring-ring/50 absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border shadow-xs outline-none focus-visible:ring-[3px]"
+						aria-label="Remove {file.name}"
+						onclick={() => (files = files.filter((f) => f.id !== file.id))}
+					>
+						<XIcon class="size-3" aria-hidden="true" />
+					</button>
+				</li>
+			{/each}
 			{#if preparing > 0}
 				<li class="text-muted-foreground flex h-16 items-center px-2 text-sm">
 					<span role="status">
-						Preparing {preparing === 1 ? 'an image' : `${preparing} images`}…
+						Preparing {preparing === 1 ? 'an attachment' : `${preparing} attachments`}…
 					</span>
 				</li>
 			{/if}
@@ -198,31 +255,31 @@
 			rows={1}
 			maxlength={INPUT_TEXT_LIMIT}
 			aria-label="Message to the model"
-			placeholder="Type or paste text or screenshots…"
+			placeholder="Type or paste text, screenshots or files…"
 			class="max-h-40 min-h-10 resize-none"
 		/>
 		<input
 			bind:this={fileInput}
 			type="file"
-			accept="image/*"
+			accept={FILE_ACCEPT}
 			multiple
 			class="hidden"
 			tabindex="-1"
 			aria-hidden="true"
 			onchange={(e) => {
-				void add(imageFiles(e.currentTarget.files));
+				void add([...(e.currentTarget.files ?? [])]);
 				e.currentTarget.value = '';
 			}}
 		/>
 		<Button
 			variant="outline"
 			size="icon"
-			aria-label="Attach images"
-			title="Attach images"
+			aria-label="Attach images or files"
+			title="Attach images or files"
 			{disabled}
 			onclick={() => fileInput?.click()}
 		>
-			<ImagePlusIcon aria-hidden="true" />
+			<PaperclipIcon aria-hidden="true" />
 		</Button>
 		<Button
 			size="icon"

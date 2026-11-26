@@ -361,7 +361,7 @@ export function createSession(options: SessionOptions, deps: SessionDeps): LiveS
 			const limit = maxMessageBytes();
 			const built = userMessageEvents(message, limit);
 			if (!built.ok) {
-				const empty = !message.text.trim() && message.images.length === 0;
+				const empty = !message.text.trim() && message.images.length === 0 && !message.files?.length;
 				return { ok: false, reason: empty ? 'empty' : 'too_large' };
 			}
 			deps.logger.debug(`user message: ${built.events.length} item(s), limit ${limit} bytes`);
