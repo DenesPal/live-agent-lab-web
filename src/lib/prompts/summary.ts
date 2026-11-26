@@ -5,7 +5,7 @@ import { REASONING_REPLY_NAME } from '#lib/tools/reasoning-reply.ts';
 import { inputTranscriptLine, USER_INPUT_NAME } from '#lib/tools/user-input.ts';
 import { userText } from './backend';
 
-export const SUMMARY_INSTRUCTIONS = `You maintain the memory of a voice planning assistant. You get the transcript of one conversation and the current memory documents. Return JSON only, matching the schema.
+export const SUMMARY_INSTRUCTIONS = `You maintain the memory of a voice assistant. You get the transcript of one conversation and the current memory documents. Return JSON only, matching the schema.
 
 summary: 2-4 sentences in the conversation's language: what was discussed, what was decided, what is open. Plain text, no markdown.
 

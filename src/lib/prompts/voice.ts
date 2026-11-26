@@ -1,9 +1,9 @@
 // Voice prompt texts (docs/architecture.md §7). Short: the voice model only
-// needs the persona, the style, its tools and the project context.
+// needs the style, its tools and the project context. Nothing here depends on
+// what the app is used for; the persona comes from the project instructions.
 
-export const DEFAULT_VOICE_PROMPT = `You are a friendly, sharp planning colleague in a live voice conversation.
-Help the user think a project through: ask clarifying questions, suggest options, point out risks, and summarise decisions when asked.
-Keep answers short and conversational, like a colleague on a call. Let the user interrupt; don't lecture.`;
+export const VOICE_INTRO = `You are the voice of an assistant in a live voice conversation.
+Keep answers short and conversational, like a person on a call. Let the user interrupt; don't lecture.`;
 
 export const VOICE_STYLE = `Conversation style:
 - Use short backchannels ("mhm", "right", "got it") while the user thinks aloud; don't fill every pause.
@@ -38,6 +38,11 @@ export function reposLine(repos: readonly string[]): string {
 
 export function recapSection(recap: string): string {
 	return `Earlier in this project (latest summary):\n${recap}`;
+}
+
+/** The project's persona and rules; they decide who the assistant is and what the project is about. */
+export function projectInstructionsSection(text: string): string {
+	return `Your role and instructions for this project:\n${text}`;
 }
 
 export function standingInstructions(text: string): string {

@@ -1,5 +1,6 @@
 // Entity types and the Store interface (docs/architecture.md §5).
 // All persistence goes through `Store`; components never touch IndexedDB.
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 import { DEFAULT_LANGUAGE } from '#lib/languages.ts';
 import { addUsage } from '#lib/usage.ts';
 
@@ -67,6 +68,7 @@ export interface Project {
 	name: string;
 	/** GitHub repos as `owner/name` (used from M3). */
 	repos: string[];
+	/** Who the assistant is and what the project is about; new projects start with `DEFAULT_PROJECT_INSTRUCTIONS`. */
 	instructions: string;
 	/** Overrides the global default when set. */
 	reasoningModel?: string;
@@ -85,7 +87,7 @@ export function defaultProject(createdAt = 0): Project {
 		id: DEFAULT_PROJECT_ID,
 		name: 'General',
 		repos: [],
-		instructions: '',
+		instructions: DEFAULT_PROJECT_INSTRUCTIONS,
 		createdAt
 	};
 }

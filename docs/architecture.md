@@ -472,7 +472,7 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
 
 | Prompt | Contents |
 |---|---|
-| **Voice prompt** (short) | persona, conversation style (backchannel, interruptions, when to delegate), **the available tools and the phrases that should trigger them**, project name, brief recap |
+| **Voice prompt** (short) | project instructions (the persona), conversation style (backchannel, interruptions, when to delegate), **the available tools and the phrases that should trigger them**, project name, brief recap |
 | **Backend prompt** | global instructions, project instructions, full global + project memory, repo list, how to use `save_memory` and GitHub tools |
 
 Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
@@ -503,6 +503,19 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   heard, no URLs in the spoken lead. `VOICE_STYLE` tells the voice model to speak only the lead and not read out the rest; that it does so is not verified live. It replaced the "no markdown, no lists" rule from
   when the answer was only spoken. The panel renders it with `renderMarkdown`
   (`IssueBody.svelte`), which escapes raw HTML.
+- **The persona is project data, not built-in text (#132).** Both models are
+  told who the assistant is and what the project is about by the project
+  instructions (fenced as `<project_instructions>`); the voice prompt gets
+  them too, since that is where the persona lives. The built-in prompts keep
+  only what holds for any use: voice style, Markdown lead plus detail, typed
+  input and images, tools, repositories, memory, language. The default
+  instructions (`DEFAULT_PROJECT_INSTRUCTIONS`, the friendly planning
+  colleague) are written into every new project and the General project, and
+  into existing projects with empty instructions by the IndexedDB upgrade to
+  v8; the project settings page has a "Reset to default" button. A project
+  whose instructions the user clears later stays empty: the model then gets
+  no persona and acts as a general assistant. Project instructions are not
+  clipped in the voice prompt, so keep them short.
 - The global standing instructions go in **both** prompts: they often shape
   how to speak ("be brief").
 - The recap is the summary of the project's latest ended conversation that

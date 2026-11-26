@@ -305,7 +305,7 @@
 						id="global-instructions"
 						bind:value={draft.globalInstructions}
 						rows={5}
-						placeholder="Anything the colleague should always know or do."
+						placeholder="Anything the assistant should know or do in every project."
 					/>
 				</div>
 			</Card.Content>

@@ -6,9 +6,10 @@ import type { Project, Settings } from '#lib/store/index.ts';
 import { BACKEND_INTRO, oneLine, reposBody, section, toolsBody, userText } from './backend';
 import { BACKEND_TYPED_INPUT, VOICE_TYPED_INPUT } from './typed-input';
 import {
-	DEFAULT_VOICE_PROMPT,
+	VOICE_INTRO,
 	VOICE_STYLE,
 	languageLine,
+	projectInstructionsSection,
 	projectLine,
 	recapSection,
 	reposLine,
@@ -51,12 +52,16 @@ const join = (parts: (string | false | undefined)[]) =>
 export function voicePrompt(ctx: PromptContext): string {
 	const recap = ctx.recap?.trim();
 	const instructions = ctx.settings.globalInstructions.trim();
+	const projectInstructions = ctx.project.instructions.trim();
 	return join([
-		DEFAULT_VOICE_PROMPT,
+		VOICE_INTRO,
 		languageLine(ctx.settings.conversationLanguage),
 		VOICE_STYLE,
 		VOICE_TYPED_INPUT,
 		voiceToolsSection(ctx.tools.map((t) => t.voiceHint)),
+		// The persona lives here, so the voice model needs it as much as the backend does.
+		projectInstructions &&
+			projectInstructionsSection(userText('project_instructions', projectInstructions)),
 		projectLine(oneLine(ctx.project.name)),
 		// Only when a tool can reach them; otherwise the voice would promise what the backend can't do.
 		ctx.tools.some((t) => t.usesRepos) && reposLine(ctx.project.repos.map(oneLine)),
