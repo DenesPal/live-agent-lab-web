@@ -258,6 +258,21 @@ describe('createSession: events and sending', () => {
 		expect(session.maxMessageBytes()).toBe(MAX_EVENT_BYTES);
 	});
 
+	it('measures events with their event ids, so no part of a split message goes out alone', async () => {
+		const env = fakeEnv();
+		// An id far longer than the room the builder leaves for it.
+		env.deps.newId = () => 'e'.repeat(300);
+		const { session, dc } = await startedSession(env);
+		Object.assign(env.pc, { sctp: { maxMessageSize: 4_000 } });
+		const image = (n: number) => `data:image/jpeg;base64,${'A'.repeat(n)}`;
+		// Each image's own event fits 4,000 bytes without the long id and not with it.
+		expect(session.sendUserMessage({ text: 'x', images: [image(3_800), image(3_800)] })).toEqual({
+			ok: false,
+			reason: 'too_large'
+		});
+		expect(dc.sent).toEqual([]);
+	});
+
 	it('reports too_large when the browser refuses a message on an open channel', async () => {
 		const { session, dc } = await startedSession();
 		dc.send = () => {

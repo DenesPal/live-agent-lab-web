@@ -68,10 +68,17 @@ function extensionOf(name: string): string {
 	return dot === -1 ? base : base.slice(dot + 1);
 }
 
+/** Environment files and keys hold secrets; refused whatever type the browser reports. */
+function isSecretFile(name: string): boolean {
+	const base = name.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+	return /^\.env($|\.)/.test(base) || /\.env$/.test(base) || /\.(pem|key|p12|pfx)$/.test(base);
+}
+
 /** What kind of file this is for sending, or undefined when it isn't one that is accepted. */
 export function fileKind(file: Pick<File, 'name' | 'type'>): FileKind | undefined {
 	const type = file.type.toLowerCase();
 	const ext = extensionOf(file.name);
+	if (isSecretFile(file.name)) return undefined;
 	if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
 	// `.ts` is also MPEG transport stream video.
 	if (type.startsWith('video/') || type.startsWith('audio/')) return undefined;

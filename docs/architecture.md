@@ -141,7 +141,7 @@ ChatGPT/Claude-like layout:
   attachments per message, mixed). Files are PDFs (sent as `input_file`) and
   text-like files (txt, md, csv, json, logs, source code, SVG…), which the
   browser reads and sends as text with the file name; other types (Office
-  files, archives, audio, `.env`) are refused with a message. A text file too
+  files, archives, audio, `.env` and key files) are refused with a message. A text file too
   large for one data channel message goes in several (parts 1 of N); a PDF
   over the connection's limit (about 130 KB) is refused, and larger PDFs wait
   for an upload route (`/v1/files`). The work panel shows files as chips; only

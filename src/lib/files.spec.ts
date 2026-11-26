@@ -53,6 +53,11 @@ describe('fileKind', () => {
 		}
 		// Environment files usually hold secrets, so they are not on the list.
 		expect(isAttachable(file('.env'))).toBe(false);
+		// Whatever type the browser reports for it.
+		for (const name of ['.env', '.env.local', 'prod.env', 'server.pem', 'id.key']) {
+			expect(isAttachable(file(name, 'text/plain')), name).toBe(false);
+		}
+		expect(isAttachable(file('environment.txt', 'text/plain'))).toBe(true);
 	});
 });
 
