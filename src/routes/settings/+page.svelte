@@ -8,6 +8,7 @@
 	import CostTotals from '#lib/components/CostTotals.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
+	import VoiceSelect from '#lib/components/VoiceSelect.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -244,12 +245,7 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="voice">Voice</Label>
-					<Input
-						id="voice"
-						bind:value={draft.voice}
-						spellcheck="false"
-						placeholder="Provider default"
-					/>
+					<VoiceSelect id="voice" label="Voice" bind:value={draft.voice} />
 				</div>
 				<div class="grid gap-2">
 					<Label for="api-base">API base URL</Label>
