@@ -32,9 +32,10 @@ import {
 	type TranscriptFragment,
 	type UsageTotals
 } from './types';
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 
 export const DB_NAME = 'svelte-gpt-live';
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 const SETTINGS_KEY = 'settings';
 const TOTALS_KEY = 'global';
@@ -114,6 +115,10 @@ export function openStoreDb(name = DB_NAME, hooks: OpenHooks = {}): Promise<Db> 
 					// Global usage totals (#124): one record, key 'global'.
 					db.createObjectStore('usageTotals');
 				}
+				if (oldVersion < 8) {
+					// The assistant persona moved from the built-in prompts into project instructions (#132).
+					migrateEmptyInstructions(tx).catch(() => tx.abort());
+				}
 			},
 			blocked() {
 				// Another tab holds an older version open and didn't close it.
@@ -142,6 +147,19 @@ async function migrateToProjects(
 	while (cursor) {
 		if (!cursor.value.projectId) {
 			await cursor.update({ ...cursor.value, projectId: DEFAULT_PROJECT_ID });
+		}
+		cursor = await cursor.continue();
+	}
+}
+
+/** v8: projects without instructions get the default ones, as the built-in persona used to apply to all. */
+async function migrateEmptyInstructions(
+	tx: IDBPTransaction<Schema, ArrayLike<StoreNames<Schema>>, 'versionchange'>
+): Promise<void> {
+	let cursor = await tx.objectStore('projects').openCursor();
+	while (cursor) {
+		if (!cursor.value.instructions?.trim()) {
+			await cursor.update({ ...cursor.value, instructions: DEFAULT_PROJECT_INSTRUCTIONS });
 		}
 		cursor = await cursor.continue();
 	}

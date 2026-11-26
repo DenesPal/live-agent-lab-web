@@ -6,7 +6,9 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import CostTotals from '#lib/components/CostTotals.svelte';
+	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
+	import VoiceSelect from '#lib/components/VoiceSelect.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -243,12 +245,7 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="voice">Voice</Label>
-					<Input
-						id="voice"
-						bind:value={draft.voice}
-						spellcheck="false"
-						placeholder="Provider default"
-					/>
+					<VoiceSelect id="voice" label="Voice" bind:value={draft.voice} />
 				</div>
 				<div class="grid gap-2">
 					<Label for="api-base">API base URL</Label>
@@ -299,11 +296,7 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="conversation-language">Conversation language</Label>
-					<Input
-						id="conversation-language"
-						bind:value={draft.conversationLanguage}
-						placeholder="Empty: the model decides (for example Hungarian)"
-					/>
+					<LanguageSelect id="conversation-language" bind:value={draft.conversationLanguage} />
 				</div>
 				<div class="grid gap-2">
 					<Label for="global-instructions">Global instructions</Label>
@@ -312,7 +305,7 @@
 						id="global-instructions"
 						bind:value={draft.globalInstructions}
 						rows={5}
-						placeholder="Anything the colleague should always know or do."
+						placeholder="Anything the assistant should know or do in every project."
 					/>
 				</div>
 			</Card.Content>

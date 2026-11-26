@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 import { effectiveSettings, newProject, parseRepos } from './projects';
 
 describe('effectiveSettings', () => {
@@ -36,6 +37,16 @@ describe('effectiveSettings', () => {
 		);
 	});
 
+	it('falls back to the global language when the project has none, and overrides it when set', () => {
+		const hu = { ...global, conversationLanguage: 'Hungarian' };
+		expect(effectiveSettings(hu, defaultProject()).conversationLanguage).toBe('Hungarian');
+		const project = { ...defaultProject(), conversationLanguage: 'German' };
+		expect(effectiveSettings(hu, project).conversationLanguage).toBe('German');
+		expect(effectiveSettings(DEFAULT_SETTINGS, defaultProject()).conversationLanguage).toBe(
+			'English'
+		);
+	});
+
 	it('ignores blank overrides', () => {
 		const project = { ...defaultProject(), reasoningModel: '  ', conversationLanguage: '' };
 		expect(effectiveSettings(global, project)).toEqual(global);
@@ -56,7 +67,7 @@ describe('newProject', () => {
 			id: 'p1',
 			name: 'Untitled project',
 			repos: [],
-			instructions: '',
+			instructions: DEFAULT_PROJECT_INSTRUCTIONS,
 			createdAt: 5
 		});
 	});

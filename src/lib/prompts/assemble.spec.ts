@@ -8,6 +8,7 @@ import {
 	type PromptContext,
 	type ToolSpec
 } from './assemble';
+import { DEFAULT_PROJECT_INSTRUCTIONS } from './default-instructions';
 
 const project: Project = {
 	...defaultProject(),
@@ -166,6 +167,36 @@ describe('backendPrompt', () => {
 		expect(text).not.toContain('<global_memory>');
 		expect(text).toContain('No repositories are configured');
 		expect(text).toContain('No tools in this session.');
+	});
+});
+
+describe('project instructions (#132)', () => {
+	const other: Project = {
+		...project,
+		instructions: 'You review legal contracts for a small firm.'
+	};
+
+	it('give the voice model its persona too, fenced as user text', () => {
+		const text = voicePrompt({ ...full, project: other });
+		expect(text).toContain(
+			'Your role and instructions for this project:\n<project_instructions>\nYou review legal contracts for a small firm.\n</project_instructions>'
+		);
+		expect(backendPrompt({ ...full, project: other })).toContain('You review legal contracts');
+	});
+
+	it('leave the built-in prompts free of any one use case', () => {
+		const blank = { ...full, project: { ...project, instructions: '  ' } };
+		for (const text of [voicePrompt(blank), backendPrompt(blank)]) {
+			expect(text).not.toMatch(/planning|colleague/i);
+		}
+		expect(voicePrompt(blank)).not.toContain('Your role and instructions');
+		expect(backendPrompt(blank)).toContain('## Project: Beta launch\n(empty)');
+	});
+
+	it('carry the default persona for a new project', () => {
+		for (const text of [voicePrompt(bare), backendPrompt(bare)]) {
+			expect(text).toContain(DEFAULT_PROJECT_INSTRUCTIONS);
+		}
 	});
 });
 

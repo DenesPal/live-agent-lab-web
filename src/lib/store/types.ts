@@ -1,5 +1,7 @@
 // Entity types and the Store interface (docs/architecture.md §5).
 // All persistence goes through `Store`; components never touch IndexedDB.
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
+import { DEFAULT_LANGUAGE } from '#lib/languages.ts';
 import { addUsage } from '#lib/usage.ts';
 
 /** Any JSON value. Used for API payloads we keep but don't interpret (usage). */
@@ -19,7 +21,7 @@ export interface Settings {
 	voice: string;
 	/** Interface language (BCP 47). */
 	uiLanguage: string;
-	/** Conversation language; empty means the model decides. */
+	/** Conversation language (an English name, see `languages.ts`); never empty. */
 	conversationLanguage: string;
 	globalInstructions: string;
 	/** API base URL, so a session endpoint can replace api.openai.com later. */
@@ -36,7 +38,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 	summaryModel: 'gpt-6-luna',
 	voice: '',
 	uiLanguage: 'en',
-	conversationLanguage: '',
+	conversationLanguage: DEFAULT_LANGUAGE,
 	globalInstructions: '',
 	apiBase: 'https://api.openai.com',
 	webSearch: true
@@ -66,6 +68,7 @@ export interface Project {
 	name: string;
 	/** GitHub repos as `owner/name` (used from M3). */
 	repos: string[];
+	/** Who the assistant is and what the project is about; new projects start with `DEFAULT_PROJECT_INSTRUCTIONS`. */
 	instructions: string;
 	/** Overrides the global default when set. */
 	reasoningModel?: string;
@@ -84,7 +87,7 @@ export function defaultProject(createdAt = 0): Project {
 		id: DEFAULT_PROJECT_ID,
 		name: 'General',
 		repos: [],
-		instructions: '',
+		instructions: DEFAULT_PROJECT_INSTRUCTIONS,
 		createdAt
 	};
 }
@@ -400,6 +403,11 @@ export class StoreError extends Error {
 	override name = 'StoreError';
 }
 
+/** Saved settings with missing fields filled in; a blank language (saved before #127) is English. */
 export function withDefaults(stored: Partial<Settings> | undefined): Settings {
-	return { ...DEFAULT_SETTINGS, ...stored };
+	const s = { ...DEFAULT_SETTINGS, ...stored };
+	if (typeof s.conversationLanguage !== 'string' || !s.conversationLanguage.trim()) {
+		s.conversationLanguage = DEFAULT_LANGUAGE;
+	}
+	return s;
 }

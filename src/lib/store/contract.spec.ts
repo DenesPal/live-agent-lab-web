@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 import { createIndexedDbStore } from './indexeddb';
 import { createMemoryStore } from './memory';
 import {
@@ -51,6 +52,17 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		expect(s.openaiKey).toBe('test-key');
 		expect(s.voiceModel).toBe('m');
 		expect(s.reasoningModel).toBe(DEFAULT_SETTINGS.reasoningModel);
+	});
+
+	it('defaults the conversation language to English, also when a blank one was saved', async () => {
+		expect(DEFAULT_SETTINGS.conversationLanguage).toBe('English');
+		const store = create();
+		await store.saveSettings({ ...DEFAULT_SETTINGS, conversationLanguage: '' });
+		expect((await store.getSettings()).conversationLanguage).toBe('English');
+		await store.saveSettings({ ...DEFAULT_SETTINGS, conversationLanguage: '  ' });
+		expect((await store.getSettings()).conversationLanguage).toBe('English');
+		await store.saveSettings({ ...DEFAULT_SETTINGS, conversationLanguage: 'Hungarian' });
+		expect((await store.getSettings()).conversationLanguage).toBe('Hungarian');
 	});
 
 	it('fills in settings fields added after they were saved', async () => {
@@ -529,5 +541,45 @@ describe('IndexedDB schema upgrade v5 → v6', () => {
 		const store = createIndexedDbStore(name);
 		expect((await store.listDrafts('c')).map((d) => d.title)).toEqual(['Kept']);
 		expect(await store.listIssueCards('c')).toEqual([]);
+	});
+});
+
+describe('IndexedDB schema upgrade v7 → v8', () => {
+	it('gives projects without instructions the default ones and keeps written ones', async () => {
+		const { openDB } = await import('idb');
+		const name = 'upgrade-test-v7';
+		// Schema v7 as shipped in #124.
+		const v7 = await openDB(name, 7, {
+			upgrade(db) {
+				db.createObjectStore('kv');
+				const c = db.createObjectStore('conversations', { keyPath: 'id' });
+				c.createIndex('startedAt', 'startedAt');
+				c.createIndex('projectId', 'projectId');
+				db.createObjectStore('fragments', { keyPath: ['conversationId', 'seq'] });
+				db.createObjectStore('projects', { keyPath: 'id' });
+				db.createObjectStore('memory', { keyPath: 'scope' });
+				db.createObjectStore('toolCalls', { keyPath: ['conversationId', 'callId'] });
+				db.createObjectStore('drafts', { keyPath: ['conversationId', 'id'] });
+				db.createObjectStore('issueCards', { keyPath: ['conversationId', 'id'] });
+				db.createObjectStore('usageTotals');
+			}
+		});
+		const old = { ...defaultProject(), repos: [], createdAt: 1 };
+		await v7.put('projects', { ...old, id: 'empty', name: 'Empty', instructions: '' });
+		await v7.put('projects', { ...old, id: 'blank', name: 'Blank', instructions: '  \n' });
+		await v7.put('projects', { ...old, id: 'own', name: 'Own', instructions: 'Review contracts.' });
+		v7.close();
+
+		const store = createIndexedDbStore(name);
+		const byId = async (id: string) => (await store.getProject(id))?.instructions;
+		expect(await byId('empty')).toBe(DEFAULT_PROJECT_INSTRUCTIONS);
+		expect(await byId('blank')).toBe(DEFAULT_PROJECT_INSTRUCTIONS);
+		expect(await byId('own')).toBe('Review contracts.');
+		// Cleared afterwards on purpose: stays empty on later opens.
+		await store.saveProject({ ...old, id: 'empty', name: 'Empty', instructions: '' });
+		store.close();
+		expect(await createIndexedDbStore(name).getProject('empty')).toMatchObject({
+			instructions: ''
+		});
 	});
 });
