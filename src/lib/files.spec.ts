@@ -46,6 +46,8 @@ describe('fileKind', () => {
 	it('leaves images to the image path, and refuses what no model reads', () => {
 		expect(fileKind(file('a.png', 'image/png'))).toBeUndefined();
 		expect(isAttachable(file('a.png', 'image/png'))).toBe(true);
+		// `.ts` as MPEG transport stream video is not source code.
+		expect(isAttachable(file('clip.ts', 'video/mp2t'))).toBe(false);
 		for (const name of ['sheet.xlsx', 'doc.docx', 'a.zip', 'song.mp3', 'tool.exe']) {
 			expect(isAttachable(file(name)), name).toBe(false);
 		}

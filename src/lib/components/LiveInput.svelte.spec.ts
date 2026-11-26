@@ -336,6 +336,24 @@ describe('LiveInput (#117)', () => {
 			await waitFor(() => expect(screen.getByText('dropped.log')).toBeTruthy());
 		});
 
+		it('names unsupported files that are pasted, and caps the text in one message', async () => {
+			const t = setupFiles();
+			pasteFiles(t.box, [new File(['PK'], 'report.docx', { type: '' })]);
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toBe(
+					"report.docx can't be sent: only images, PDFs and text files."
+				)
+			);
+			const big = (name: string) => note(name, 'x'.repeat(150_000));
+			pasteFiles(t.box, [big('a.txt'), big('b.txt')]);
+			await waitFor(() => expect(screen.getByText('a.txt')).toBeTruthy());
+			pasteFiles(t.box, [big('c.txt')]);
+			await waitFor(() =>
+				expect(screen.getByRole('alert').textContent).toContain('over 300000 characters')
+			);
+			expect(screen.queryByText('c.txt')).toBeNull();
+		});
+
 		it('refuses a file that is not text, and a PDF over the connection limit', async () => {
 			const t = setupFiles();
 			pasteFiles(t.box, [new File(['\u0000\u0001'], 'blob.txt', { type: 'text/plain' })]);

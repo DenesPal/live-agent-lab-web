@@ -4,6 +4,8 @@
 
 /** Most characters of one text file; longer files are refused rather than cut silently. */
 export const TEXT_FILE_LIMIT = 200_000;
+/** Most characters of text files in one message, all together (they stay in the conversation). */
+export const TEXT_TOTAL_LIMIT = 300_000;
 /** At most this many attachments (images and files) in one message. */
 export const MAX_ATTACHMENTS = 8;
 
@@ -38,7 +40,7 @@ const TEXT_EXTENSIONS = new Set(
 	(
 		'txt text md markdown mdx rst adoc org log out csv tsv json jsonl ndjson json5 yaml yml toml ini cfg conf ' +
 		'properties xml html htm xhtml css scss sass less svg js mjs cjs jsx ts mts cts tsx svelte vue astro ' +
-		'py pyi ipynb rb go rs java kt kts scala swift m mm c h cc cpp cxx hpp hh cs fs vb php pl pm lua r jl ' +
+		'py pyi rb go rs java kt kts scala swift m mm c h cc cpp cxx hpp hh cs fs vb php pl pm lua r jl ' +
 		'dart ex exs erl hs clj elm sql graphql gql proto sh bash zsh fish ps1 bat cmd dockerfile makefile ' +
 		'gradle tf hcl tex bib diff patch gitignore editorconfig'
 	).split(' ')
@@ -71,6 +73,8 @@ export function fileKind(file: Pick<File, 'name' | 'type'>): FileKind | undefine
 	const type = file.type.toLowerCase();
 	const ext = extensionOf(file.name);
 	if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
+	// `.ts` is also MPEG transport stream video.
+	if (type.startsWith('video/') || type.startsWith('audio/')) return undefined;
 	// SVG is an image type, but it is XML text the model reads better as text.
 	if (type.startsWith('image/') && ext !== 'svg') return undefined;
 	if (type.startsWith('text/') || type.endsWith('+json') || type.endsWith('+xml')) return 'text';

@@ -14,6 +14,7 @@
 		formatSize,
 		isAttachable,
 		MAX_ATTACHMENTS,
+		TEXT_TOTAL_LIMIT,
 		prepareFile,
 		type FileDeps,
 		type PreparedFile
@@ -94,6 +95,18 @@
 				try {
 					if (isFile) {
 						const prepared = await prepareFile(file, `file${order}`, fileDeps, budget());
+						const used = files.reduce(
+							(n, f) => n + (f.payload.kind === 'text' ? f.payload.text.length : 0),
+							0
+						);
+						if (
+							prepared.payload.kind === 'text' &&
+							used + prepared.payload.text.length > TEXT_TOTAL_LIMIT
+						) {
+							throw new FileError(
+								`${prepared.name} would take the text in this message over ${TEXT_TOTAL_LIMIT} characters. Send it in another message.`
+							);
+						}
 						files = [...files, { ...prepared, order }].sort((a, b) => a.order - b.order);
 					} else {
 						const name = file.name || 'Pasted image';
@@ -112,13 +125,11 @@
 		);
 	}
 
-	const attachableFiles = (list: FileList | null | undefined): File[] =>
-		[...(list ?? [])].filter(isAttachable);
-
 	function onpaste(e: ClipboardEvent) {
 		// Text wins: Office apps put a picture of the copied text on the clipboard too.
 		if (e.clipboardData?.getData('text/plain')) return;
-		const pasted = attachableFiles(e.clipboardData?.files);
+		// Every file goes to `add`, which names the ones that can't be sent.
+		const pasted = [...(e.clipboardData?.files ?? [])];
 		if (pasted.length === 0) return;
 		e.preventDefault();
 		void add(pasted);

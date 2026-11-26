@@ -345,8 +345,9 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
 - ❓ Files (#133, not yet tested live): a PDF goes in the same user message as
   `{ type: 'input_file', filename, file_data: 'data:application/pdf;base64,…' }`
   (the Responses API's file input). Text-like files are read in the browser and
-  sent as `input_text` (`Text file "name", attached by the user:` … `End of
-  "name".`), split into `(part i of n)` messages when one doesn't fit the data
+  sent as `input_text` (`Text file "name", attached by the user…:` … `END <random mark>`: the mark
+  is new for each message, so a file can't fake its own end or a `Typed by the
+  user:` line; at most 300,000 characters of text files per message), split into `(part i of n)` messages when one doesn't fit the data
   channel; every part is checked before anything is sent. The whole PDF has to
   fit one event, so with the 180,000 character limit a PDF can be about 130 KB;
   `/v1/files` upload with a `file_id` (❓ untested, needs CORS) would lift that.
