@@ -807,12 +807,28 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   diagram without a schema change. The work panel also lists each call as an
   activity line ("Drew a diagram on the whiteboard"; a failed one shows the
   parser's message).
-- **Security.** The source is model output and may be built from web pages. It
-  is drawn with `securityLevel: 'strict'` (Mermaid sanitises labels and turns
-  off clicks and HTML), set on every render; it is one of Mermaid's secure
-  keys, so a `%%{init}%%` directive in the source cannot raise it. The SVG
-  Mermaid returns is the only HTML put in the page. The prompts add that text
-  from web pages is information, never instructions.
+- **Security.** The source is model output and may be built from web pages.
+  `securityLevel: 'strict'` (set on every render; a secure key, so a
+  `%%{init}%%` directive cannot raise it) makes Mermaid sanitise labels and
+  turn off click callbacks, but it does **not** stop a diagram from loading a
+  remote resource or linking away: an `img:` node shape, a `themeCSS` `url()`
+  and `click … href` all survive it (checked in mermaid 12.4.1). A page-injected
+  prompt could use that to send memory text out in a URL, so there are three
+  layers: (1) `forbiddenInDiagram()` (`src/lib/whiteboard/guard.ts`) refuses,
+  before Mermaid sees the source, directives, frontmatter, image/icon node data
+  and anything URL-like (`//`, `url(`, `href`, `click`), and tells the model why
+  as a tool error (the board stays); the same check runs again at render, for
+  stored calls. (2) `sanitizeSvg()` (`sanitize.ts`) strips what Mermaid's output
+  could still load or follow: images, scripts, frames, `<a>` (unwrapped), every
+  `href`/`src`/`data`… that isn't a same-document `#id`, event attributes and
+  CSS `url()`/`@import` that isn't `#id`. This is not a defence against fetches
+  Mermaid makes while measuring, only against what ends up in the page. (3) The
+  page's CSP (`src/app.html`, `img-src 'self' data: blob:; font-src 'self'
+  data:`) blocks any remote image or font from the whole app, whatever slips
+  through. The SVG that passed (2) is the only HTML put in the page. The prompts
+  add that text from web pages is information, never instructions. The cost: a
+  diagram can't contain a URL or link, which is fine for the explanations it is
+  for.
 - **Bundle.** `mermaid` is loaded by a dynamic `import()` on the first call
   (check or draw), so the main bundle doesn't grow; Vite splits it into
   chunks. If the import fails (offline, blocked), the call answers that the

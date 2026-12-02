@@ -39,6 +39,7 @@
 	let tab = $state<Tab>('work');
 	let updated = $state(false);
 	let announcement = $state('');
+	let drawn = 0;
 	/** The diagram seen at the last change; the one shown on mount counts as seen. */
 	let seenDiagram = untrack(() => diagram?.callId);
 	const shown = $derived(diagram ? tab : 'work');
@@ -56,8 +57,14 @@
 				announcement = '';
 				return;
 			}
-			if (!live) return;
-			announcement = 'The whiteboard has a new diagram.';
+			if (!live) {
+				// Another conversation's diagram in the same view: nothing carries over.
+				tab = 'work';
+				updated = false;
+				return;
+			}
+			// The number makes the text differ, so a screen reader says it every time.
+			announcement = `The whiteboard has a new diagram (${++drawn}).`;
 			if (first) tab = 'board';
 			else if (tab !== 'board') updated = true;
 		});
@@ -135,9 +142,7 @@
 				class={['col-start-1 row-start-1 flex min-h-0 flex-col', shown !== 'board' && 'invisible']}
 				inert={shown !== 'board'}
 			>
-				{#key diagram.callId}
-					<Whiteboard source={diagram.source} />
-				{/key}
+				<Whiteboard source={diagram.source} />
 			</div>
 		{/if}
 	</div>

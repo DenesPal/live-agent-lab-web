@@ -5,6 +5,7 @@
 // one that passed, so each good call replaces the board and a bad one leaves it.
 import { DRAW_MERMAID } from '#lib/prompts/tools.ts';
 import type { JsonValue, Settings, ToolCall } from '#lib/store/index.ts';
+import { forbiddenInDiagram } from '#lib/whiteboard/guard.ts';
 import { MermaidSyntaxError, MermaidUnavailableError } from '#lib/whiteboard/mermaid.ts';
 import { ToolError, type FunctionTool } from './registry';
 
@@ -46,6 +47,8 @@ export function parseDrawArgs(args: JsonValue): string {
 			`The diagram is too big (${source.length} characters, at most ${SOURCE_LIMIT}). Draw a smaller one.`
 		);
 	}
+	const forbidden = forbiddenInDiagram(source);
+	if (forbidden) throw new ToolError(`${forbidden} The board is unchanged.`);
 	return source;
 }
 

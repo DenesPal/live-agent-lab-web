@@ -67,7 +67,7 @@ describe('ConversationView whiteboard tab (#136)', () => {
 			expect(view.container.querySelector('.diagram')?.textContent).toContain('A --> B')
 		);
 		expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(
-			'The whiteboard has a new diagram.'
+			'The whiteboard has a new diagram (1).'
 		);
 	});
 

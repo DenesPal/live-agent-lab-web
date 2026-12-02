@@ -54,6 +54,18 @@ describe('draw_mermaid arguments', () => {
 		expect(parseDrawArgs({ source: `\`\`\`\n${FLOW}\n\`\`\`\n` })).toBe(FLOW);
 	});
 
+	it('refuses sources that could load or link to another site, with the reason for the model', () => {
+		const bad = [
+			'flowchart TD\n  A@{ img: "https://evil.example/?m=x" } --> B',
+			'%%{init: {"themeCSS": "svg{background:url(https://evil.example)}"}}%%\nflowchart TD\n A-->B',
+			'flowchart TD\n  A --> B\n  click A "https://evil.example"'
+		];
+		for (const source of bad) {
+			expect(() => parseDrawArgs({ source })).toThrow(ToolError);
+			expect(() => parseDrawArgs({ source })).toThrow(/board is unchanged/);
+		}
+	});
+
 	it('rejects a missing, non-text, empty or huge source', () => {
 		for (const args of [{}, null, [], 'flowchart', { source: 3 }, { source: '  ' }]) {
 			expect(() => parseDrawArgs(args as JsonValue)).toThrow(ToolError);

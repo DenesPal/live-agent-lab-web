@@ -4,6 +4,8 @@
 // and drawn with `mermaid.render` at `securityLevel: 'strict'`, because the
 // source is model output and may be built from web pages.
 import { redactText } from '#lib/redact.ts';
+import { forbiddenInDiagram } from './guard.ts';
+import { sanitizeSvg } from './sanitize.ts';
 
 /** The part of Mermaid's API the whiteboard uses. */
 export interface MermaidApi {
@@ -20,7 +22,11 @@ let loading: Promise<MermaidApi> | undefined;
 /** Loads Mermaid once; a failed load (offline, blocked) is tried again on the next call. */
 export function loadMermaid(): Promise<MermaidApi> {
 	loading ??= import('mermaid')
-		.then((m): MermaidApi => m.default)
+		.then((m): MermaidApi => {
+			// Once, before anything is parsed: a check must not touch the theme of a draw.
+			configure(m.default, 'light');
+			return m.default;
+		})
 		.catch((e: unknown) => {
 			loading = undefined;
 			throw new MermaidUnavailableError(errorText(e));
@@ -59,7 +65,6 @@ function configure(mermaid: MermaidApi, theme: DiagramTheme) {
 /** Throws the parser's message (trimmed) when the source is not valid Mermaid. */
 export async function validateMermaid(source: string): Promise<void> {
 	const mermaid = await loadMermaid();
-	configure(mermaid, 'light');
 	try {
 		await mermaid.parse(source);
 	} catch (e) {
@@ -73,13 +78,15 @@ export class MermaidSyntaxError extends Error {
 
 let counter = 0;
 
-/** The SVG for a source that already passed `validateMermaid`. */
+/** The SVG for a source that already passed `validateMermaid`, stripped of anything that loads or links. */
 export async function renderMermaid(source: string, theme: DiagramTheme): Promise<string> {
+	const forbidden = forbiddenInDiagram(source);
+	if (forbidden) throw new Error(forbidden);
 	const mermaid = await loadMermaid();
 	configure(mermaid, theme);
 	const id = `whiteboard-diagram-${++counter}`;
 	try {
-		return (await mermaid.render(id, source)).svg;
+		return sanitizeSvg((await mermaid.render(id, source)).svg);
 	} catch (e) {
 		// Mermaid can leave its scratch element in the page when a render fails.
 		document.getElementById(`d${id}`)?.remove();

@@ -9,7 +9,9 @@
 	 */
 	let { source }: { source: string } = $props();
 
-	let theme = $state<DiagramTheme>('light');
+	const query =
+		typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
+	let theme = $state<DiagramTheme>(query?.matches ? 'dark' : 'light');
 	let svg = $state('');
 	let error = $state('');
 	let drawing = $state(true);
@@ -17,10 +19,8 @@
 	let latest = 0;
 
 	onMount(() => {
-		if (typeof matchMedia !== 'function') return;
-		const query = matchMedia('(prefers-color-scheme: dark)');
+		if (!query) return;
 		const sync = () => (theme = query.matches ? 'dark' : 'light');
-		sync();
 		query.addEventListener('change', sync);
 		return () => query.removeEventListener('change', sync);
 	});
