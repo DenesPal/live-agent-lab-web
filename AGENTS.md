@@ -11,9 +11,10 @@ GPT-Live over WebRTC straight from the browser.
   → GitHub issues (#3 M1, #9 M2, #10 M3). Both are git-ignored working notes,
   so a fresh clone won't have them; the GitHub issues are then the plan.
 
-**If you are a reviewer agent**, follow
-[`docs/review-guide.md`](docs/review-guide.md); the workflow below is for
-coding agents.
+**If you are the fresh-context reviewer before the first push** (workflow
+step 4), follow [`docs/review-guide.md`](docs/review-guide.md). Automated PR
+reviewers follow [Code Review Rules](#code-review-rules). The workflow below
+is for coding agents.
 
 ## Workflow
 
@@ -125,11 +126,13 @@ text.
 
 ### By design, not findings
 
-- The OpenAI key and GitHub token are stored in IndexedDB and sent to OpenAI
-  (the GitHub token in the hosted MCP tool's headers at session start).
+- The OpenAI key and GitHub token are stored in IndexedDB. Both go to OpenAI,
+  or to the API base URL set in Settings. The GitHub token goes in the hosted
+  MCP tool's headers at session start, when a project lists repositories and
+  a token is set.
 - The hosted GitHub MCP tool runs with `require_approval: 'never'`, so writes
-  have no approval gate. The token's scope is the hard limit
-  (`docs/architecture.md` §8).
+  have no approval gate. It can reach every repository the token covers; the
+  token's scope is the hard limit (`docs/architecture.md` §8).
 - There is no server: no auth, rate limiting or server-side validation to ask
   for.
 
@@ -142,29 +145,42 @@ text.
   `gh[pousr]_`, `github_pat_`) outside obvious fakes in `*.spec.ts`.
 - **HTML and links:** `{@html}` on anything other than the output of
   `src/lib/markdown.ts`, or a change there that lets raw HTML through.
-  Links must be absolute `http(s)` with `rel="noopener noreferrer"`. No
+  Links must be absolute `http(s)` with `target="_blank"` and
+  `rel="noopener noreferrer"`. No
   `javascript:` or `data:` URLs, and no remote images from model output.
 - **Wider model reach:** new entries in `GITHUB_ALLOWED_TOOLS`
   (`src/lib/tools/github.ts`), a new write tool, a `require_approval`
   change, a tool argument that isn't validated and bounded (`draft_issues`
-  and `show_issue` must resolve `repo` against the project's repo list), or
-  untrusted text placed in the instructions of a prompt in
-  `src/lib/prompts/` without the existing tag fencing.
+  and `show_issue` must resolve `repo` against the project's repo list), a
+  URL, link or tool argument built from web, issue or memory text that could
+  carry memory, keys or repo data out, or untrusted text placed in the
+  instructions of a prompt in `src/lib/prompts/` without the existing tag
+  fencing.
 - **Data loss:** an IndexedDB schema or shape change in `src/lib/store`
   without an upgrade path that keeps existing data. Renaming the database
-  (`DB_NAME`) or the Web Lock prefixes counts as one.
+  (`DB_NAME`) counts as one.
 - **Session robustness:** in `src/lib/live`, an unknown API event that throws
-  instead of being logged once. A dropped connection or HTTP error that loses
+  instead of being logged once, an event shape that disagrees with
+  `docs/gpt-live-protocol.md`, or a `.svelte` import or DOM use beyond WebRTC
+  and audio (the module stays independent of UI). A dropped connection or HTTP error that loses
   the transcript or leaves the session or a tool call hanging.
 - **Races:** a late response that overwrites newer state (model lists, the
   stop hook, memory writes outside `src/lib/state/memory.svelte.ts`, project
-  switches).
+  switches). Renaming the Web Lock prefixes in
+  `src/lib/conversation/locks.ts` breaks cross-tab locking while old and new
+  tabs are open.
 - **Project rules:** Svelte 4 syntax (`export let`, `$:`, `on:click`,
   `createEventDispatcher`, `<slot>`); server code (`+server.ts`,
   `+page.server.ts`, `hooks.server.ts`) the linked issue didn't ask for;
   `any` in `src/lib/live` or `src/lib/store`; direct IndexedDB or
   `localStorage` access outside `src/lib/store`; model names hard-coded
-  outside the defaults and price tables.
+  outside the defaults and price tables; prompt texts inline in components
+  instead of `src/lib/prompts/`; `$lib` imports or `#lib/...` imports without
+  the file extension (ESLint doesn't check this).
+- **Tooling and containers:** `package.json` `engines`, the CI Node version
+  and the Docker base image out of step (`.npmrc` has `engine-strict`).
+  Secrets in the Dockerfile, `compose.yaml` or images, or a build context
+  that `.dockerignore` no longer keeps minimal.
 - **Docs drift:** a changed design decision (storage, tools, session flow,
   routing, tooling) without a matching change to `docs/architecture.md` in
   the same PR.

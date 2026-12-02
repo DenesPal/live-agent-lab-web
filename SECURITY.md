@@ -18,8 +18,8 @@ request:
 2. Click **Report a vulnerability** to open a private advisory.
 
 Include what an attacker can do, the steps or input that trigger it, and the
-browser and commit you tested. You can expect a first answer within a week.
-This is a hobby project, so there is no bug bounty.
+browser and commit you tested. I aim to reply within a week, but this is a
+hobby project, so it may take longer, and there is no bug bounty.
 
 If you find a leaked key or token in the repository or its history, report it
 the same way. Don't use it.
@@ -28,7 +28,8 @@ the same way. Don't use it.
 
 The app is a static single-page app with no server of its own. Each user
 pastes their own OpenAI API key and, optionally, a GitHub token. Everything
-stays in that browser (IndexedDB) except what has to go to OpenAI. The
+stays in that browser (IndexedDB) except what has to go to OpenAI, or to the
+API base URL set in Settings. The
 [README](README.md#live-agent-lab-web) lists what OpenAI receives, and
 [`docs/architecture.md`](docs/architecture.md) §2, §8 and §11 explain the
 design.
@@ -40,10 +41,11 @@ design.
   read them.
 - **The GitHub token goes to OpenAI.** The GitHub tools run as an
   OpenAI-hosted MCP tool, so the token is sent to OpenAI in the session
-  setup at every start.
+  setup at every start, whenever a project lists repositories.
 - **GitHub writes need no confirmation.** The voice agent can create and
-  edit issues and comments without an approval step. The token's scope is
-  the only hard limit.
+  edit issues and comments without an approval step. The GitHub tools can
+  reach every repository the token covers, not only the project's list; the
+  token's scope is the only hard limit.
 - **Prompt injection is mitigated, not prevented.** Web pages, issue bodies,
   memory and transcripts are untrusted input to a model that has private
   memory, repository access and write tools. Prompt rules and the tool
@@ -62,8 +64,9 @@ design.
   Markdown in issue cards, reasoning replies or transcripts, or through links.
 - Model or web content that can make the app send memory, keys or repository
   data somewhere the user didn't ask for.
-- The agent reaching GitHub tools or repositories beyond the allowed tool
-  list and the project's configured repositories.
+- The agent reaching GitHub tools beyond the allowed tool list, or the app's
+  own tools (`draft_issues`, `show_issue`) acting on a repository outside
+  the project's list.
 - Data loss or corruption in stored conversations, memory or settings.
 - Secrets committed to this repository.
 
