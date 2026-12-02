@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
+import { OTHER } from '#lib/components/other-choice.svelte.ts';
 import ModelSelect from './ModelSelect.svelte';
 
 // Newest first, as parseModelList returns them.
@@ -71,21 +72,80 @@ describe('ModelSelect', () => {
 		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('');
 	});
 
-	it('opens a focused, named id field for "Other" and closes it when the value is replaced', async () => {
+	it('opens a named id field for "Other" without moving focus, and closes it when the value is replaced', async () => {
 		const { container, getByLabelText, rerender } = render(ModelSelect, {
 			...base,
 			value: 'gpt-live-1.1'
 		});
 		const select = container.querySelector('select') as HTMLSelectElement;
-		select.value = '(other)';
+		select.focus();
+		select.value = OTHER;
 		await fireEvent.change(select);
 		await tick();
 		const input = getByLabelText('Voice model: model id') as HTMLInputElement;
-		expect(document.activeElement).toBe(input);
+		expect(document.activeElement).toBe(select);
 		expect(input.value).toBe('gpt-live-1.1');
 
 		await rerender({ ...base, value: 'gpt-6-luna' });
 		expect(container.querySelector('input')).toBeNull();
 		expect(select.value).toBe('gpt-6-luna');
+	});
+
+	it('closes "Other" when the page bumps the revision, even for the same value', async () => {
+		const { container, rerender } = render(ModelSelect, {
+			...base,
+			value: 'gpt-live-2',
+			revision: 0
+		});
+		const select = container.querySelector('select') as HTMLSelectElement;
+		select.value = OTHER;
+		await fireEvent.change(select);
+		expect(container.querySelector('input')).not.toBeNull();
+
+		await rerender({ ...base, value: 'gpt-live-2', revision: 1 });
+		expect(container.querySelector('input')).toBeNull();
+		expect(select.value).toBe('gpt-live-2');
+	});
+
+	it('closes "Other" on a bumped revision when the value stays empty', async () => {
+		const { container, rerender } = render(ModelSelect, {
+			...base,
+			value: '',
+			inherit: 'gpt-6-luna',
+			revision: 0
+		});
+		const select = container.querySelector('select') as HTMLSelectElement;
+		select.value = OTHER;
+		await fireEvent.change(select);
+		expect(container.querySelector('input')).not.toBeNull();
+
+		await rerender({ ...base, value: '', inherit: 'gpt-6-luna', revision: 1 });
+		expect(container.querySelector('input')).toBeNull();
+		expect(select.value).toBe('');
+	});
+
+	it('selects the listed model for a saved id with surrounding spaces', () => {
+		const { container } = render(ModelSelect, { ...base, value: ' gpt-realtime ' });
+		expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('gpt-realtime');
+		expect(options(container)).toEqual(['gpt-live-1.1', 'gpt-realtime', 'Other (type an id)…']);
+	});
+
+	it('does not mistake a saved id that looks like a placeholder for "Other"', async () => {
+		const bound = { value: '(other)' };
+		const { container } = render(ModelSelect, {
+			...base,
+			get value() {
+				return bound.value;
+			},
+			set value(next: string) {
+				bound.value = next;
+			}
+		});
+		const select = container.querySelector('select') as HTMLSelectElement;
+		select.value = '(other)';
+		await fireEvent.change(select);
+		expect(container.querySelector('input')).toBeNull();
+		expect(bound.value).toBe('(other)');
+		expect(select.selectedOptions[0].textContent).toContain('not in your key');
 	});
 });
