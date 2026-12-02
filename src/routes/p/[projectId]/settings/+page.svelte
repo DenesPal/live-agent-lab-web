@@ -49,6 +49,8 @@
 	}
 
 	let draft = $state<Draft>(toDraft());
+	/** Bumped when the form is replaced by saved values, so the dropdown closes "Other". */
+	let revision = $state(0);
 	const currentId = () => data.projectId;
 	let loadedFor = $state(currentId());
 	let status = $state('');
@@ -58,6 +60,7 @@
 		if (data.projectId !== loadedFor) {
 			loadedFor = data.projectId;
 			draft = toDraft();
+			revision++;
 			status = '';
 		}
 	});
@@ -86,6 +89,7 @@
 			whiteboard: draft.whiteboard === '' ? undefined : draft.whiteboard === 'on'
 		});
 		draft = toDraft();
+		revision++;
 		status = 'Saved.';
 	}
 
@@ -194,6 +198,7 @@
 						kind="text"
 						ids={models.ids}
 						bind:value={draft.reasoningModel}
+						{revision}
 						inherit={settings.current.reasoningModel}
 						describedBy="models-status"
 					/>

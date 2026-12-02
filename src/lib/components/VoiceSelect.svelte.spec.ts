@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
+import { OTHER } from '#lib/components/other-choice.svelte.ts';
 import { VOICES } from '#lib/voices.ts';
 import VoiceSelect from './VoiceSelect.svelte';
 
@@ -59,28 +60,82 @@ describe('VoiceSelect', () => {
 				bound.value = next;
 			}
 		});
-		select(container).value = '(other)';
+		select(container).value = OTHER;
 		await fireEvent.change(select(container));
 		await tick();
 		await fireEvent.input(getByLabelText('Voice: voice id'), { target: { value: 'my-voice' } });
 		expect(bound.value).toBe('my-voice');
-		expect(select(container).value).toBe('(other)');
+		expect(select(container).value).toBe(OTHER);
 	});
 
-	it('opens a focused, named field for "Other" and closes it when the value is replaced', async () => {
+	it('opens a named field for "Other" without moving focus, and closes it when the value is replaced', async () => {
 		const { container, getByLabelText, rerender } = render(VoiceSelect, {
 			...base,
 			value: 'marin'
 		});
-		select(container).value = '(other)';
+		select(container).focus();
+		select(container).value = OTHER;
 		await fireEvent.change(select(container));
 		await tick();
 		const input = getByLabelText('Voice: voice id') as HTMLInputElement;
-		expect(document.activeElement).toBe(input);
+		expect(document.activeElement).toBe(select(container));
 		expect(input.value).toBe('marin');
 
 		await rerender({ ...base, value: 'cedar' });
 		expect(container.querySelector('input')).toBeNull();
 		expect(select(container).value).toBe('cedar');
+	});
+
+	it('closes "Other" when the page bumps the revision, even for the same value', async () => {
+		const { container, rerender } = render(VoiceSelect, {
+			...base,
+			value: 'my-voice',
+			revision: 0
+		});
+		select(container).value = OTHER;
+		await fireEvent.change(select(container));
+		expect(container.querySelector('input')).not.toBeNull();
+
+		await rerender({ ...base, value: 'my-voice', revision: 1 });
+		expect(container.querySelector('input')).toBeNull();
+		expect(select(container).value).toBe('my-voice');
+		expect(options(container)[1]).toBe('my-voice (not in the list)');
+	});
+
+	it('closes "Other" on a bumped revision when the value stays empty', async () => {
+		const { container, rerender } = render(VoiceSelect, { ...base, value: '', revision: 0 });
+		select(container).value = OTHER;
+		await fireEvent.change(select(container));
+		expect(container.querySelector('input')).not.toBeNull();
+
+		await rerender({ ...base, value: '', revision: 1 });
+		expect(container.querySelector('input')).toBeNull();
+		expect(select(container).value).toBe('');
+	});
+
+	it('selects the listed voice for a saved value with surrounding spaces', () => {
+		const { container } = render(VoiceSelect, { ...base, value: ' cedar ' });
+		expect(select(container).value).toBe('cedar');
+		expect(options(container)).not.toContain('cedar (not in the list)');
+	});
+
+	it('does not mistake a saved value that looks like a placeholder for "Other"', async () => {
+		const bound = { value: '(other)' };
+		const { container } = render(VoiceSelect, {
+			...base,
+			get value() {
+				return bound.value;
+			},
+			set value(next: string) {
+				bound.value = next;
+			}
+		});
+		select(container).value = '(other)';
+		await fireEvent.change(select(container));
+		expect(container.querySelector('input')).toBeNull();
+		expect(bound.value).toBe('(other)');
+		expect(select(container).selectedOptions[0].textContent?.trim()).toBe(
+			'(other) (not in the list)'
+		);
 	});
 });

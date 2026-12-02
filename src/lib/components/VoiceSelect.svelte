@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { createOtherChoice, OTHER } from '#lib/components/other-choice.svelte.ts';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import { voiceOptions } from '#lib/voices.ts';
 
@@ -8,6 +8,7 @@
 		id,
 		label,
 		value = $bindable(''),
+		revision = 0,
 		describedBy
 	}: {
 		id: string;
@@ -15,47 +16,26 @@
 		label: string;
 		/** The voice id; empty means the provider default (the voice is then left out of the session). */
 		value: string;
+		/** Bump to close the "Other" field when the page replaces the value (Save, Clear all, another project). */
+		revision?: number;
 		describedBy?: string;
 	} = $props();
 
-	const OTHER = '(other)';
-	/** The user chose "Other…": type a voice id that isn't in the list. */
-	let typing = $state(false);
-	/** The value as this component last set it; any other change comes from outside. */
-	let own = value;
-	let custom = $state<HTMLInputElement | null>(null);
-	const options = $derived(voiceOptions(value));
-	const selected = $derived(typing ? OTHER : value.trim());
-
-	// Reset, Clear all data or another project replaced the value: show it in the list again.
-	$effect.pre(() => {
-		if (value !== own) {
-			own = value;
-			typing = false;
-		}
+	const other = createOtherChoice({
+		value: () => value,
+		setValue: (next) => (value = next),
+		revision: () => revision
 	});
-
-	async function choose(event: Event) {
-		const next = (event.currentTarget as HTMLSelectElement).value;
-		typing = next === OTHER;
-		if (typing) {
-			await tick();
-			custom?.focus();
-		} else {
-			own = value = next;
-		}
-	}
-
-	function type(event: Event) {
-		own = value = (event.currentTarget as HTMLInputElement).value;
-	}
+	const options = $derived(voiceOptions(value));
+	const choose = (event: Event) => other.choose((event.currentTarget as HTMLSelectElement).value);
+	const type = (event: Event) => other.type((event.currentTarget as HTMLInputElement).value);
 </script>
 
 <div class="flex flex-wrap gap-2">
 	<NativeSelect.Root
 		{id}
 		class="w-auto flex-[1_1_14rem]"
-		value={selected}
+		value={other.selected}
 		onchange={choose}
 		aria-describedby={describedBy}
 	>
@@ -70,9 +50,8 @@
 		{/each}
 		<NativeSelect.Option value={OTHER}>Other (type a voice)…</NativeSelect.Option>
 	</NativeSelect.Root>
-	{#if typing}
+	{#if other.typing}
 		<Input
-			bind:ref={custom}
 			class="flex-[1_1_14rem]"
 			{value}
 			oninput={type}

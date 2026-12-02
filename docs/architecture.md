@@ -517,6 +517,14 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
   that isn't in the list (an earlier typed one) stays selected and is kept.
   Custom voices (an `{ id }` object in the API) are not supported. The list
   was copied from the reference page, not checked against a live session.
+- The "Other…" choice of `VoiceSelect` and `ModelSelect` shares one helper
+  (#131, `src/lib/components/other-choice.svelte.ts`). Its option value is a
+  control-character sentinel, so no saved id can equal it. Choosing it opens
+  the id field but does not move focus (Chrome and Edge on Windows fire
+  `change` on every arrow key of a closed select, so a focus jump would trap
+  keyboard users). The page bumps a `revision` prop after Save, Clear all or
+  a project switch; that closes the field even when the value is the same
+  string.
 - Each tool is a `ToolSpec`: its Responses definition plus one line for the
   voice prompt (the tool and its trigger phrases, the spike lesson) and one
   for the backend prompt (how to use it). Tools are injected by the caller

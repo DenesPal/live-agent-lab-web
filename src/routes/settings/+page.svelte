@@ -28,6 +28,8 @@
 
 	const snapshot = (): Settings => ({ ...settings.current });
 	let draft = $state<Settings>(snapshot());
+	/** Bumped when the form is replaced by the saved values, so the dropdowns close "Other". */
+	let revision = $state(0);
 	let showKey = $state(false);
 	let showToken = $state(false);
 	let status = $state<{ kind: 'info' | 'error'; text: string }>({ kind: 'info', text: '' });
@@ -69,6 +71,7 @@
 		try {
 			await settings.save(next);
 			draft = snapshot();
+			revision++;
 			status = { kind: 'info', text: 'Saved.' };
 			// A key added now can summarise conversations a reload cut off.
 			void live.summariseRepaired(settings.current);
@@ -95,6 +98,7 @@
 			models.forget();
 			// Drop the typed key at once, before anything else can await.
 			draft = snapshot();
+			revision++;
 			live.reset();
 			usageTotals.forget();
 			await Promise.all([projects.refresh(), conversations.refresh()]);
@@ -188,6 +192,7 @@
 						kind="voice"
 						ids={models.ids}
 						bind:value={draft.voiceModel}
+						{revision}
 						describedBy="models-status"
 					/>
 				</div>
@@ -199,6 +204,7 @@
 						kind="text"
 						ids={models.ids}
 						bind:value={draft.reasoningModel}
+						{revision}
 						describedBy="models-status"
 					/>
 				</div>
@@ -210,6 +216,7 @@
 						kind="text"
 						ids={models.ids}
 						bind:value={draft.summaryModel}
+						{revision}
 						describedBy="models-status"
 					/>
 				</div>
@@ -245,7 +252,7 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="voice">Voice</Label>
-					<VoiceSelect id="voice" label="Voice" bind:value={draft.voice} />
+					<VoiceSelect id="voice" label="Voice" bind:value={draft.voice} {revision} />
 				</div>
 				<div class="grid gap-2">
 					<Label for="api-base">API base URL</Label>
