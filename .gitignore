@@ -156,7 +156,7 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
-# --- svelte-gpt-live ---
+# --- live-agent-lab-web ---
 
 # SvelteKit adapter-static output (the Node template only ignores build/Release)
 /build/

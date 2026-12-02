@@ -1,4 +1,4 @@
-# svelte-gpt-live
+# live-agent-lab-web
 
 A voice "planning colleague": talk a project through in real time with OpenAI
 GPT-Live, straight from the browser. Backend-less SvelteKit SPA; each user
@@ -53,7 +53,7 @@ the official docs (checked 2026-11-23).
   separately: a ChatGPT subscription does not pay for API usage
   ([help](https://help.openai.com/en/articles/8156019)). Voice needs the key:
   GPT-Live refused the ChatGPT login tokens tried in
-  [the auth spike](https://github.com/DenesPal/svelte-gpt-live/issues/51) with 403.
+  [the auth spike](https://github.com/DenesPal/live-agent-lab-web/issues/51) with 403.
   The one exception is below.
 - **Have ChatGPT Pro or Business? Claim your API credit first.** These plans
   include a monthly API credit that a normal API key spends before anything

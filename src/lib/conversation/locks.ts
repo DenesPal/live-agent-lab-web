@@ -1,5 +1,7 @@
 // Marks a conversation as live in this tab, so startup repair in another tab
 // leaves it alone. Uses the Web Locks API; without it, locks are no-ops.
+// Lock names keep the project's original name (before the repo became
+// live-agent-lab-web), so tabs running an older build still see these locks.
 const PREFIX = 'svelte-gpt-live:conversation:';
 
 function locks(): LockManager | undefined {
@@ -31,6 +33,7 @@ export async function liveConversationIds(): Promise<Set<string>> {
 	);
 }
 
+// Same reason as PREFIX: keep the original name.
 const SUMMARY_PREFIX = 'svelte-gpt-live:summary:';
 
 /**

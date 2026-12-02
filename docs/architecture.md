@@ -1,4 +1,4 @@
-# svelte-gpt-live — architecture (PoC)
+# live-agent-lab-web — architecture (PoC)
 
 Status: accepted for the PoC, 2026-11-22. Work plan: [roadmap.md](roadmap.md).
 API details: [gpt-live-protocol.md](gpt-live-protocol.md). Derived from an
@@ -228,7 +228,10 @@ writes still queued at `pagehide` can be lost (at most the last ~second). A
 tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its
 conversation runs, and repair skips any conversation whose lock is held, so
 opening a second tab never touches a live conversation in the first. Without
-the Web Locks API (old browsers) repair runs unguarded.
+the Web Locks API (old browsers) repair runs unguarded. The lock names and the
+IndexedDB name (§5) keep the project's original name, `svelte-gpt-live`: the
+database so existing data stays reachable, the locks so a tab running an older
+build still sees the locks of a newer one.
 
 ## 5. Data model
 
