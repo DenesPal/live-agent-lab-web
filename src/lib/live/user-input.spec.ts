@@ -5,7 +5,7 @@ const image = (chars: number) => `data:image/jpeg;base64,${'A'.repeat(chars)}`;
 
 describe('userMessageEvents', () => {
 	it('puts typed text in one user message', () => {
-		expect(userMessageEvents({ text: ' The repo is svelte-gpt-live ', images: [] })).toEqual({
+		expect(userMessageEvents({ text: ' The repo is live-agent-lab-web ', images: [] })).toEqual({
 			ok: true,
 			events: [
 				{
@@ -14,7 +14,7 @@ describe('userMessageEvents', () => {
 						type: 'message',
 						role: 'user',
 						content: [
-							{ type: 'input_text', text: 'Typed by the user:\nThe repo is svelte-gpt-live' }
+							{ type: 'input_text', text: 'Typed by the user:\nThe repo is live-agent-lab-web' }
 						]
 					}
 				}

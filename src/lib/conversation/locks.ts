@@ -1,6 +1,6 @@
 // Marks a conversation as live in this tab, so startup repair in another tab
 // leaves it alone. Uses the Web Locks API; without it, locks are no-ops.
-const PREFIX = 'svelte-gpt-live:conversation:';
+const PREFIX = 'live-agent-lab-web:conversation:';
 
 function locks(): LockManager | undefined {
 	return typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : undefined;
@@ -31,7 +31,7 @@ export async function liveConversationIds(): Promise<Set<string>> {
 	);
 }
 
-const SUMMARY_PREFIX = 'svelte-gpt-live:summary:';
+const SUMMARY_PREFIX = 'live-agent-lab-web:summary:';
 
 /**
  * Runs `fn` while holding the conversation's summary lock, unless another tab

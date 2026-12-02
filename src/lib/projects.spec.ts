@@ -56,8 +56,8 @@ describe('effectiveSettings', () => {
 describe('parseRepos', () => {
 	it('accepts owner/name, URLs, commas and newlines', () => {
 		expect(
-			parseRepos('DenesPal/svelte-gpt-live, https://github.com/a/b.git\nc/d/ junk  a/b')
-		).toEqual(['DenesPal/svelte-gpt-live', 'a/b', 'c/d']);
+			parseRepos('DenesPal/live-agent-lab-web, https://github.com/a/b.git\nc/d/ junk  a/b')
+		).toEqual(['DenesPal/live-agent-lab-web', 'a/b', 'c/d']);
 	});
 });
 

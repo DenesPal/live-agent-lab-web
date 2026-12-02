@@ -164,7 +164,7 @@ claims. With it:
 
 The spike was a folder of throwaway Python scripts, not app code. They were
 removed from the repo in #90; the last version is in commit
-[`cb0d562`](https://github.com/DenesPal/svelte-gpt-live/tree/cb0d5629c506cc997858ee0ce07bbc4a6ef2ea69/auth-spike)
+[`cb0d562`](https://github.com/DenesPal/live-agent-lab-web/tree/cb0d5629c506cc997858ee0ce07bbc4a6ef2ea69/auth-spike)
 (the squash merge of PR #61). Each script got one credential by its own
 sign-in, then ran the same checks and printed PASS / WARN / FAIL with HTTP
 status codes and redacted error bodies. The sign-ins were done by hand.

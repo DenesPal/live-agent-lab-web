@@ -1,4 +1,4 @@
-# svelte-gpt-live — architecture (PoC)
+# live-agent-lab-web — architecture (PoC)
 
 Status: accepted for the PoC, 2026-11-22. Work plan: [roadmap.md](roadmap.md).
 API details: [gpt-live-protocol.md](gpt-live-protocol.md). Derived from an
@@ -225,7 +225,7 @@ marked `dropped` ("The page was closed or reloaded…") with `endedAt` from the
 last fragment or tool call, whichever came later, and
 `summaryPending`, so the stop hook runs for them afterwards (§6). Utterance
 writes still queued at `pagehide` can be lost (at most the last ~second). A
-tab holds a Web Lock (`svelte-gpt-live:conversation:<id>`) for as long as its
+tab holds a Web Lock (`live-agent-lab-web:conversation:<id>`) for as long as its
 conversation runs, and repair skips any conversation whose lock is held, so
 opening a second tab never touches a live conversation in the first. Without
 the Web Locks API (old browsers) repair runs unguarded.
@@ -391,7 +391,7 @@ Stop hook, built in #15 (`src/lib/conversation/stop-hook.ts`, prompt in
   cancelled run (Clear all data, a reload mid-run) keeps
   them too. Deleting a project stops
   only that project's conversation; the queue carries on. Each run holds a Web
-  Lock (`svelte-gpt-live:summary:<id>`, `ifAvailable`) and re-reads the
+  Lock (`live-agent-lab-web:summary:<id>`, `ifAvailable`) and re-reads the
   conversation inside it, so two tabs opened at once never summarise the same
   conversation twice. Conversations repaired before #33 have no mark and are
   left alone. The read-only view of a conversation waits for repair, shows the

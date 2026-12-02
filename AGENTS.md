@@ -1,4 +1,4 @@
-# svelte-gpt-live — agent instructions
+# live-agent-lab-web — agent instructions
 
 Voice "planning colleague": a backend-less SvelteKit app that talks to OpenAI
 GPT-Live over WebRTC straight from the browser.
