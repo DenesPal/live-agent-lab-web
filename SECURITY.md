@@ -40,10 +40,11 @@ design.
   in IndexedDB in plaintext. Anyone with access to the browser profile can
   read them.
 - **The GitHub token goes to OpenAI.** The GitHub tools run as an
-  OpenAI-hosted MCP tool, so the token is sent to OpenAI in the session
-  setup at every start, whenever a project lists repositories.
+  OpenAI-hosted MCP tool, so the token is sent to OpenAI (or the API base
+  URL set in Settings) in the session setup at every start, whenever a
+  GitHub token is set and the project lists repositories.
 - **GitHub writes need no confirmation.** The voice agent can create and
-  edit issues and comments without an approval step. The GitHub tools can
+  edit issues and add comments without an approval step. The GitHub tools can
   reach every repository the token covers, not only the project's list; the
   token's scope is the only hard limit.
 - **Prompt injection is mitigated, not prevented.** Web pages, issue bodies,

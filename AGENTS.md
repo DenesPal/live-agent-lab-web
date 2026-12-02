@@ -13,8 +13,7 @@ GPT-Live over WebRTC straight from the browser.
 
 **If you are the fresh-context reviewer before the first push** (workflow
 step 4), follow [`docs/review-guide.md`](docs/review-guide.md). Automated PR
-reviewers follow [Code Review Rules](#code-review-rules), which point to
-[`docs/code-review-rules.md`](docs/code-review-rules.md). The workflow below
+reviewers follow [Code Review Rules](#code-review-rules). The workflow below
 is for coding agents.
 
 ## Workflow
@@ -119,7 +118,8 @@ When you hand issues to other agents instead of coding yourself:
 Automated PR reviewers (Codex code review and similar) follow
 [`docs/code-review-rules.md`](docs/code-review-rules.md): what is by design,
 what to treat as P1 and what isn't worth a comment. Don't copy those rules
-here. The fresh-context reviewer before the first push uses
+here. Before reviewing, read that file; it is part of these rules. The
+fresh-context reviewer before the first push uses
 [`docs/review-guide.md`](docs/review-guide.md) instead.
 
 ## Commands

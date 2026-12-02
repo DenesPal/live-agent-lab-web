@@ -3,7 +3,7 @@
 Rules for automated PR reviewers (Codex code review reads this file through
 the pointer in [AGENTS.md](../AGENTS.md#code-review-rules)). The fresh-context
 reviewer before the first push uses the longer checklist in
-[review-guide.md](review-guide.md), which these rules summarise.
+[review-guide.md](review-guide.md), which overlaps with these rules.
 
 The app is a backend-less static SPA. It holds the user's OpenAI key and
 GitHub token in the browser and lets a voice model act on GitHub and the web.
@@ -32,8 +32,8 @@ text.
 - **HTML and links:** `{@html}` on anything other than the output of
   `src/lib/markdown.ts`, or a change there that lets raw HTML through.
   Links must be absolute `http(s)` with `target="_blank"` and
-  `rel="noopener noreferrer"`. No
-  `javascript:` or `data:` URLs, and no remote images from model output.
+  `rel="noopener noreferrer"`. No `javascript:` or `data:` URLs, and no
+  remote images from model output.
 - **Wider model reach:** new entries in `GITHUB_ALLOWED_TOOLS`
   (`src/lib/tools/github.ts`), a new write tool, a `require_approval`
   change, a tool argument that isn't validated and bounded (`draft_issues`
@@ -48,8 +48,9 @@ text.
 - **Session robustness:** in `src/lib/live`, an unknown API event that throws
   instead of being logged once, an event shape that disagrees with
   `docs/gpt-live-protocol.md`, or a `.svelte` import or DOM use beyond WebRTC
-  and audio (the module stays independent of UI). A dropped connection or HTTP error that loses
-  the transcript or leaves the session or a tool call hanging.
+  and audio (the module stays independent of UI). A dropped connection or
+  HTTP error that loses the transcript or leaves the session or a tool call
+  hanging.
 - **Races:** a late response that overwrites newer state (model lists, the
   stop hook, memory writes outside `src/lib/state/memory.svelte.ts`, project
   switches). Renaming the Web Lock prefixes in
