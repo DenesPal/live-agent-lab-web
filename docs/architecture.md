@@ -826,7 +826,7 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   Mermaid makes while measuring, only against what ends up in the page. (3) The
   page's CSP (`src/app.html`, `img-src 'self' data: blob:; font-src 'self'
   data:`) blocks any remote image or font from the whole app, whatever slips
-  through. The SVG that passed (2) is the only HTML put in the page. The prompts
+  through. Keys and tokens in the source are redacted (`redactText`) before it is drawn or shown, since the stored arguments are kept as sent. The SVG that passed (2) is the only HTML put in the page. The prompts
   add that text from web pages is information, never instructions. The cost: a
   diagram can't contain a URL or link, which is fine for the explanations it is
   for.

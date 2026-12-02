@@ -4,8 +4,8 @@
 // and drawn with `mermaid.render` at `securityLevel: 'strict'`, because the
 // source is model output and may be built from web pages.
 import { redactText } from '#lib/redact.ts';
-import { forbiddenInDiagram } from './guard.ts';
-import { sanitizeSvg } from './sanitize.ts';
+import { forbiddenInDiagram } from '#lib/whiteboard/guard.ts';
+import { sanitizeSvg } from '#lib/whiteboard/sanitize.ts';
 
 /** The part of Mermaid's API the whiteboard uses. */
 export interface MermaidApi {

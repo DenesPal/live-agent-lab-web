@@ -4,10 +4,11 @@
 // is stored as a tool call (source + status); the Whiteboard tab shows the last
 // one that passed, so each good call replaces the board and a bad one leaves it.
 import { DRAW_MERMAID } from '#lib/prompts/tools.ts';
+import { redactText } from '#lib/redact.ts';
 import type { JsonValue, Settings, ToolCall } from '#lib/store/index.ts';
 import { forbiddenInDiagram } from '#lib/whiteboard/guard.ts';
 import { MermaidSyntaxError, MermaidUnavailableError } from '#lib/whiteboard/mermaid.ts';
-import { ToolError, type FunctionTool } from './registry';
+import { ToolError, type FunctionTool } from '#lib/tools/registry.ts';
 
 export const DRAW_MERMAID_NAME = 'draw_mermaid';
 
@@ -109,7 +110,8 @@ export function lastDiagram(calls: readonly ToolCall[]): Diagram | undefined {
 		if (call.name !== DRAW_MERMAID_NAME || call.status !== 'done') continue;
 		const source = isObject(call.args) ? call.args.source : undefined;
 		if (typeof source === 'string' && source.trim() !== '') {
-			return { callId: call.callId, source: unfence(source.trim()) };
+			// Redacted like every other text the page shows: the stored arguments are kept as sent.
+			return { callId: call.callId, source: redactText(unfence(source.trim())) };
 		}
 	}
 	return undefined;

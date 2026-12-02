@@ -1,6 +1,11 @@
 // The real Mermaid parser, which needs a DOM, hence the jsdom project.
 import { describe, expect, it } from 'vitest';
-import { errorText, ERROR_LIMIT, MermaidSyntaxError, validateMermaid } from './mermaid.ts';
+import {
+	errorText,
+	ERROR_LIMIT,
+	MermaidSyntaxError,
+	validateMermaid
+} from '#lib/whiteboard/mermaid.ts';
 
 describe('validateMermaid', () => {
 	it('accepts valid diagrams', async () => {

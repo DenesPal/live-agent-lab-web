@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeSvg } from './sanitize.ts';
+import { sanitizeSvg } from '#lib/whiteboard/sanitize.ts';
 
 const wrap = (inner: string) =>
 	`<svg xmlns="http://www.w3.org/2000/svg" id="d1" viewBox="0 0 10 10">${inner}</svg>`;

@@ -16,8 +16,8 @@ import {
 	parseDrawArgs,
 	SOURCE_LIMIT,
 	whiteboardTools
-} from './draw-mermaid';
-import { createRegistry, ToolError } from './registry';
+} from '#lib/tools/draw-mermaid.ts';
+import { createRegistry, ToolError } from '#lib/tools/registry.ts';
 
 const FLOW = 'flowchart TD\n  A[Start] --> B[Done]';
 
@@ -149,6 +149,17 @@ describe('the board', () => {
 				call({ callId: 'e', args: 'not an object' })
 			])
 		).toBeUndefined();
+	});
+
+	it('redacts keys and tokens in the source before it is shown or drawn', () => {
+		const key = 'sk-abcdefghijklmnopqrstuvwxyz123456';
+		const token = 'ghp_abcdefghijklmnopqrstuvwxyz1234';
+		const shown = lastDiagram([
+			call({ args: { source: `flowchart TD\n  A["key ${key}"] --> B["${token}"]` } })
+		])?.source;
+		expect(shown).toBeDefined();
+		expect(shown).not.toContain('abcdefghijklmnopqrstuvwxyz');
+		expect(shown).toContain('sk-…3456');
 	});
 
 	it('shows the source of a fenced call without its fence', () => {

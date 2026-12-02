@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forbiddenInDiagram } from './guard.ts';
+import { forbiddenInDiagram } from '#lib/whiteboard/guard.ts';
 
 describe('forbiddenInDiagram', () => {
 	it('lets ordinary diagrams through', () => {
