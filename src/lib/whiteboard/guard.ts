@@ -16,11 +16,11 @@ const RULES: { test: RegExp; reason: string }[] = [
 		reason: 'Frontmatter (--- … ---) is not allowed. Start with the diagram type.'
 	},
 	{
-		test: /@\{[^}]*\b(img|icon|src|href|url)\b/i,
+		test: /@\{(?:[^}"]|"[^"]*")*\b(img|icon)\s*:/i,
 		reason: 'Images and icons are not allowed. Use text labels and shapes only.'
 	},
 	{
-		test: /\/\/|\burl\s*\(|\bhref\b|^\s*(click|link|links|callback)\s/im,
+		test: /\/\/|\\\\|\burl\s*\(|\bhref\b|(^|;)\s*click\s+\S+\s+("|call\b)/im,
 		reason:
 			'URLs and links are not allowed in a diagram (no "//", url(), href or click). Name things in plain words.'
 	}

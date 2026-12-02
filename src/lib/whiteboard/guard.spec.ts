@@ -8,7 +8,9 @@ describe('forbiddenInDiagram', () => {
 			'sequenceDiagram\n  User->>App: Hello\n  App-->>User: Hi',
 			'flowchart LR\n  A@{ shape: cyl, label: "Database" } --> B',
 			'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go',
-			'flowchart TD\n  A["Costs 50% more"] --> B[Link text and click handling]'
+			'flowchart TD\n  A["Costs 50% more"] --> B[Link text and click handling]',
+			'flowchart TD\n  callback --> handler\n  link --> click',
+			'flowchart TD\n  A@{ shape: rect, label: "src folder, icon set" } --> B'
 		]) {
 			expect(forbiddenInDiagram(source)).toBeUndefined();
 		}
@@ -29,6 +31,10 @@ describe('forbiddenInDiagram', () => {
 			/Images/
 		);
 		expect(forbiddenInDiagram('flowchart TD\n  A@{ icon: "fa:user" } --> B')).toMatch(/Images/);
+		// A "}" inside an earlier quoted value doesn't end the search.
+		expect(forbiddenInDiagram('flowchart TD\n  A@{ label: "}", img: "x.png" } --> B')).toMatch(
+			/Images/
+		);
 	});
 
 	it('refuses anything that carries a URL or a link', () => {
@@ -38,7 +44,8 @@ describe('forbiddenInDiagram', () => {
 			'flowchart TD\n  A --> B\n  click A href "/other"',
 			'flowchart TD\n  A --> B\n  classDef c fill:url(#a)',
 			'flowchart TD\n  A["protocol-relative //evil.example"] --> B',
-			'  link A "x"\nflowchart TD'
+			'flowchart TD\n  A-->B; click B "x" _self',
+			'flowchart TD\n  A["https:\\\\evil.example"] --> B'
 		]) {
 			expect(forbiddenInDiagram(source), source).toMatch(/URLs and links/);
 		}

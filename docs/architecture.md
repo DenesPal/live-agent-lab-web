@@ -816,7 +816,8 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   prompt could use that to send memory text out in a URL, so there are three
   layers: (1) `forbiddenInDiagram()` (`src/lib/whiteboard/guard.ts`) refuses,
   before Mermaid sees the source, directives, frontmatter, image/icon node data
-  and anything URL-like (`//`, `url(`, `href`, `click`), and tells the model why
+  and the obvious URL carriers (`//`, `\\`, `url(`, `href`, `click` statements; a
+  filter, not a boundary: the next two layers are), and tells the model why
   as a tool error (the board stays); the same check runs again at render, for
   stored calls. (2) `sanitizeSvg()` (`sanitize.ts`) strips what Mermaid's output
   could still load or follow: images, scripts, frames, `<a>` (unwrapped), every
