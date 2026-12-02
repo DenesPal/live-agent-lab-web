@@ -29,6 +29,7 @@
 		conversationLanguage: string;
 		/** '' uses the global setting. */
 		webSearch: '' | 'on' | 'off';
+		whiteboard: '' | 'on' | 'off';
 	}
 
 	const onOff = (v: boolean | undefined): Draft['webSearch'] =>
@@ -42,7 +43,8 @@
 			instructions: p?.instructions ?? '',
 			reasoningModel: p?.reasoningModel ?? '',
 			conversationLanguage: p?.conversationLanguage ?? '',
-			webSearch: onOff(p?.webSearch)
+			webSearch: onOff(p?.webSearch),
+			whiteboard: onOff(p?.whiteboard)
 		};
 	}
 
@@ -80,7 +82,8 @@
 			instructions: draft.instructions.trim(),
 			reasoningModel: optional(draft.reasoningModel),
 			conversationLanguage: optional(draft.conversationLanguage),
-			webSearch: draft.webSearch === '' ? undefined : draft.webSearch === 'on'
+			webSearch: draft.webSearch === '' ? undefined : draft.webSearch === 'on',
+			whiteboard: draft.whiteboard === '' ? undefined : draft.whiteboard === 'on'
 		});
 		draft = toDraft();
 		status = 'Saved.';
@@ -228,6 +231,24 @@
 					</NativeSelect.Root>
 					<small id="web-search-help" class="text-muted-foreground">
 						Searching the web and reading pages; OpenAI bills each search.
+					</small>
+				</div>
+				<div class="grid gap-2">
+					<Label for="whiteboard">Whiteboard</Label>
+					<NativeSelect.Root
+						id="whiteboard"
+						class="w-full"
+						bind:value={draft.whiteboard}
+						aria-describedby="whiteboard-help"
+					>
+						<NativeSelect.Option value="">
+							Global setting ({settings.current.whiteboard ? 'on' : 'off'})
+						</NativeSelect.Option>
+						<NativeSelect.Option value="on">On</NativeSelect.Option>
+						<NativeSelect.Option value="off">Off</NativeSelect.Option>
+					</NativeSelect.Root>
+					<small id="whiteboard-help" class="text-muted-foreground">
+						Drawing diagrams on a whiteboard next to the conversation.
 					</small>
 				</div>
 			</Card.Content>
