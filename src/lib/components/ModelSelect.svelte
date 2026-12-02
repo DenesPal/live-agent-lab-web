@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { createOtherChoice, OTHER } from '#lib/components/other-choice.svelte.ts';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import { modelOptions, type ModelKind } from '#lib/models.ts';
 
@@ -8,6 +8,7 @@
 		id,
 		label,
 		value = $bindable(''),
+		revision = 0,
 		kind,
 		ids,
 		inherit,
@@ -17,6 +18,8 @@
 		/** The field's visible label, to name the "Other" id input. */
 		label: string;
 		value: string;
+		/** Bump to close the "Other" field when the page replaces the value (Save, Clear all, another project). */
+		revision?: number;
 		kind: ModelKind;
 		/** The models available to the key; empty while unknown, then this is a text field. */
 		ids: readonly string[];
@@ -25,37 +28,14 @@
 		describedBy?: string;
 	} = $props();
 
-	const OTHER = '(other)';
-	/** The user chose "Other…": type an id that isn't in the list. */
-	let typing = $state(false);
-	/** The value as this component last set it; any other change comes from outside. */
-	let own = value;
-	let custom = $state<HTMLInputElement | null>(null);
-	const options = $derived(modelOptions(ids, kind, value));
-	const selected = $derived(typing ? OTHER : value.trim());
-
-	// Reset, Clear all data or another project replaced the value: show it in the list again.
-	$effect.pre(() => {
-		if (value !== own) {
-			own = value;
-			typing = false;
-		}
+	const other = createOtherChoice({
+		value: () => value,
+		setValue: (next) => (value = next),
+		revision: () => revision
 	});
-
-	async function choose(event: Event) {
-		const next = (event.currentTarget as HTMLSelectElement).value;
-		typing = next === OTHER;
-		if (typing) {
-			await tick();
-			custom?.focus();
-		} else {
-			own = value = next;
-		}
-	}
-
-	function type(event: Event) {
-		own = value = (event.currentTarget as HTMLInputElement).value;
-	}
+	const options = $derived(modelOptions(ids, kind, value));
+	const choose = (event: Event) => other.choose((event.currentTarget as HTMLSelectElement).value);
+	const type = (event: Event) => other.type((event.currentTarget as HTMLInputElement).value);
 </script>
 
 {#if ids.length === 0}
@@ -65,13 +45,13 @@
 		<NativeSelect.Root
 			{id}
 			class="w-auto flex-[1_1_14rem]"
-			value={selected}
+			value={other.selected}
 			onchange={choose}
 			aria-describedby={describedBy}
 		>
 			{#if inherit !== undefined}
 				<NativeSelect.Option value="">Global setting ({inherit || 'none'})</NativeSelect.Option>
-			{:else if !value.trim() && !typing}
+			{:else if !value.trim() && !other.typing}
 				<NativeSelect.Option value="" disabled>Choose a model</NativeSelect.Option>
 			{/if}
 			{#if options.current}
@@ -91,9 +71,8 @@
 			{/each}
 			<NativeSelect.Option value={OTHER}>Other (type an id)…</NativeSelect.Option>
 		</NativeSelect.Root>
-		{#if typing}
+		{#if other.typing}
 			<Input
-				bind:ref={custom}
 				class="flex-[1_1_14rem]"
 				{value}
 				oninput={type}
