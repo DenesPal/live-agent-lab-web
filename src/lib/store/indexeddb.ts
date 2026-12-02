@@ -34,9 +34,7 @@ import {
 } from './types';
 import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 
-// Keeps the project's original name (before the repo became live-agent-lab-web):
-// renaming the database would orphan every existing user's data.
-export const DB_NAME = 'svelte-gpt-live';
+export const DB_NAME = 'live-agent-lab-web';
 export const DB_VERSION = 8;
 
 const SETTINGS_KEY = 'settings';
