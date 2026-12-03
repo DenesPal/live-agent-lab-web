@@ -29,6 +29,18 @@ describe('sanitizeSvg', () => {
 		);
 	});
 
+	it('returns well-formed XML, so the browser can load it as an image', () => {
+		const out = sanitizeSvg(
+			wrap(
+				'<foreignObject width="50" height="20"><div xmlns="http://www.w3.org/1999/xhtml"><span>a<br/>b\u00a0c</span></div></foreignObject>'
+			)
+		);
+		const parsed = new DOMParser().parseFromString(out, 'image/svg+xml');
+		expect(parsed.querySelector('parsererror')).toBeNull();
+		expect(parsed.querySelector('br')).not.toBeNull();
+		expect(out).not.toContain('&nbsp;');
+	});
+
 	it('removes images, so nothing is fetched', () => {
 		const out = sanitizeSvg(
 			wrap(

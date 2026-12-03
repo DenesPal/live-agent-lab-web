@@ -1,4 +1,4 @@
-// A last pass over the SVG Mermaid returns, before it is put in the page (#136). Mermaid's
+// A last pass over the SVG Mermaid returns, before it is shown (#136). Mermaid's
 // own sanitising keeps http(s) `href`s, `<a>` links and CSS `url()`s, any of which can load
 // a remote resource or take the user away from a live session. The diagram only needs
 // same-document references (`#id`), so everything else goes. Needs a DOM.
@@ -70,7 +70,9 @@ export function sanitizeSvg(svg: string): string {
 		}
 		for (const attr of [...el.attributes]) {
 			const attribute = attr.name.toLowerCase();
-			if (attribute.startsWith('on')) el.removeAttribute(attr.name);
+			// The serialiser writes the namespaces itself; the parsed copies would be written twice.
+			if (attribute.startsWith('xmlns')) el.removeAttribute(attr.name);
+			else if (attribute.startsWith('on')) el.removeAttribute(attr.name);
 			else if (URL_ATTRIBUTES.has(attribute) && !attr.value.trim().startsWith('#')) {
 				el.removeAttribute(attr.name);
 			} else if (attribute === 'style' || /url\(/i.test(attr.value)) {
@@ -79,5 +81,7 @@ export function sanitizeSvg(svg: string): string {
 		}
 		if (name === 'style') el.textContent = cleanCss(el.textContent ?? '');
 	}
-	return template.innerHTML;
+	// XML, not HTML: an SVG shown as an image is parsed strictly, and HTML serialisation turns the
+	// `<br/>` and non-breaking spaces of a label into `<br>` and `&nbsp;`, which break it.
+	return root ? new XMLSerializer().serializeToString(root) : '';
 }

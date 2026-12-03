@@ -823,7 +823,7 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   could still load or follow: images, scripts, frames, `<a>` (unwrapped), every
   `href`/`src`/`data`… that isn't a same-document `#id`, event attributes and
   CSS `url()`/`@import` that isn't `#id`. This is not a defence against fetches
-  Mermaid makes while measuring, only against what ends up in the page. (3) The
+  Mermaid makes while measuring, only against what the finished SVG still holds (it is serialised as XML, because an image is parsed strictly). (3) The
   page's CSP (`src/app.html`, `img-src 'self' data: blob:; font-src 'self'
   data:`) blocks any remote image or font from the whole app, whatever slips
   through. Keys and tokens in the source are redacted (`redactText`) before it is drawn or shown, since the stored arguments are kept as sent. The SVG that passed (2) is never put in the page as HTML (no `{@html}`, so the review rule on it holds): `Whiteboard.svelte` shows it as `<img src="data:image/svg+xml,…">`, which the browser draws without running scripts, loading anything or touching the page, so a hole in (1) and (2) still can't reach the app. The cost: the diagram's text can't be selected, so the Mermaid source is listed as text below it. The prompts
