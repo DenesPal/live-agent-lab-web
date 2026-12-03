@@ -1,5 +1,7 @@
-# Development server in a container, with the project bind-mounted for hot
-# reload. Usage: `docker compose up`, then open http://localhost:5173.
+# Development server in a container, with the project bind-mounted. Start it
+# once and `git pull`: reload the browser to get the new code; dependency
+# changes are installed and the server restarted by the container. Usage:
+# `docker compose up`, then open http://localhost:5173.
 # See README, "Develop in Docker". Do not add API keys or tokens here: the app
 # takes them in the browser and stores them there.
 services:
@@ -9,9 +11,11 @@ services:
       args:
         # Match the container user to yours so files the dev server writes
         # into the checkout (.svelte-kit/) belong to you. Only matters on
-        # Linux; set DEV_UID=$(id -u) DEV_GID=$(id -g) if yours isn't 1000.
-        UID: ${DEV_UID:-1000}
-        GID: ${DEV_GID:-1000}
+        # Linux. bash keeps UID out of the environment (and has no GID), so
+        # Compose sees the default 1000 unless you pass them:
+        # `env UID=$(id -u) GID=$(id -g) docker compose up --build`.
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
     ports:
       # Loopback only. The microphone needs a secure context, and plain
       # http://localhost is one; a LAN address over http is not.
@@ -23,6 +27,10 @@ services:
       # never used, and installs in the container never touch the host's.
       - node_modules:/app/node_modules
     environment:
+      # No HMR: the dev server never pushes updates or reloads to an open page,
+      # so a running voice session isn't cut by a `git pull`. A manual browser
+      # reload serves what is on disk. Read by vite.config.ts.
+      DEV_HMR: 'false'
       # File change events may not cross the bind mount (Docker Desktop on
       # Windows/WSL with the code on the Windows side, some network drives).
       # If edits don't reload, set CHOKIDAR_USEPOLLING=true (shell or .env).

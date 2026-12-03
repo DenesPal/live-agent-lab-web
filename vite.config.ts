@@ -5,6 +5,14 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 
 export default defineConfig({
+	server: {
+		// The Docker dev container sets DEV_HMR=false (compose.yaml): without the
+		// WebSocket server nothing is pushed to open pages, so a `git pull` can't
+		// reload a running session. Reloading the page by hand still gets the
+		// code on disk. (`hmr: false` would also stop Vite from invalidating
+		// changed modules.)
+		ws: process.env.DEV_HMR === 'false' ? false : undefined
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({
