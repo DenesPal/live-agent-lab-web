@@ -30,9 +30,33 @@ function cleanCss(css: string): string {
 	return css.replace(IMPORT, '').replace(EXTERNAL_URL, 'none');
 }
 
+/**
+ * Gives the diagram its natural size. Mermaid sets `width="100%"` and a `max-width`, so the browser
+ * scales it to whatever room there is: a wide diagram shrinks until its text is unreadable and a
+ * tall one changes size with the layout around it. At natural size the board scrolls instead.
+ */
+function naturalSize(root: Element) {
+	const box = root
+		.getAttribute('viewBox')
+		?.trim()
+		.split(/[\s,]+/)
+		.map(Number);
+	if (!box || box.length !== 4 || box.some((n) => !Number.isFinite(n))) return;
+	const [width, height] = [Math.ceil(box[2]), Math.ceil(box[3])];
+	if (width <= 0 || height <= 0) return;
+	root.setAttribute('width', String(width));
+	root.setAttribute('height', String(height));
+	if (root instanceof SVGElement || root instanceof HTMLElement) {
+		root.style.removeProperty('max-width');
+		if (root.getAttribute('style') === '') root.removeAttribute('style');
+	}
+}
+
 export function sanitizeSvg(svg: string): string {
 	const template = document.createElement('template');
 	template.innerHTML = svg;
+	const root = template.content.querySelector('svg');
+	if (root) naturalSize(root);
 	for (const el of [...template.content.querySelectorAll('*')]) {
 		const name = el.localName.toLowerCase();
 		if (REMOVE.has(name)) {

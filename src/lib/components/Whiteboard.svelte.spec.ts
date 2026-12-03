@@ -27,6 +27,15 @@ describe('Whiteboard', () => {
 		expect(mermaid.renderMermaid).toHaveBeenCalledWith('flowchart TD\n A --> B', 'light');
 	});
 
+	it('never shrinks its parts to fit: the panel scrolls (a squeezed card rescaled the diagram)', async () => {
+		const { container } = render(Whiteboard, { source: 'flowchart TD\n A --> B' });
+		await waitFor(() => expect(container.querySelector('.diagram svg')).not.toBeNull());
+		// jsdom has no layout, so this pins the cause: in a flex column an `overflow-auto` card
+		// may shrink below its content unless it says `shrink-0`.
+		expect(container.querySelector('.diagram')?.classList.contains('shrink-0')).toBe(true);
+		expect(container.querySelector('details')?.classList.contains('shrink-0')).toBe(true);
+	});
+
 	it('replaces the drawing when the source changes, keeping the old one while it draws', async () => {
 		let finish!: (svg: string) => void;
 		const view = render(Whiteboard, { source: 'one' });

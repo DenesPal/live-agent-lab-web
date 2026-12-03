@@ -45,14 +45,29 @@
 	});
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-2" aria-busy={drawing}>
+<!-- The panel scrolls; nothing in it shrinks to fit. A card squeezed to the room left scales the diagram
+	down to a speck, and rescales it every time the transcript strip below changes height. -->
+<!-- A scrolling region must be reachable with Tab so keyboard users can scroll it. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div
+	role="region"
+	aria-label="Whiteboard"
+	tabindex="0"
+	class="focus-visible:ring-ring/50 flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto rounded-md py-2 outline-none focus-visible:ring-[3px]"
+	aria-busy={drawing}
+>
 	{#if error}
-		<p class="error border-destructive text-destructive border-l-2 pl-2.5 text-sm" role="alert">
+		<p
+			class="error border-destructive shrink-0 text-destructive border-l-2 pl-2.5 text-sm"
+			role="alert"
+		>
 			Couldn't draw the diagram: {error}
 		</p>
 	{/if}
 	{#if svg}
-		<div class="diagram bg-card flex justify-center overflow-auto rounded-lg border p-4">
+		<div
+			class="diagram bg-card flex shrink-0 overflow-auto rounded-lg border p-4 [&>svg]:mx-auto [&>svg]:shrink-0"
+		>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- the SVG comes from Mermaid at securityLevel "strict", which sanitises the model's text (#lib/whiteboard/mermaid.ts) -->
 			{@html svg}
 		</div>
@@ -60,7 +75,7 @@
 		<p class="text-muted-foreground text-sm" role="status">Drawing the diagram…</p>
 	{/if}
 	<!-- The text of the diagram, for screen readers and for copying. -->
-	<details class="text-sm">
+	<details class="shrink-0 text-sm">
 		<summary class="text-muted-foreground cursor-pointer">Mermaid source</summary>
 		<pre
 			class="bg-muted mt-2 max-h-64 overflow-auto rounded-md p-3 text-xs break-words whitespace-pre-wrap">{source}</pre>

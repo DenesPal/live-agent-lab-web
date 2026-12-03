@@ -16,6 +16,19 @@ describe('sanitizeSvg', () => {
 		expect(out).toContain('fill:#ececff');
 	});
 
+	it('gives the diagram its natural size instead of 100% of whatever room there is', () => {
+		const out = sanitizeSvg(
+			'<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="4 4 168.5 1296" style="max-width: 168.5px;" id="d1"><text>x</text></svg>'
+		);
+		expect(out).toContain('width="169"');
+		expect(out).toContain('height="1296"');
+		expect(out).not.toMatch(/max-width|100%/);
+		// No usable viewBox: left as Mermaid made it.
+		expect(sanitizeSvg('<svg width="100%" viewBox="oops"><text>x</text></svg>')).toContain(
+			'width="100%"'
+		);
+	});
+
 	it('removes images, so nothing is fetched', () => {
 		const out = sanitizeSvg(
 			wrap(

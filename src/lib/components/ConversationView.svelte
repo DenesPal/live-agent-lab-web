@@ -94,7 +94,7 @@
 </script>
 
 <!-- The work panel stays mounted under the tabs, so its scroll position and unseen count survive. -->
-<div class="relative flex min-h-24 flex-1 flex-col gap-2">
+<div class="relative flex min-h-24 min-w-0 flex-1 flex-col gap-2">
 	{#if diagram}
 		<div role="tablist" aria-label="Conversation view" class="flex gap-1 border-b">
 			{#each tabs as t (t.id)}
@@ -124,12 +124,15 @@
 		</div>
 	{/if}
 	<!-- Both panels share one grid cell; the other one is hidden but keeps its place. -->
-	<div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]">
+	<div class="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
 		<div
 			id="panel-work"
 			role={diagram ? 'tabpanel' : undefined}
 			aria-labelledby={diagram ? 'tab-work' : undefined}
-			class={['col-start-1 row-start-1 flex min-h-0 flex-col', shown !== 'work' && 'invisible']}
+			class={[
+				'col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col',
+				shown !== 'work' && 'invisible'
+			]}
 			inert={shown !== 'work'}
 		>
 			<WorkPanel {toolCalls} {drafts} {issueCards} {live} />
@@ -139,7 +142,10 @@
 				id="panel-board"
 				role="tabpanel"
 				aria-labelledby="tab-board"
-				class={['col-start-1 row-start-1 flex min-h-0 flex-col', shown !== 'board' && 'invisible']}
+				class={[
+					'col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col',
+					shown !== 'board' && 'invisible'
+				]}
 				inert={shown !== 'board'}
 			>
 				<Whiteboard source={diagram.source} />
