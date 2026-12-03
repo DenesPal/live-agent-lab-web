@@ -132,6 +132,20 @@ describe('ToolCallTracker', () => {
 		expect(t.sent).toEqual([]);
 	});
 
+	it('takes the arguments of an MCP call from its done item when it started without them', () => {
+		const t = setup();
+		const item = { type: 'mcp_call', id: 'mcp_1', server_label: 'github', name: 'list_issues' };
+		t.tracker.handle(added({ ...item, arguments: '' }));
+		expect(t.tracker.list()[0].args).toEqual({});
+		t.tracker.handle(done({ ...item, arguments: '{"repo":"a/b"}', output: '[]' }));
+		expect(t.tracker.list()[0]).toMatchObject({ status: 'done', args: { repo: 'a/b' } });
+
+		// A done item without arguments keeps what the call started with.
+		t.tracker.handle(added({ ...item, id: 'mcp_2', arguments: '{"x":1}' }));
+		t.tracker.handle(done({ ...item, id: 'mcp_2', output: '[]' }));
+		expect(t.tracker.list()[1]).toMatchObject({ status: 'done', args: { x: 1 } });
+	});
+
 	it('records MCP errors and ends calls still running at session end', () => {
 		const t = setup();
 		t.tracker.handle(

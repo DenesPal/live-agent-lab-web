@@ -968,8 +968,8 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   the new speech, so a `save_memory` that already ran is not asked for again. If the API says
   the stored response is gone, the app starts over once from the whole window. Instructions
   and tools are sent on every request (they don't carry over).
-- **The tool loop.** `POST /v1/responses` from the browser, as the stop hook does, not streamed:
-  model, instructions, input, the same tools as Responses mode (hosted GitHub MCP, `web_search`
+- **The tool loop.** `POST /v1/responses` from the browser with `stream: true` (#156; the stop
+  hook's call stays a plain one): model, instructions, input, the same tools as Responses mode (hosted GitHub MCP, `web_search`
   when on, and the function tools), `tool_choice: 'auto'`, `parallel_tool_calls: false`,
   `service_tier` when set, `include: ['web_search_call.action.sources']` with web search. The
   hosted tools run on OpenAI's side inside the response. A `function_call` item is run by
@@ -979,9 +979,22 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   delegation gets** (`response.created`, `response.output_item.added`/`done`,
   `response.completed`, through `DelegationDeps.deliver` into the recorder): activity lines,
   `reasoning.reply`, sources, draft and issue cards, `backendUsage` (per response id, so the
-  cost views work for both modes) and the goodbye follow from that. Not streaming means the
-  work panel updates when a response is whole, not while it is made; ❓ streaming is the
-  likely follow-up if the latency checks ask for it.
+  cost views work for both modes) and the goodbye follow from that.
+  **Streaming (#156).** The server-sent events are read as they arrive, so what OpenAI runs
+  itself shows while it runs: `response.output_item.added`/`done` of `mcp_call` and
+  `web_search_call` (and `done` of `mcp_list_tools`) are delivered at once, and the tracker
+  stamps the call's start and end from that moment. The rest waits for the terminal event
+  (`response.completed`, `.incomplete` or `.failed`, which carries the whole response and its
+  usage): then its remaining items go through the same path (not again the ones shown
+  live), so the final reply, usage and cost are what a non-streamed call gives. Function
+  calls are deliberately **not** run at their `output_item.done`: a response that fails
+  later must not have run its calls, as before. Text deltas are ignored (the answer is shown
+  whole). An `error` event, a stream that ends without a terminal event and a connection
+  that drops are `BackendError`s like an HTTP error, and the calls started in the stream
+  that never finished get an error line. A search that finishes in the stream without
+  `action.sources` (❓ not checked against the live API) is completed from the whole response
+  instead, so its sources aren't lost. Usage only arrives with the terminal event, so a
+  stream cut off half way counts none, even for work OpenAI already did and bills.
 - **The result to the voice.** The full answer goes to the work panel (`reasoning.reply`). The
   voice gets the answer's first paragraph (the backend prompt asks for a spoken lead there,
   as for Responses mode), cleaned of Markdown, links and URLs, cut at 1,000 characters

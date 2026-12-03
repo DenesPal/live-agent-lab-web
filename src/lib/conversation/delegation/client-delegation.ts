@@ -35,8 +35,8 @@ import type { DelegationDeps, DelegationMode } from './mode';
 import {
 	BackendError,
 	outputItems,
-	postResponse,
 	responseFailure,
+	streamResponse,
 	type ResponsesTransport
 } from './responses-api';
 import { clipBytes, speakableLead } from './speakable';
@@ -56,6 +56,22 @@ export const SETTLE = { slackMs: 1000, quietMs: 300, maxMs: 1500, stepMs: 100 };
 const REASON_LIMIT = 300;
 
 const WEB_SEARCH_SOURCES = 'web_search_call.action.sources';
+
+/** Item types delivered per event while the response streams (what OpenAI runs itself). */
+const LIVE_ITEMS = {
+	'response.output_item.added': ['mcp_call', 'web_search_call'],
+	'response.output_item.done': ['mcp_call', 'web_search_call', 'mcp_list_tools']
+};
+/** Item types delivered per event when the response is whole: the above, the function calls and the answer. */
+const FINAL_ITEMS = {
+	'response.output_item.added': LIVE_ITEMS['response.output_item.added'],
+	'response.output_item.done': [
+		...LIVE_ITEMS['response.output_item.done'],
+		'function_call',
+		'message'
+	]
+};
+const STREAM_STOPPED = 'The reply stopped before the call finished.';
 
 const isObject = (v: unknown): v is JsonObject =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -282,10 +298,16 @@ export class ClientDelegation implements DelegationMode {
 		try {
 			for (; round <= MAX_ROUNDS; round++) {
 				let response: JsonObject;
+				// Items shown while the response streamed, so its end doesn't deliver them again.
+				const live = new Set<string>();
 				this.deliver('response.created', { response: { status: 'in_progress' } });
 				try {
-					response = await postResponse(transport, this.body(input, previous));
+					response = await streamResponse(transport, this.body(input, previous), (event) =>
+						this.deliverLive(event, live)
+					);
 				} catch (e) {
+					// Calls that started in the stream will not report back.
+					if (!this.ended) this.tracker.endRunning(STREAM_STOPPED);
 					// The stored chain is gone (expired, or another project's key): start over from the transcript.
 					if (round === 1 && previous && e instanceof BackendError && lostChain(e)) {
 						this.chain = undefined;
@@ -302,9 +324,12 @@ export class ClientDelegation implements DelegationMode {
 				if (failure) {
 					// Only its usage: a failed response's function calls must not run.
 					this.deliver('response.failed', { response });
+					this.tracker.endRunning(failure);
 					throw new BackendError(failure);
 				}
-				const calls = this.deliverOutput(response);
+				const calls = this.deliverOutput(response, live);
+				// A line started in the stream that the whole response never finished.
+				this.tracker.endRunning(STREAM_STOPPED);
 				if (calls.length === 0) {
 					// The run ended with an answer: the next one continues from here and sends only newer speech.
 					this.chain = str(response.id) ?? this.chain;
@@ -351,11 +376,41 @@ export class ClientDelegation implements DelegationMode {
 	}
 
 	/**
-	 * Hands a finished response to `deliver` as the events Responses delegation gets: its items,
-	 * then its completion (with usage). Returns the function calls, each with the promise of its
-	 * result, registered before anything is delivered since a refused call answers at once.
+	 * Shows what OpenAI runs itself (hosted MCP calls, web searches and the tool lists) as the
+	 * stream brings it, so the work panel has the line while the call is running (#156). Function
+	 * calls and the answer wait for the end of the response: a failed response's calls must not
+	 * run, and the tracker records timings from when an item is delivered.
 	 */
-	private deliverOutput(response: JsonObject): { result: Promise<JsonObject> }[] {
+	private deliverLive(event: JsonObject, live: Set<string>): void {
+		const type = str(event.type);
+		const item = event.item;
+		if (
+			!isObject(item) ||
+			(type !== 'response.output_item.added' && type !== 'response.output_item.done')
+		)
+			return;
+		const id = str(item.id);
+		if (!id || !LIVE_ITEMS[type].includes(str(item.type) ?? '')) return;
+		// ❓ Whether the streamed item carries `action.sources` isn't checked against the API: a
+		// finished search without them waits for the whole response, which has them.
+		if (type === 'response.output_item.done' && item.type === 'web_search_call') {
+			const action = item.action;
+			if (isObject(action) && action.type === 'search' && !Array.isArray(action.sources)) return;
+		}
+		live.add(`${type}:${id}`);
+		this.deliver(type, { item }, item);
+	}
+
+	/**
+	 * Hands a finished response to `deliver` as the events Responses delegation gets: its items
+	 * (but those already shown live), then its completion (with usage). Returns the function
+	 * calls, each with the promise of its result, registered before anything is delivered since
+	 * a refused call answers at once.
+	 */
+	private deliverOutput(
+		response: JsonObject,
+		live: ReadonlySet<string>
+	): { result: Promise<JsonObject> }[] {
 		const items = outputItems(response);
 		const callIds = items
 			.filter((i) => i.type === 'function_call')
@@ -363,15 +418,11 @@ export class ClientDelegation implements DelegationMode {
 		if (callIds.some((id) => !id)) throw new BackendError('A function call had no call_id.');
 		const calls = callIds.map((callId) => ({ result: this.waitForResult(callId) }));
 		for (const item of items) {
-			if (item.type === 'mcp_call' || item.type === 'web_search_call') {
-				this.deliver('response.output_item.added', { item }, item);
-			}
-			if (
-				['function_call', 'mcp_call', 'web_search_call', 'mcp_list_tools', 'message'].includes(
-					str(item.type) ?? ''
-				)
-			) {
-				this.deliver('response.output_item.done', { item }, item);
+			const kind = str(item.type) ?? '';
+			for (const type of ['response.output_item.added', 'response.output_item.done'] as const) {
+				if (!FINAL_ITEMS[type].includes(kind)) continue;
+				if (live.has(`${type}:${str(item.id) ?? ''}`)) continue;
+				this.deliver(type, { item }, item);
 			}
 		}
 		const status = str(response.status);
