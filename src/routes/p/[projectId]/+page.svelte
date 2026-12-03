@@ -61,7 +61,7 @@
 	<title>{project?.name ?? 'Project'} · Planning colleague</title>
 </svelte:head>
 
-<section class="mx-auto flex min-h-0 w-full max-w-208 flex-1 flex-col px-6 py-4">
+<section class="flex min-h-0 w-full min-w-0 flex-1 flex-col px-6 py-4">
 	<ProjectNav
 		projectId={data.projectId}
 		name={project?.name}
