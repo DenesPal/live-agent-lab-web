@@ -6,11 +6,11 @@ import type {
 	BackendEnvelope,
 	JsonObject,
 	LiveSessionConfig,
+	SendMessageResult,
 	UserMessage
 } from '#lib/live/index.ts';
 import { assembleSessionConfig, type PromptContext } from '#lib/prompts/assemble.ts';
 import { RESPONSES_PROMPTS } from '#lib/prompts/responses-delegation.ts';
-import type { SendMessageResult } from '#lib/live/index.ts';
 import type { TokenUsage, ToolCall } from '#lib/store/index.ts';
 import type { SentFile, SentImage } from '#lib/tools/user-input.ts';
 import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';

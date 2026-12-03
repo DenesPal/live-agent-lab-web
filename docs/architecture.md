@@ -55,7 +55,9 @@ Browser (SvelteKit SPA)
   `ConversationRecorder` talks only to the interface. Shared and not behind
   it: the WebRTC session (`src/lib/live`), transcript, store, memory, stop
   hook, drafts and issue cards, the goodbye (`farewell.ts`) and the cost
-  display. Pure refactor: the session config is unchanged (snapshot tests).
+  display. Drafts and issue cards still read the Responses `mcp_call` event
+  shape from the recorder, so another mode has to deliver events in that shape
+  or those two get an adapter (#138). Pure refactor: the session config is unchanged (snapshot tests).
 - **Function tools** (e.g. `save_memory`) arrive on the browser's data channel;
   the page executes them and returns results.
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list

@@ -6,9 +6,9 @@ import type {
 	BackendEnvelope,
 	LiveSession,
 	LiveSessionConfig,
+	SendMessageResult,
 	UserMessage
 } from '#lib/live/index.ts';
-import type { SendMessageResult } from '#lib/live/index.ts';
 import type { PromptContext } from '#lib/prompts/assemble.ts';
 import type { SentFile, SentImage } from '#lib/tools/user-input.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';

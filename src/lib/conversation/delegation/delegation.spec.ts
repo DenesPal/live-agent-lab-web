@@ -82,4 +82,15 @@ describe('ResponsesDelegation', () => {
 		expect(resultSent).toHaveBeenCalled();
 		expect(mode.toolCalls()).toHaveLength(1);
 	});
+
+	it('does not send a function result when the session is not live', () => {
+		const { mode, resultSent } = setup();
+		mode.handleBackendEvent({
+			eventType: 'response.output_item.done',
+			event: {},
+			item: { type: 'function_call', call_id: 'k2', name: 'nope', arguments: '{}' }
+		});
+		expect(resultSent).not.toHaveBeenCalled();
+		expect(mode.toolCalls()).toHaveLength(1);
+	});
 });
