@@ -21,7 +21,7 @@
 
 <NativeSelect.Root {id} class="w-full" bind:value>
 	{#if inherit !== undefined}
-		<NativeSelect.Option value="">Global setting ({inherit})</NativeSelect.Option>
+		<NativeSelect.Option value="">Global Default ({inherit})</NativeSelect.Option>
 	{/if}
 	{#each choices as language (language)}
 		<NativeSelect.Option value={language}>{language}</NativeSelect.Option>

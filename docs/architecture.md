@@ -269,12 +269,16 @@ which the prompt uses as "Speak <name>". The global setting always has a
 language and defaults to English; a blank one saved earlier (when it was a
 text field and empty meant "the model decides") becomes English when settings
 are read (`withDefaults()`) or saved (`normalizeSettings()`). The project's
-dropdown keeps an empty "Global setting (…)" choice. A saved value that isn't
+dropdown keeps an empty "Global Default (…)" choice, naming the global language
+(#146). A saved value that isn't
 in the list stays selectable as an extra choice instead of being replaced.
 Project-level `webSearch` (on, off, or unset = "use the global") overrides the
 global web search switch the same way (#52, see §8). Project-level `whiteboard`
 does the same for the whiteboard switch (#136, see §8); both default to on, and
-settings saved before they existed get the default.
+settings saved before they existed get the default. In project settings both
+are radio groups (`OverrideChoice`) of "Default (On|Off)" (unset, naming the
+current global value), "On" and "Off", so the inherited value is visible
+without opening anything (#146).
 
 Model dropdowns (#37): the voice, reasoning and summary models in global
 settings and the project's reasoning override are dropdowns of the models the

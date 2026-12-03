@@ -4,12 +4,12 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ModelSelect from '#lib/components/ModelSelect.svelte';
+	import OverrideChoice from '#lib/components/OverrideChoice.svelte';
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
 	import { parseRepos } from '#lib/projects.ts';
@@ -221,37 +221,25 @@
 					/>
 				</div>
 				<div class="grid gap-2">
-					<Label for="web-search">Web search</Label>
-					<NativeSelect.Root
+					<OverrideChoice
 						id="web-search"
-						class="w-full"
+						legend="Web search"
 						bind:value={draft.webSearch}
-						aria-describedby="web-search-help"
-					>
-						<NativeSelect.Option value="">
-							Global setting ({settings.current.webSearch ? 'on' : 'off'})
-						</NativeSelect.Option>
-						<NativeSelect.Option value="on">On</NativeSelect.Option>
-						<NativeSelect.Option value="off">Off</NativeSelect.Option>
-					</NativeSelect.Root>
+						inherit={settings.current.webSearch}
+						describedBy="web-search-help"
+					/>
 					<small id="web-search-help" class="text-muted-foreground">
 						Searching the web and reading pages; OpenAI bills each search.
 					</small>
 				</div>
 				<div class="grid gap-2">
-					<Label for="whiteboard">Whiteboard</Label>
-					<NativeSelect.Root
+					<OverrideChoice
 						id="whiteboard"
-						class="w-full"
+						legend="Whiteboard"
 						bind:value={draft.whiteboard}
-						aria-describedby="whiteboard-help"
-					>
-						<NativeSelect.Option value="">
-							Global setting ({settings.current.whiteboard ? 'on' : 'off'})
-						</NativeSelect.Option>
-						<NativeSelect.Option value="on">On</NativeSelect.Option>
-						<NativeSelect.Option value="off">Off</NativeSelect.Option>
-					</NativeSelect.Root>
+						inherit={settings.current.whiteboard}
+						describedBy="whiteboard-help"
+					/>
 					<small id="whiteboard-help" class="text-muted-foreground">
 						Drawing diagrams and pictures on a whiteboard next to the conversation.
 					</small>

@@ -16,9 +16,9 @@ describe('LanguageSelect', () => {
 		expect(select(container).value).toBe('English');
 	});
 
-	it('offers the empty "Global setting" choice for an override, and selects it when unset', () => {
+	it('offers the empty "Global Default" choice for an override, and selects it when unset', () => {
 		const { container } = render(LanguageSelect, { id: 'l', value: '', inherit: 'Hungarian' });
-		expect(options(container)).toEqual(['Global setting (Hungarian)', ...LANGUAGES]);
+		expect(options(container)).toEqual(['Global Default (Hungarian)', ...LANGUAGES]);
 		expect(select(container).value).toBe('');
 	});
 
