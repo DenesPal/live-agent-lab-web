@@ -29,6 +29,46 @@ describe('dispatcher', () => {
 		]);
 	});
 
+	it('carries the timeline of a transcript delta when the server sends it (#138)', () => {
+		const { d } = setup();
+		expect(
+			d.dispatch(
+				msg({
+					type: 'session.input_transcript.delta',
+					delta: ' Hello',
+					start_ms: 3200,
+					end_ms: 3400
+				})
+			)
+		).toEqual([
+			{ type: 'transcriptDelta', speaker: 'user', text: ' Hello', startMs: 3200, endMs: 3400 }
+		]);
+		// Not a number, or negative: left out rather than guessed.
+		expect(
+			d.dispatch(
+				msg({ type: 'session.output_transcript.delta', delta: 'Hi', start_ms: 'x', end_ms: -5 })
+			)
+		).toEqual([{ type: 'transcriptDelta', speaker: 'assistant', text: 'Hi' }]);
+	});
+
+	it('emits a client delegation request with its id and offset (#138)', () => {
+		const { d, logger } = setup();
+		expect(
+			d.dispatch(
+				msg({
+					type: 'session.delegation.created',
+					offset_ms: 22000,
+					delegation: { id: 'item_1', type: 'delegation', target: 'client' }
+				})
+			)
+		).toEqual([{ type: 'delegation', id: 'item_1', offsetMs: 22000, target: 'client' }]);
+		expect(logger.lines.some((l) => l.includes('unknown event type'))).toBe(false);
+		// Without an id there is nothing to answer: ignored, and said once.
+		expect(d.dispatch(msg({ type: 'session.delegation.created', delegation: {} }))).toEqual([]);
+		expect(d.dispatch(msg({ type: 'session.delegation.created' }))).toEqual([]);
+		expect(logger.lines.filter((l) => l.includes('without a delegation id'))).toHaveLength(1);
+	});
+
 	it('reads the delta text from delta, then text, then content', () => {
 		expect(deltaText({ delta: 'a', text: 'b', content: 'c' })).toBe('a');
 		expect(deltaText({ text: 'b', content: 'c' })).toBe('b');

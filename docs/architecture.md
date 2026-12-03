@@ -35,29 +35,35 @@ Browser (SvelteKit SPA)
  │                                         ├─ function tools ─► back to browser (data channel)
  │                                         ├─ hosted MCP tool ─► GitHub MCP server
  │                                         └─ built-in web_search ─► the web (run by OpenAI)
+ │    (client delegation, #138: GPT-Live asks the browser; the browser runs the same loop
+ │     against the Responses API itself and sends the voice a short result, §8)
  ├─ fetch: session create (SDP offer → answer) with user's key
  ├─ fetch: post-session summary / memory update (Responses API)
  └─ IndexedDB (projects, conversations, transcripts, memory, settings)
 ```
 
-- **Delegation modes (#137).** How the voice model's work reaches a backend and
+- **Delegation modes (#137, #138).** How the voice model's work reaches a backend and
   comes back sits behind the `DelegationMode` interface
-  (`src/lib/conversation/delegation/mode.ts`), so a second mode (client
-  delegation, #138) is a new module and one line in the factory
+  (`src/lib/conversation/delegation/mode.ts`), so a mode is a new module and one line in the factory
   (`createDelegationMode`, `delegation/index.ts`, the only place that picks
-  a mode), not `if (mode)` branches. The mode owns: the session config (the
+  a mode: from the conversation's effective settings, `delegationMode`), not `if (mode)`
+  branches. The mode owns: the session config (the
   `delegation` block and the mode-specific prompt parts, `DelegationPrompts`
   in `src/lib/prompts/assemble.ts`), handling backend events and tool calls
   and returning tool results, where typed input goes and when the backend is
-  asked to answer it, and capture of the backend's token usage. Today's one
-  mode is `responses-delegation.ts`; it wraps `ToolCallTracker` and
-  `ResponseGate` and the prompt parts in `src/lib/prompts/responses-delegation.ts`.
-  `ConversationRecorder` talks only to the interface. Shared and not behind
+  asked to answer it, and capture of the backend's token usage. The two modes:
+  `responses-delegation.ts` (default; wraps `ToolCallTracker` and
+  `ResponseGate` and the prompt parts in `src/lib/prompts/responses-delegation.ts`) and
+  `client-delegation.ts` (§8, prompts in `src/lib/prompts/client-delegation.ts`).
+  `ConversationRecorder` talks only to the interface: it passes the session's own
+  events to `handleSessionEvent` (client mode reads transcript deltas and requests there) and
+  offers `deliver`, through which a mode feeds events it made itself down the same path as
+  events from the session, so draft and issue cards (which read the Responses `mcp_call`
+  event shape), activity lines, usage and the goodbye need no adapter. Shared and not behind
   it: the WebRTC session (`src/lib/live`), transcript, store, memory, stop
   hook, drafts and issue cards, the goodbye (`farewell.ts`) and the cost
-  display. Drafts and issue cards still read the Responses `mcp_call` event
-  shape from the recorder, so another mode has to deliver events in that shape
-  or those two get an adapter (#138). Pure refactor: the session config is unchanged (snapshot tests).
+  display. The mode is fixed when the session is created; changing the setting affects new
+  conversations only. The Responses mode's session config is unchanged by #138 (snapshot tests).
 - **Function tools** (e.g. `save_memory`) arrive on the browser's data channel;
   the page executes them and returns results.
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list
@@ -268,8 +274,8 @@ storage interface so Google Drive or a backend can replace it later.
 
 | Entity | Fields (initial) |
 |---|---|
-| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage (never empty), webSearch, whiteboard |
-| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, whiteboard?, createdAt |
+| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage (never empty), webSearch, whiteboard, delegationMode, serviceTier |
+| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, whiteboard?, delegationMode?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage, usageCounted |
 | `usageTotals` | one record, key `global`: since, conversations, voice[], reasoning[], summary[] (#124) |
@@ -296,7 +302,13 @@ does the same for the whiteboard switch (#136, see §8); both default to on, and
 settings saved before they existed get the default. In project settings both
 are radio groups (`OverrideChoice`) of "Default (On|Off)" (unset, naming the
 current global value), "On" and "Off", so the inherited value is visible
-without opening anything (#146).
+without opening anything (#146). The delegation mode (#138) is a third such
+choice: "Default (Responses|Client)", "Responses", "Client", over a global
+dropdown in Settings (default Responses); `serviceTier` is a global switch
+("Priority processing", `service_tier: 'priority'` on the backend calls, left
+out when off). Both are plain optional fields, so stored projects and settings
+need no upgrade; a stored value nobody offers falls back to the default
+(`withValidChoices`).
 
 Model dropdowns (#37): the voice, reasoning and summary models in global
 settings and the project's reasoning override are dropdowns of the models the
@@ -917,6 +929,78 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   only after the reasoning reply is done. Narration pacing, multi-step
   presentations and a client-delegation mode are out of scope until a timing
   spike has these numbers.
+
+Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client delegation:
+
+- **Why a second mode.** The app is a showcase of real-time voice plus a reasoning
+  agent, and the two ways of connecting them should be comparable on the same tasks. In
+  Responses mode GPT-Live runs the reasoning call; in **client mode** GPT-Live only says
+  "do this" (`session.delegation.created`, which carries an `offset_ms` and an id but no
+  task text) and the app runs the reasoning loop itself. Same features, same tools; what
+  changes is who builds the request (the app: backend prompt plus a transcript window),
+  and what the voice hears (a short result, not the whole answer). Whiteboard narration
+  and steering are out of scope. The mode is a project setting (or a global default),
+  picked when the session is created (`delegation: { type: 'client' }`).
+- **The request.** The app keeps both speakers' transcript deltas with their
+  `start_ms`/`end_ms` (`TimedTranscript`, `delegation/transcript-window.ts`). When a
+  delegation arrives it waits briefly for the transcript of the user's last words, which can
+  trail the event (until the user's speech reaches within 1 s of the event's offset, or
+  300 ms of quiet, at most 1.5 s; ❓ not measured), then sends one user message: a short
+  intro and the transcript as one labelled timeline (`User:` / `Assistant (voice):`) inside
+  `<voice_transcript>` tags, fillers kept, **`[user interrupted here]`** after the voice's words
+  where the user started speaking before the voice's last word ended (judged by the
+  timestamps), and `[your request was made here]` where the delegation's offset falls when
+  speech follows it. Bounded: at most 16 turns and 6,000 characters, newest kept. The
+  backend prompt (`CLIENT_BACKEND_CONTEXT`) says how to read it.
+- **Store decision: chained and stored.** Each request uses `store: true` and
+  `previous_response_id` of the last run that ended with an answer, and the transcript
+  message holds only the speech since the previous request. Alternative: `store: false`
+  and a fresh request with the window each time. Chosen because the backend's own earlier
+  tool calls and answers are what later requests lean on (draft bodies it must create after
+  "yes", an issue it read), and the voice transcript only holds the spoken summary of them;
+  a fresh start would drop them unless the app kept and replayed them. It is also what
+  Responses mode does (the session's responses are `store: true` and chained), so the two
+  modes compare fairly, and the stored prefix is what the prompt cache reuses. Costs: OpenAI
+  stores these replies (the README's note covers it) and a request can only continue from a
+  finished answer, so a failed run leaves the chain at the previous one. If the API says
+  the stored response is gone, the app starts over once from the whole window. Instructions
+  and tools are sent on every request (they don't carry over).
+- **The tool loop.** `POST /v1/responses` from the browser, as the stop hook does, not streamed:
+  model, instructions, input, the same tools as Responses mode (hosted GitHub MCP, `web_search`
+  when on, and the function tools), `tool_choice: 'auto'`, `parallel_tool_calls: false`,
+  `service_tier` when set, `include: ['web_search_call.action.sources']` with web search. The
+  hosted tools run on OpenAI's side inside the response. A `function_call` item is run by
+  `ToolCallTracker` like in Responses mode, and its result goes into the next request as
+  `function_call_output`. The loop ends at a response with no function call, or after 12
+  rounds. To keep one code path, the loop **delivers what it received as the events Responses
+  delegation gets** (`response.created`, `response.output_item.added`/`done`,
+  `response.completed`, through `DelegationDeps.deliver` into the recorder): activity lines,
+  `reasoning.reply`, sources, draft and issue cards, `backendUsage` (per response id, so the
+  cost views work for both modes) and the goodbye follow from that. Not streaming means the
+  work panel updates when a response is whole, not while it is made; ❓ streaming is the
+  likely follow-up if the latency checks ask for it.
+- **The result to the voice.** The full answer goes to the work panel (`reasoning.reply`). The
+  voice gets the answer's first paragraph (the backend prompt asks for a spoken lead there,
+  as for Responses mode), cleaned of Markdown, links and URLs, cut at 1,000 characters
+  (GPT-Live accepts 500 tokens per append) and followed by "The full answer is on screen."
+  when there is more, as `session.commentary.append` with the delegation's id: the voice
+  paraphrases it. No extra model call. A failed run is reported the same way, and shows an
+  error line (`client.request`).
+- **One run at a time.** Delegations and typed input that arrive during a run wait; the next
+  run takes all of them together, answers the newest delegation, and tells the earlier ones
+  (`session.thinking.append`) that it was handled with a newer one. Aborting a running request
+  would leave tool calls without results in the chain, and a late answer to a stale request is
+  cheap compared with that. ❓ How interrupting during a delegation looks live is on the
+  owner's checklist.
+- **Typed input and images** go into the same loop as user messages (same items as in §4, one
+  item since no data channel limits them) and are answered with `delegation_id: null`
+  ("general session context"; ❓ whether the voice speaks such a commentary).
+- **End of the session.** The run is aborted; local tools get the usual 5 s to finish. Memory
+  in the backend prompt is as of Start, as in Responses mode; what `save_memory` writes later
+  is in the chat history.
+- **Not changed:** the voice prompt, the stop hook (it reads stored tool calls and the transcript), past conversations and
+  the cost views (the same `backendUsage`). `service_tier` also goes into `delegation.responses` in Responses mode
+  when set (the guide lists it there). The cost estimate has no priority surcharge.
 
 ### Session module (`src/lib/live`, #7)
 

@@ -21,6 +21,33 @@ describe('normalizeSettings', () => {
 	});
 });
 
+describe('delegation mode and service tier (#138)', () => {
+	it('default to Responses and the project default tier, also for settings saved before', () => {
+		expect(DEFAULT_SETTINGS).toMatchObject({ delegationMode: 'responses', serviceTier: '' });
+		const { delegationMode: a, serviceTier: b, ...saved } = DEFAULT_SETTINGS;
+		void [a, b];
+		expect(withDefaults(saved)).toMatchObject({ delegationMode: 'responses', serviceTier: '' });
+		expect(withDefaults({ delegationMode: 'client', serviceTier: 'priority' })).toMatchObject({
+			delegationMode: 'client',
+			serviceTier: 'priority'
+		});
+	});
+
+	it('fall back to the defaults for a value nobody offers, on read and on save', () => {
+		const odd = { delegationMode: 'quantum', serviceTier: 'turbo' } as unknown as Partial<
+			typeof DEFAULT_SETTINGS
+		>;
+		expect(withDefaults(odd)).toMatchObject({ delegationMode: 'responses', serviceTier: '' });
+		expect(normalizeSettings({ ...DEFAULT_SETTINGS, ...odd })).toMatchObject({
+			delegationMode: 'responses',
+			serviceTier: ''
+		});
+		expect(
+			normalizeSettings({ ...DEFAULT_SETTINGS, delegationMode: 'client', serviceTier: 'priority' })
+		).toMatchObject({ delegationMode: 'client', serviceTier: 'priority' });
+	});
+});
+
 describe('whiteboard setting (#136)', () => {
 	it('is on by default, also for settings saved before it existed, and survives normalizing', () => {
 		expect(DEFAULT_SETTINGS.whiteboard).toBe(true);

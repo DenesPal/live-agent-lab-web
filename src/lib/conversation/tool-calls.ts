@@ -122,6 +122,16 @@ export class ToolCallTracker {
 		this.update(callId, { status: 'done', endMs: this.deps.sinceStart() });
 	}
 
+	/** A step of the mode itself failed (not a tool): one error line, e.g. a refused request (#138). */
+	recordFailure(callId: string, label: string, error: string): void {
+		this.add({ callId, name: 'client.request', kind: 'builtin', args: {}, label });
+		this.update(callId, {
+			status: 'error',
+			error: redactText(error),
+			endMs: this.deps.sinceStart()
+		});
+	}
+
 	/** Function tools running now (their results will start the next response). */
 	runningFunctions(): number {
 		return this.pending.size;

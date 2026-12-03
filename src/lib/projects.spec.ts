@@ -47,6 +47,18 @@ describe('effectiveSettings', () => {
 		);
 	});
 
+	it('picks the delegation mode per project, else the global one (#138)', () => {
+		expect(effectiveSettings(global, defaultProject()).delegationMode).toBe('responses');
+		const client = { ...global, delegationMode: 'client' as const };
+		expect(effectiveSettings(client, defaultProject()).delegationMode).toBe('client');
+		expect(
+			effectiveSettings(global, { ...defaultProject(), delegationMode: 'client' }).delegationMode
+		).toBe('client');
+		expect(
+			effectiveSettings(client, { ...defaultProject(), delegationMode: 'responses' }).delegationMode
+		).toBe('responses');
+	});
+
 	it('falls back to the global language when the project has none, and overrides it when set', () => {
 		const hu = { ...global, conversationLanguage: 'Hungarian' };
 		expect(effectiveSettings(hu, defaultProject()).conversationLanguage).toBe('Hungarian');

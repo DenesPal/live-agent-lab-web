@@ -11,7 +11,8 @@ export function effectiveSettings(settings: Settings, project: Project | undefin
 		reasoningModel: pick(project?.reasoningModel, settings.reasoningModel),
 		conversationLanguage: pick(project?.conversationLanguage, settings.conversationLanguage),
 		webSearch: project?.webSearch ?? settings.webSearch,
-		whiteboard: project?.whiteboard ?? settings.whiteboard
+		whiteboard: project?.whiteboard ?? settings.whiteboard,
+		delegationMode: project?.delegationMode ?? settings.delegationMode
 	};
 }
 

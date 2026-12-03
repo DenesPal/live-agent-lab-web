@@ -31,7 +31,10 @@ export type EndReason = 'stopped' | 'dropped' | 'error';
 export type LiveEvent =
 	/** `model`: the voice model the server says it runs, when it says. */
 	| { type: 'started'; sessionId?: string; model?: string }
-	| { type: 'transcriptDelta'; speaker: Speaker; text: string }
+	/** `startMs`/`endMs`: the delta's place on the session's timeline, when the server says (#138). */
+	| { type: 'transcriptDelta'; speaker: Speaker; text: string; startMs?: number; endMs?: number }
+	/** `session.delegation.created` with client delegation: the voice model asks the app for work (#138). */
+	| { type: 'delegation'; id: string; offsetMs?: number; target?: string }
 	| { type: 'usage'; usage: JsonValue }
 	| { type: 'closed'; usage?: JsonValue }
 	| { type: 'error'; message: string; code?: string }

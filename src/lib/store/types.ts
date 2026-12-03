@@ -8,6 +8,17 @@ import { addUsage } from '#lib/usage.ts';
 export type JsonValue =
 	string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
+/**
+ * How the voice model's work reaches a backend (#137, #138): `responses`, GPT-Live runs the
+ * Responses call itself; `client`, GPT-Live hands the request to the app, which runs its own tool loop.
+ */
+export type DelegationModeName = 'responses' | 'client';
+
+export const DELEGATION_MODES: readonly DelegationModeName[] = ['responses', 'client'];
+
+/** `priority` asks OpenAI for faster backend calls at a higher price; empty is the project default. */
+export type ServiceTier = '' | 'priority';
+
 export interface Settings {
 	openaiKey: string;
 	githubToken: string;
@@ -30,6 +41,10 @@ export interface Settings {
 	webSearch: boolean;
 	/** Offer the `draw_mermaid` tool and the Whiteboard tab (#136). */
 	whiteboard: boolean;
+	/** How delegated work is run; projects can override it (#138). */
+	delegationMode: DelegationModeName;
+	/** `service_tier` of the backend calls (#138); empty leaves it out. */
+	serviceTier: ServiceTier;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -44,7 +59,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 	globalInstructions: '',
 	apiBase: 'https://api.openai.com',
 	webSearch: true,
-	whiteboard: true
+	whiteboard: true,
+	delegationMode: 'responses',
+	serviceTier: ''
 });
 
 export type Speaker = 'user' | 'assistant';
@@ -81,6 +98,8 @@ export interface Project {
 	webSearch?: boolean;
 	/** Turns the whiteboard on or off for this project; unset uses the global setting. */
 	whiteboard?: boolean;
+	/** How delegated work is run in this project's new conversations; unset uses the global setting (#138). */
+	delegationMode?: DelegationModeName;
 	createdAt: number;
 }
 
@@ -414,5 +433,16 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
 	if (typeof s.conversationLanguage !== 'string' || !s.conversationLanguage.trim()) {
 		s.conversationLanguage = DEFAULT_LANGUAGE;
 	}
-	return s;
+	return withValidChoices(s);
+}
+
+/** A delegation mode or service tier a record holds that isn't one we know falls back to the default (#138). */
+export function withValidChoices(s: Settings): Settings {
+	return {
+		...s,
+		delegationMode: DELEGATION_MODES.includes(s.delegationMode)
+			? s.delegationMode
+			: DEFAULT_SETTINGS.delegationMode,
+		serviceTier: s.serviceTier === 'priority' ? 'priority' : DEFAULT_SETTINGS.serviceTier
+	};
 }

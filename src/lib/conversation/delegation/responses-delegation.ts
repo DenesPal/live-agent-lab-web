@@ -4,7 +4,7 @@
 // side and are only observed. Moved out of the recorder unchanged (#137).
 import type {
 	BackendEnvelope,
-	JsonObject,
+	LiveEvent,
 	LiveSessionConfig,
 	SendMessageResult,
 	UserMessage
@@ -13,9 +13,9 @@ import { assembleSessionConfig, type PromptContext } from '#lib/prompts/assemble
 import { RESPONSES_PROMPTS } from '#lib/prompts/responses-delegation.ts';
 import type { TokenUsage, ToolCall } from '#lib/store/index.ts';
 import type { SentFile, SentImage } from '#lib/tools/user-input.ts';
-import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
 import { ResponseGate } from '../response-gate';
 import { ToolCallTracker } from '../tool-calls';
+import { UsageCounter } from './usage-counter';
 import type { DelegationDeps, DelegationMode } from './mode';
 
 export class ResponsesDelegation implements DelegationMode {
@@ -23,11 +23,10 @@ export class ResponsesDelegation implements DelegationMode {
 	/** Asks the backend to answer typed input once no response is running (#117). */
 	private readonly gate: ResponseGate;
 	/** Token usage of the delegated reasoning calls, per model (#88). */
-	private usage: TokenUsage[] = [];
-	/** Responses already counted, so a repeated completion event isn't counted twice. */
-	private readonly countedResponses = new Set<string>();
+	private readonly usage: UsageCounter;
 
 	constructor(private readonly deps: DelegationDeps) {
+		this.usage = new UsageCounter(deps.reasoningModel, () => deps.onUsage());
 		this.gate = new ResponseGate({
 			request: () => deps.liveSession()?.send({ type: 'response.create' }) === true,
 			toolsRunning: () => this.tracker.runningFunctions(),
@@ -66,7 +65,12 @@ export class ResponsesDelegation implements DelegationMode {
 	handleBackendEvent(envelope: BackendEnvelope): void {
 		this.tracker.handle(envelope);
 		this.gate.backendEvent(envelope.eventType);
-		this.countUsage(envelope.eventType, envelope.event);
+		this.usage.count(envelope.eventType, envelope.event);
+	}
+
+	/** GPT-Live runs the delegation itself: nothing in the session's own events is needed. */
+	handleSessionEvent(event: LiveEvent): void {
+		void event;
 	}
 
 	sessionError(): void {
@@ -96,7 +100,7 @@ export class ResponsesDelegation implements DelegationMode {
 	}
 
 	backendUsage(): TokenUsage[] {
-		return this.usage;
+		return this.usage.list();
 	}
 
 	async settle(timeout: Promise<void>): Promise<void> {
@@ -104,20 +108,5 @@ export class ResponsesDelegation implements DelegationMode {
 		this.tracker.endRunning('The session ended before the call finished.');
 		await this.tracker.settled(timeout);
 		this.tracker.endRunning('The call did not finish before the session ended.', ['function']);
-	}
-
-	/** Adds a finished delegated response's token usage (#88). */
-	private countUsage(eventType: string, event: JsonObject) {
-		if (!RESPONSE_DONE_EVENTS.has(eventType)) return;
-		const response = event.response;
-		const used = responseUsage(response, this.deps.reasoningModel);
-		if (!used) return;
-		const id = (response as { id?: unknown }).id;
-		if (typeof id === 'string') {
-			if (this.countedResponses.has(id)) return;
-			this.countedResponses.add(id);
-		}
-		this.usage = addUsage(this.usage, used);
-		this.deps.onUsage();
 	}
 }

@@ -393,6 +393,59 @@ dc.send(JSON.stringify({ type: 'response.create', event_id: uniqueId() }));
   key (not in the PoC), or uploading the image (`/v1/files`) and sending
   `input_image` with a `file_id` (❓ untested, needs CORS).
 
+## 11. Client delegation (#138)
+
+Source: OpenAI's "Delegation and tools in GPT-Live" guide, client delegation sections
+(read 2026-12-03). Nothing in this section has been run against the live API from this app
+yet; ✅ marks only what the real session log below already shows.
+
+- 💎 **Session config:** `delegation: { type: 'client' }`. No `responses` block: the app
+  chooses the backend model, instructions and tools in its own requests. Optional
+  `delegation.acknowledgement_delay_ms` delays GPT-Live's automatic spoken acknowledgement
+  (not used; the default acknowledgement stays).
+- ✅ **The request:** `session.delegation.created`, as the log below shows for Responses
+  delegation (there with `target: 'responses'` and a `response_id`):
+
+  ```json
+  { "type": "session.delegation.created", "event_id": "event_…", "offset_ms": 1000,
+    "delegation": { "id": "item_…", "type": "delegation", "target": "client" } }
+  ```
+
+  It carries no text of the user's request. `offset_ms` is a position on the same timeline
+  as the transcript deltas. Keep `delegation.id`.
+- ✅ **Transcript deltas** carry the timeline (seen in the log below):
+  `{ "type": "session.input_transcript.delta", "start_ms": 3200, "end_ms": 3400, "delta": " Hello" }`
+  and the same for `session.output_transcript.delta`. The app orders both speakers'
+  deltas by `start_ms` and treats a user delta that starts before the voice's previous
+  `end_ms` as an interruption. ❓ Whether the output deltas follow what was actually
+  spoken or what was generated, and so whether words after an interruption were heard;
+  ❓ whether the user's transcript can arrive after `session.delegation.created` (the app
+  waits a little in case it does, `SETTLE` in `client-delegation.ts`).
+- 💎 **Returning a result:**
+
+  ```ts
+  dc.send(JSON.stringify({
+    type: 'session.commentary.append',     // the voice says it, paraphrased
+    event_id: uniqueId(),
+    delegation_id: 'item_…',               // or null for general session context
+    content: 'The order shipped today.',   // plain string, at most 500 tokens
+  }));
+  ```
+
+  `session.thinking.append` (same fields) is background the voice can use without saying it;
+  the app uses it only to tell a delegation that a newer one covers it.
+  `session.instructions.append` is for redirecting the conversation (not used). Several
+  appends may share one id. Acknowledgements: `session.commentary.appended`,
+  `session.thinking.appended`, with `client_event_id` (the app doesn't read them yet). A
+  non-null `delegation_id` must be a known client delegation. ❓ Whether commentary with
+  `delegation_id: null` is spoken, which typed input relies on.
+- 💎 Typed text and images need no event to GPT-Live: they go to the backend the app runs.
+- 💎 The app's own backend requests are ordinary `POST /v1/responses` calls
+  (§7) with the Responses API's tool formats; the hosted `mcp` and `web_search` tools and
+  function tools are the same definitions as in §2. ❓ `include:
+  ['web_search_call.action.sources']` and `service_tier: 'priority'` are accepted as the
+  Responses API reference says; both are sent only when wanted.
+
 ## Logs of a real session from the browser's console
 
 ```JSON

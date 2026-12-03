@@ -17,6 +17,7 @@
 	import { models } from '#lib/state/models.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import type { DelegationModeName } from '#lib/store/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -30,7 +31,16 @@
 		/** '' uses the global setting. */
 		webSearch: '' | 'on' | 'off';
 		whiteboard: '' | 'on' | 'off';
+		/** '' uses the global setting. */
+		delegationMode: '' | DelegationModeName;
 	}
+
+	const delegationLabel = (m: DelegationModeName) => (m === 'client' ? 'Client' : 'Responses');
+	const delegationChoices = $derived([
+		{ value: '', label: `Default (${delegationLabel(settings.current.delegationMode)})` },
+		{ value: 'responses', label: 'Responses' },
+		{ value: 'client', label: 'Client' }
+	] as const);
 
 	const onOff = (v: boolean | undefined): Draft['webSearch'] =>
 		v === undefined ? '' : v ? 'on' : 'off';
@@ -44,7 +54,8 @@
 			reasoningModel: p?.reasoningModel ?? '',
 			conversationLanguage: p?.conversationLanguage ?? '',
 			webSearch: onOff(p?.webSearch),
-			whiteboard: onOff(p?.whiteboard)
+			whiteboard: onOff(p?.whiteboard),
+			delegationMode: p?.delegationMode ?? ''
 		};
 	}
 
@@ -86,7 +97,8 @@
 			reasoningModel: optional(draft.reasoningModel),
 			conversationLanguage: optional(draft.conversationLanguage),
 			webSearch: draft.webSearch === '' ? undefined : draft.webSearch === 'on',
-			whiteboard: draft.whiteboard === '' ? undefined : draft.whiteboard === 'on'
+			whiteboard: draft.whiteboard === '' ? undefined : draft.whiteboard === 'on',
+			delegationMode: draft.delegationMode === '' ? undefined : draft.delegationMode
 		});
 		draft = toDraft();
 		revision++;
@@ -244,6 +256,28 @@
 						Drawing diagrams and pictures on a whiteboard next to the conversation.
 					</small>
 				</div>
+				<fieldset class="grid gap-2" aria-describedby="delegation-mode-help">
+					<legend class="mb-2 text-sm leading-none font-medium">Delegation mode</legend>
+					<div class="flex flex-wrap gap-x-6 gap-y-2">
+						{#each delegationChoices as choice (choice.value)}
+							<label class="flex items-center gap-2 text-sm">
+								<input
+									type="radio"
+									name="delegation-mode"
+									value={choice.value}
+									bind:group={draft.delegationMode}
+									class="accent-primary focus-visible:outline-ring size-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+								/>
+								{choice.label}
+							</label>
+						{/each}
+					</div>
+					<small id="delegation-mode-help" class="text-muted-foreground">
+						Responses: GPT-Live runs the reasoning model itself. Client: the app gives it the recent
+						transcript and runs its tool loop in your browser; the voice only gets a short summary
+						of the answer. Applies to new conversations.
+					</small>
+				</fieldset>
 			</Card.Content>
 		</Card.Root>
 
