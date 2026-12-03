@@ -122,9 +122,23 @@ export class ToolCallTracker {
 	 * to the end of their speech; the voice's first words after a delegation, and after each
 	 * reply, are stamped on the delegation they belong to. Cheap: it only stamps what is missing.
 	 */
-	heard(speaker: Speaker): void {
+	heard(speaker: Speaker, startMs?: number): void {
 		const at = this.deps.sinceStart();
 		if (speaker === 'user') {
+			// The transcript of the words that led to a delegation can arrive after its event
+			// (`startMs`, like `offsetMs`, is on the session's timeline): they move that
+			// delegation's speech end, and are not the speech of the next one.
+			const newest = this.latest ? this.calls.get(`delegation-${this.latest}`) : undefined;
+			const known = newest && readMark(newest);
+			if (
+				newest &&
+				known?.offsetMs !== undefined &&
+				startMs !== undefined &&
+				startMs < known.offsetMs
+			) {
+				this.update(newest.callId, { args: { ...markArgs(known), speechEndMs: at } });
+				return;
+			}
 			this.userAtMs = at;
 			return;
 		}

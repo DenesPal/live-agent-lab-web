@@ -53,9 +53,9 @@
 	/** The timeline of each delegation, by the call it is shown under. */
 	const timelines = $derived(delegationTimelines(toolCalls));
 
-	/** How long a call took, once it has ended (#157). */
+	/** How long a call took, once it ended later than it started (#157); an instant line has none. */
 	const took = (c: ToolCall) =>
-		c.endMs !== undefined ? Math.max(0, c.endMs - c.startMs) : undefined;
+		c.endMs !== undefined && c.endMs > c.startMs ? c.endMs - c.startMs : undefined;
 
 	const entries = $derived(
 		[

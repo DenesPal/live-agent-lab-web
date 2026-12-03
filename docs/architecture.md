@@ -166,9 +166,11 @@ ChatGPT/Claude-like layout:
   all times on the same clock but `offsetMs`, the server's own session timeline), so no
   schema change. Both delegation modes record it, from the session's own events, and it
   never reaches the work panel or the stop hook. `speechEndMs` is when the user's newest
-  words had arrived, unless the voice spoke since (their transcript can trail the speech,
-  so it is "last words arrived", not the end of the sound), `voiceMs` the voice's first words after the
-  mark, and `answerMs` its first words after the final reasoning reply. Which
+  words had arrived, unless the voice spoke since; transcript pieces that arrive after the
+  event but start before its `offsetMs` move it later (their transcript can trail the
+  speech, so it is "last words arrived", not the end of the sound), `voiceMs` the voice's first words after the
+  mark, and `answerMs` its first words after the final reasoning reply (ignored when it
+  predates that reply). Only calls that end later than they start show a duration. Which
   work belongs to which delegation is stored on the call: an optional
   `ToolCall.delegationId` (an additive field, no upgrade), taken from the event's
   `delegation_id` in Responses mode and from the request being answered in Client mode;

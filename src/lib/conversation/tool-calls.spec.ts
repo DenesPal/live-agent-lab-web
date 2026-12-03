@@ -575,4 +575,24 @@ describe('delegation marks (#157)', () => {
 		t.tracker.recordDelegation('d1');
 		expect(mark(t).args).not.toHaveProperty('speechEndMs');
 	});
+
+	it('moves a delegation’s speech end when the transcript of its words arrives after it', () => {
+		const t = setup();
+		t.tick(1_000);
+		t.tracker.heard('user', 500);
+		t.tick(200);
+		t.tracker.recordDelegation('d1', { offsetMs: 1_500 });
+		t.tick(300);
+		// Words that started before the handover point are that delegation's speech.
+		t.tracker.heard('user', 1_200);
+		expect(mark(t).args).toMatchObject({ speechEndMs: 1_500 });
+		// Words that start after it are the next turn's: they wait for the next delegation.
+		t.tick(100);
+		t.tracker.heard('user', 4_000);
+		expect(mark(t).args).toMatchObject({ speechEndMs: 1_500 });
+		t.tick(100);
+		t.tracker.recordDelegation('d2', { offsetMs: 5_000 });
+		const [, d2] = t.tracker.list();
+		expect(d2.args).toHaveProperty('speechEndMs', 1_600);
+	});
 });

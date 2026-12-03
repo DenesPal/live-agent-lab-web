@@ -42,6 +42,12 @@ function build(mark: DelegationMark, work: ToolCall[]): DelegationTimeline {
 	const replies = work.filter((c) => c.name === REASONING_REPLY_NAME);
 	const calls = work.filter((c) => c.name !== REASONING_REPLY_NAME);
 	const rel = (ms: number) => ms - mark.startMs;
+	// An answer stamped before the newest reply belongs to an earlier reply: it isn't this one's.
+	const lastReply = replies.at(-1);
+	const answerMs =
+		mark.answerMs !== undefined && lastReply && mark.answerMs >= lastReply.startMs
+			? mark.answerMs
+			: undefined;
 	const steps: { rank: number; step: TimelineStep }[] = [];
 	const add = (rank: number, step: TimelineStep) => steps.push({ rank, step });
 	if (mark.speechEndMs !== undefined) {
@@ -54,7 +60,7 @@ function build(mark: DelegationMark, work: ToolCall[]): DelegationTimeline {
 	}
 	add(ORDER.handed, { key: 'handed', label: 'Handed to the reasoning model', atMs: 0 });
 	// The first words may already be the answer: one step, not two at the same moment.
-	if (mark.voiceMs !== undefined && !(replies.length > 0 && mark.answerMs === mark.voiceMs)) {
+	if (mark.voiceMs !== undefined && !(answerMs !== undefined && answerMs === mark.voiceMs)) {
 		add(ORDER.voice, { key: 'voice', label: 'Voice began speaking', atMs: rel(mark.voiceMs) });
 	}
 	for (const c of calls) {
@@ -63,7 +69,7 @@ function build(mark: DelegationMark, work: ToolCall[]): DelegationTimeline {
 			key: c.callId,
 			label: failed ? `${plain(c.label)} (failed)` : plain(c.label),
 			atMs: rel(c.startMs),
-			...(c.endMs !== undefined && { tookMs: Math.max(0, c.endMs - c.startMs) }),
+			...(c.endMs !== undefined && c.endMs > c.startMs && { tookMs: c.endMs - c.startMs }),
 			...(failed && { failed })
 		});
 	}
@@ -74,21 +80,20 @@ function build(mark: DelegationMark, work: ToolCall[]): DelegationTimeline {
 			atMs: rel(r.startMs)
 		});
 	}
-	if (mark.answerMs !== undefined && replies.length > 0) {
+	if (answerMs !== undefined) {
 		add(ORDER.answer, {
 			key: 'answer',
 			label: 'Voice began the answer',
-			atMs: rel(mark.answerMs)
+			atMs: rel(answerMs)
 		});
 	}
 	steps.sort((a, b) => a.step.atMs - b.step.atMs || a.rank - b.rank);
-	const lastReply = replies.at(-1);
 	return {
 		startMs: mark.startMs,
 		steps: steps.map((s) => s.step),
 		...(lastReply && { replyMs: rel(lastReply.startMs) }),
-		...(mark.answerMs !== undefined && replies.length > 0
-			? { voiceMs: rel(mark.answerMs) }
+		...(answerMs !== undefined
+			? { voiceMs: rel(answerMs) }
 			: mark.voiceMs !== undefined && { voiceMs: rel(mark.voiceMs) })
 	};
 }

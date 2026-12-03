@@ -225,4 +225,24 @@ describe('delegationTimelines', () => {
 		expect(t.steps.map((s) => s.key)).toEqual(['handed', 'm1.reply', 'answer']);
 		expect(t.voiceMs).toBe(4_000);
 	});
+
+	it('ignores an answer stamped before the newest reply, and shows no duration for an instant line', () => {
+		const t = delegationTimelines([
+			mark('d1', 0, { voiceMs: 500, answerMs: 3_000 }),
+			reply('m1', 2_000),
+			call({
+				callId: 'req',
+				name: 'client.request',
+				label: 'Reasoning model request failed',
+				status: 'error',
+				startMs: 4_000,
+				endMs: 4_000
+			}),
+			reply('m2', 8_000)
+		]).get('m2.reply')!;
+		// The voice spoke after the first reply; nothing is known of it after the last.
+		expect(t.steps.map((s) => s.key)).toEqual(['handed', 'voice', 'm1.reply', 'req', 'm2.reply']);
+		expect(t.steps.find((s) => s.key === 'req')).not.toHaveProperty('tookMs');
+		expect(t.voiceMs).toBe(500);
+	});
 });
