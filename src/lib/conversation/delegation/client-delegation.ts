@@ -324,10 +324,12 @@ export class ClientDelegation implements DelegationMode {
 				if (failure) {
 					// Only its usage: a failed response's function calls must not run.
 					this.deliver('response.failed', { response });
-					this.tracker.endRunning(STREAM_STOPPED);
+					this.tracker.endRunning(failure);
 					throw new BackendError(failure);
 				}
 				const calls = this.deliverOutput(response, live);
+				// A line started in the stream that the whole response never finished.
+				this.tracker.endRunning(STREAM_STOPPED);
 				if (calls.length === 0) {
 					// The run ended with an answer: the next one continues from here and sends only newer speech.
 					this.chain = str(response.id) ?? this.chain;
@@ -389,6 +391,12 @@ export class ClientDelegation implements DelegationMode {
 			return;
 		const id = str(item.id);
 		if (!id || !LIVE_ITEMS[type].includes(str(item.type) ?? '')) return;
+		// ❓ Whether the streamed item carries `action.sources` isn't checked against the API: a
+		// finished search without them waits for the whole response, which has them.
+		if (type === 'response.output_item.done' && item.type === 'web_search_call') {
+			const action = item.action;
+			if (isObject(action) && action.type === 'search' && !Array.isArray(action.sources)) return;
+		}
 		live.add(`${type}:${id}`);
 		this.deliver(type, { item }, item);
 	}

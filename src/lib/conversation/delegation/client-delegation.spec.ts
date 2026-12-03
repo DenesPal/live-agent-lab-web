@@ -826,4 +826,46 @@ describe('ClientDelegation: streamed requests (#156)', () => {
 		await t.mode.settle(Promise.resolve());
 		expect(lines(t)).toEqual([['web_search', 'error']]);
 	});
+
+	it('reads an error event whose fields are nested, and a response that ends incomplete', async () => {
+		const nested = setup([
+			sseResponse([{ type: 'error', error: { code: 'rate_limit_exceeded', message: 'Slow down' } }])
+		]);
+		nested.say('user', 'Hi', 0, 900);
+		nested.delegate('item_1');
+		await nested.idle();
+		expect(JSON.stringify(speech(nested.sent)[0].content)).toContain('Slow down');
+
+		const cut = reply('r1', [message('Part of it.')], { status: 'incomplete' });
+		const incomplete = setup([sseResponse([...replyEvents(cut).slice(0, -1), completed(cut)])]);
+		incomplete.say('user', 'Hi', 0, 900);
+		incomplete.delegate('item_1');
+		await incomplete.idle();
+		expect(speech(incomplete.sent)[0]).toMatchObject({ content: 'Part of it.' });
+		expect(incomplete.mode.backendUsage()).toHaveLength(1);
+	});
+
+	it('takes the sources of a search from the whole response when the streamed item has none', async () => {
+		const sources = [{ type: 'url', url: 'https://example.com/w' }];
+		const bare = search('ws_1', { status: 'completed' });
+		const full = search('ws_1', {
+			status: 'completed',
+			action: { type: 'search', query: 'weather in Pest', sources }
+		});
+		const t = setup([
+			sseResponse([
+				added(search('ws_1')),
+				done(bare),
+				completed(reply('r1', [full, message('Dry.')]))
+			])
+		]);
+		t.say('user', 'Search', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(t.mode.toolCalls()[0]).toMatchObject({
+			name: 'web_search',
+			status: 'done',
+			result: { sources: [{ url: 'https://example.com/w' }] }
+		});
+	});
 });

@@ -991,7 +991,10 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   later must not have run its calls, as before. Text deltas are ignored (the answer is shown
   whole). An `error` event, a stream that ends without a terminal event and a connection
   that drops are `BackendError`s like an HTTP error, and the calls started in the stream
-  that never finished get an error line.
+  that never finished get an error line. A search that finishes in the stream without
+  `action.sources` (❓ not checked against the live API) is completed from the whole response
+  instead, so its sources aren't lost. Usage only arrives with the terminal event, so a
+  stream cut off half way counts none, even for work OpenAI already did and bills.
 - **The result to the voice.** The full answer goes to the work panel (`reasoning.reply`). The
   voice gets the answer's first paragraph (the backend prompt asks for a spoken lead there,
   as for Responses mode), cleaned of Markdown, links and URLs, cut at 1,000 characters

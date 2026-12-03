@@ -106,11 +106,13 @@ function handleEvent(raw: string, onEvent: (event: JsonObject) => void): JsonObj
 	}
 	if (!isObject(event) || typeof event.type !== 'string') return undefined;
 	if (event.type === 'error') {
-		const message =
-			typeof event.message === 'string' ? event.message : 'The stream reported an error.';
+		// The reference has the fields at the top; the error may also come nested as `error`.
+		const nested = isObject(event.error) ? event.error : {};
+		const message = [event.message, nested.message].find((m) => typeof m === 'string');
+		const code = [event.code, nested.code].find((c) => typeof c === 'string');
 		throw new BackendError(
-			redactText(message),
-			typeof event.code === 'string' ? event.code : undefined
+			redactText(typeof message === 'string' ? message : 'The stream reported an error.'),
+			typeof code === 'string' ? code : undefined
 		);
 	}
 	if (TERMINAL.has(event.type)) {
