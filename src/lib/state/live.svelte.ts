@@ -16,8 +16,9 @@ import { getStore, type Project, type Settings } from '#lib/store/index.ts';
 import { endSessionTool } from '#lib/tools/end-session.ts';
 import { draftIssuesTool } from '#lib/tools/draft-issues.ts';
 import { showIssueTool } from '#lib/tools/show-issue.ts';
-import { whiteboardTools } from '#lib/tools/draw-mermaid.ts';
+import { whiteboardTools } from '#lib/tools/whiteboard.ts';
 import { validateMermaid } from '#lib/whiteboard/mermaid.ts';
+import { validateSvg } from '#lib/whiteboard/svg.ts';
 import { githubTool } from '#lib/tools/github.ts';
 import { hostedTools } from '#lib/tools/hosted.ts';
 import { createRegistry } from '#lib/tools/registry.ts';
@@ -174,7 +175,7 @@ class LiveConversationState {
 								? [showIssueTool({ repos: p.repos, show: (repo, n) => issueBook.show(repo, n) })]
 								: []),
 							// Offered unless the global or the project setting turns it off (#136).
-							...whiteboardTools(effective, { validate: validateMermaid }),
+							...whiteboardTools(effective, { validateMermaid, validateSvg }),
 							// Always offered: leaving by voice doesn't depend on any setting (#115).
 							endSessionTool({ end: () => context.endSession() })
 						],

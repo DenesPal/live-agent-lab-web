@@ -91,3 +91,62 @@ describe('sanitizeSvg', () => {
 		expect(out).toContain('kept');
 	});
 });
+
+describe('sanitizeSvg as a drawing', () => {
+	const drawing = (svg: string, removed?: Set<string>) =>
+		sanitizeSvg(svg, { kind: 'drawing', removed });
+
+	it('fits the viewBox to the board, whatever its units, keeping the proportions', () => {
+		const size = (viewBox: string) => {
+			const out = drawing(
+				`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"><g/></svg>`
+			);
+			return [/width="(\d+)"/.exec(out)?.[1], /height="(\d+)"/.exec(out)?.[1]];
+		};
+		expect(size('0 0 100 100')).toEqual(['720', '720']);
+		expect(size('0 0 4000 2000')).toEqual(['720', '360']);
+		expect(size('0 0 300 600')).toEqual(['360', '720']);
+		expect(size('-50 -50 100 100')).toEqual(['720', '720']);
+	});
+
+	it('replaces a width and height in the style, which would win over the attributes', () => {
+		const out = drawing(
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" style="width:100%;height:100%;max-width:5px;background:#fff"><g/></svg>'
+		);
+		expect(out).toContain('width="720"');
+		expect(out).not.toMatch(/100%|max-width/);
+		expect(out).toContain('background');
+	});
+
+	it('uses width and height when there is no viewBox, and a default size when there is nothing', () => {
+		const sized = drawing(
+			'<svg xmlns="http://www.w3.org/2000/svg" width="300px" height="150"><g/></svg>'
+		);
+		expect(sized).toContain('viewBox="0 0 300 150"');
+		expect(sized).toContain('width="720"');
+		expect(sized).toContain('height="360"');
+		const bare = drawing('<svg xmlns="http://www.w3.org/2000/svg" width="100%"><g/></svg>');
+		expect(bare).toContain('viewBox="0 0 640 400"');
+	});
+
+	it('removes foreignObject, which only a diagram needs', () => {
+		const svg = '<svg viewBox="0 0 10 10"><foreignObject><div>label</div></foreignObject></svg>';
+		expect(drawing(svg)).not.toMatch(/foreignObject/);
+		expect(sanitizeSvg(svg)).toMatch(/foreignObject/);
+	});
+
+	it('names everything it took out', () => {
+		const removed = new Set<string>();
+		drawing(
+			'<svg viewBox="0 0 10 10"><script/><rect onclick="x()" href="http://e.example"/><a href="http://e.example"/></svg>',
+			removed
+		);
+		expect([...removed].sort()).toEqual(
+			['<a> links', '<script>', 'external href references', 'onclick event handlers'].sort()
+		);
+		// Namespace declarations the serialiser rewrites are not "removed".
+		const clean = new Set<string>();
+		drawing('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g/></svg>', clean);
+		expect(clean.size).toBe(0);
+	});
+});

@@ -2,10 +2,10 @@
 // whiteboard. The page checks the source first and returns the parser's message
 // on a syntax error, so the model can fix it and call again. A call that passes
 // is stored as a tool call (source + status); the Whiteboard tab shows the last
-// one that passed, so each good call replaces the board and a bad one leaves it.
+// one that passed (`lastDiagram` in `whiteboard.ts`), so each good call replaces
+// the board and a bad one leaves it.
 import { DRAW_MERMAID } from '#lib/prompts/tools.ts';
-import { redactText } from '#lib/redact.ts';
-import type { JsonValue, Settings, ToolCall } from '#lib/store/index.ts';
+import type { JsonValue } from '#lib/store/index.ts';
 import { forbiddenInDiagram } from '#lib/whiteboard/guard.ts';
 import { MermaidSyntaxError, MermaidUnavailableError } from '#lib/whiteboard/mermaid.ts';
 import { ToolError, type FunctionTool } from '#lib/tools/registry.ts';
@@ -28,11 +28,11 @@ export const DRAW_MERMAID_DEFINITION = {
 	strict: true
 };
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
 	v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** The source without a Markdown fence around it, which models add out of habit. */
-function unfence(text: string): string {
+export function unfence(text: string): string {
 	const m = /^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(text);
 	return m ? m[1].trim() : text;
 }
@@ -82,37 +82,4 @@ export function drawMermaidTool(deps: {
 			return { ok: true, next: DRAW_MERMAID.result };
 		}
 	};
-}
-
-/** The whiteboard's tools: none when the (effective) setting is off, so no prompt mentions it either. */
-export function whiteboardTools(
-	settings: Pick<Settings, 'whiteboard'>,
-	deps: Parameters<typeof drawMermaidTool>[0]
-): FunctionTool[] {
-	return settings.whiteboard ? [drawMermaidTool(deps)] : [];
-}
-
-/** What the whiteboard shows: the last successful call's source. */
-export interface Diagram {
-	/** The call that drew it; changes with every new diagram. */
-	callId: string;
-	source: string;
-}
-
-/**
- * The diagram on the board: the last `draw_mermaid` call that succeeded. Calls that
- * failed or are still running (checking the source) don't touch the board. Stored
- * data is re-checked, since it comes back from the database.
- */
-export function lastDiagram(calls: readonly ToolCall[]): Diagram | undefined {
-	for (let i = calls.length - 1; i >= 0; i--) {
-		const call = calls[i];
-		if (call.name !== DRAW_MERMAID_NAME || call.status !== 'done') continue;
-		const source = isObject(call.args) ? call.args.source : undefined;
-		if (typeof source === 'string' && source.trim() !== '') {
-			// Redacted like every other text the page shows: the stored arguments are kept as sent.
-			return { callId: call.callId, source: redactText(unfence(source.trim())) };
-		}
-	}
-	return undefined;
 }

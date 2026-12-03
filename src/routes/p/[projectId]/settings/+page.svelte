@@ -253,7 +253,7 @@
 						<NativeSelect.Option value="off">Off</NativeSelect.Option>
 					</NativeSelect.Root>
 					<small id="whiteboard-help" class="text-muted-foreground">
-						Drawing diagrams on a whiteboard next to the conversation.
+						Drawing diagrams and pictures on a whiteboard next to the conversation.
 					</small>
 				</div>
 			</Card.Content>

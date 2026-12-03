@@ -20,6 +20,54 @@ beforeEach(() => {
 	);
 });
 
+describe('Whiteboard with an SVG drawing (#145)', () => {
+	const circle =
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><circle r="4"/></svg>';
+
+	it('draws the SVG as an image fitted to the board, on a white page, and lists its source', async () => {
+		const { container } = render(Whiteboard, { source: circle, kind: 'svg' });
+		await waitFor(() => expect(container.querySelector('.diagram img')).not.toBeNull());
+		const img = container.querySelector<HTMLImageElement>('.diagram img');
+		expect(img?.getAttribute('src')).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+		expect(drawn(container)).toContain('<circle');
+		expect(img?.getAttribute('width')).toBe('720');
+		expect(img?.getAttribute('height')).toBe('360');
+		expect(container.querySelector('.diagram')?.classList.contains('bg-white')).toBe(true);
+		expect(screen.getByText('SVG source')).toBeTruthy();
+		expect(container.querySelector('details pre')?.textContent).toBe(circle);
+		// Mermaid is not involved.
+		expect(mermaid.renderMermaid).not.toHaveBeenCalled();
+	});
+
+	it('never puts the drawing in the page, whatever it holds', async () => {
+		const { container } = render(Whiteboard, {
+			source: '<svg viewBox="0 0 10 10"><script>alert(1)</script><rect onclick="x()"/></svg>',
+			kind: 'svg'
+		});
+		await waitFor(() => expect(container.querySelector('.diagram img')).not.toBeNull());
+		expect(container.querySelector('svg, script, rect')).toBeNull();
+		expect(drawn(container)).not.toMatch(/script|onclick/);
+	});
+
+	it('keeps the previous drawing and says why when an SVG can not be drawn', async () => {
+		const view = render(Whiteboard, { source: circle, kind: 'svg' });
+		await waitFor(() => expect(drawn(view.container)).toContain('<circle'));
+		await view.rerender({ source: '<p>not a drawing</p>', kind: 'svg' });
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain("Couldn't draw the drawing");
+		expect(drawn(view.container)).toContain('<circle');
+	});
+
+	it('switches from a diagram to a drawing and back', async () => {
+		const view = render(Whiteboard, { source: 'flowchart TD\n A --> B' });
+		await waitFor(() => expect(drawn(view.container)).toContain('drawn: flowchart'));
+		await view.rerender({ source: circle, kind: 'svg' });
+		await waitFor(() => expect(drawn(view.container)).toContain('<circle'));
+		await view.rerender({ source: 'flowchart TD\n X --> Y', kind: 'mermaid' });
+		await waitFor(() => expect(drawn(view.container)).toContain('X --> Y'));
+	});
+});
+
 describe('Whiteboard', () => {
 	it('draws the diagram and lists its source as text', async () => {
 		const { container } = render(Whiteboard, { source: 'flowchart TD\n A --> B' });

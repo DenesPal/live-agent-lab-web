@@ -58,7 +58,8 @@ export function voicePrompt(ctx: PromptContext): string {
 		languageLine(ctx.settings.conversationLanguage),
 		VOICE_STYLE,
 		VOICE_TYPED_INPUT,
-		voiceToolsSection(ctx.tools.map((t) => t.voiceHint)),
+		// Tools that belong together (the two whiteboard tools) share one line.
+		voiceToolsSection([...new Set(ctx.tools.map((t) => t.voiceHint))]),
 		// The persona lives here, so the voice model needs it as much as the backend does.
 		projectInstructions &&
 			projectInstructionsSection(userText('project_instructions', projectInstructions)),

@@ -23,6 +23,12 @@ const draw = (callId: string, source: string, status: ToolCall['status'] = 'done
 	label: 'Drew a diagram on the whiteboard',
 	startMs: Number(callId.slice(1))
 });
+const drawSvg = (callId: string, svg: string, status: ToolCall['status'] = 'done'): ToolCall => ({
+	...draw(callId, '', status),
+	name: 'draw_svg',
+	args: { svg },
+	label: 'Drew a picture on the whiteboard'
+});
 const other: ToolCall = {
 	conversationId: 'c1',
 	callId: 'c0',
@@ -72,8 +78,39 @@ describe('ConversationView whiteboard tab (#136)', () => {
 		expect(tab('Work')?.getAttribute('aria-selected')).toBe('false');
 		await waitFor(() => expect(drawn(view.container)).toContain('A --> B'));
 		expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(
-			'The whiteboard has a new diagram (1).'
+			'The whiteboard has a new drawing (1).'
 		);
+	});
+
+	it('shows the last drawing of either tool: SVG after Mermaid, and Mermaid after SVG (#145)', async () => {
+		const circle =
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg>';
+		const view = render(ConversationView, {
+			fragments: [],
+			toolCalls: [draw('c1', 'flowchart TD\n A --> B')],
+			live: true
+		});
+		await waitFor(() => expect(drawn(view.container)).toContain('A --> B'));
+		await view.rerender({
+			fragments: [],
+			toolCalls: [draw('c1', 'flowchart TD\n A --> B'), drawSvg('c2', circle)],
+			live: true
+		});
+		await waitFor(() => expect(drawn(view.container)).toContain('<circle'));
+		expect(screen.getByText('SVG source')).toBeTruthy();
+		expect(view.container.querySelector('details pre')?.textContent).toBe(circle);
+		await view.rerender({
+			fragments: [],
+			toolCalls: [
+				draw('c1', 'flowchart TD\n A --> B'),
+				drawSvg('c2', circle),
+				draw('c3', 'flowchart TD\n X --> Y')
+			],
+			live: true
+		});
+		await waitFor(() => expect(drawn(view.container)).toContain('X --> Y'));
+		expect(drawn(view.container)).not.toContain('<circle');
+		expect(screen.getByText('Mermaid source')).toBeTruthy();
 	});
 
 	it('goes back to the work and to the whiteboard again, keeping the work panel mounted', async () => {

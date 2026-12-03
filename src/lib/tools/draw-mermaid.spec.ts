@@ -1,37 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { ToolCallTracker } from '#lib/conversation/tool-calls.ts';
-import { assembleSessionConfig, type PromptContext } from '#lib/prompts/assemble.ts';
-import { effectiveSettings } from '#lib/projects.ts';
-import {
-	defaultProject,
-	DEFAULT_SETTINGS,
-	type JsonValue,
-	type ToolCall
-} from '#lib/store/index.ts';
+import type { JsonValue } from '#lib/store/index.ts';
 import { MermaidSyntaxError, MermaidUnavailableError } from '#lib/whiteboard/mermaid.ts';
 import {
 	DRAW_MERMAID_DEFINITION,
 	drawMermaidTool,
-	lastDiagram,
 	parseDrawArgs,
-	SOURCE_LIMIT,
-	whiteboardTools
+	SOURCE_LIMIT
 } from '#lib/tools/draw-mermaid.ts';
+import { lastDiagram } from '#lib/tools/whiteboard.ts';
 import { createRegistry, ToolError } from '#lib/tools/registry.ts';
 
 const FLOW = 'flowchart TD\n  A[Start] --> B[Done]';
-
-const call = (over: Partial<ToolCall>): ToolCall => ({
-	conversationId: 'c1',
-	callId: 'call_1',
-	name: 'draw_mermaid',
-	kind: 'function',
-	args: { source: FLOW },
-	status: 'done',
-	label: 'Drew a diagram on the whiteboard',
-	startMs: 0,
-	...over
-});
 
 describe('draw_mermaid arguments', () => {
 	it('has a strict schema asking for the source only', () => {
@@ -120,55 +100,6 @@ describe('draw_mermaid tool', () => {
 	});
 });
 
-describe('the board', () => {
-	it('shows the last successful call, so a new diagram replaces the old one', () => {
-		const calls = [
-			call({ callId: 'a', args: { source: 'flowchart TD\n  A --> B' } }),
-			call({ callId: 'b', args: { source: 'flowchart TD\n  X --> Y' } })
-		];
-		expect(lastDiagram(calls)).toEqual({ callId: 'b', source: 'flowchart TD\n  X --> Y' });
-	});
-
-	it('keeps the previous diagram when a later call failed or is still being checked', () => {
-		const calls = [
-			call({ callId: 'a' }),
-			call({ callId: 'b', status: 'error', error: 'Parse error', args: { source: 'bad' } }),
-			call({ callId: 'c', status: 'running', args: { source: 'flowchart TD\n  P --> Q' } })
-		];
-		expect(lastDiagram(calls)).toEqual({ callId: 'a', source: FLOW });
-	});
-
-	it('is empty without a successful draw and ignores other tools and bad stored data', () => {
-		expect(lastDiagram([])).toBeUndefined();
-		expect(
-			lastDiagram([
-				call({ name: 'save_memory' }),
-				call({ callId: 'b', status: 'error', args: { source: FLOW } }),
-				call({ callId: 'c', args: {} }),
-				call({ callId: 'd', args: { source: '   ' } }),
-				call({ callId: 'e', args: 'not an object' })
-			])
-		).toBeUndefined();
-	});
-
-	it('redacts keys and tokens in the source before it is shown or drawn', () => {
-		const key = 'sk-abcdefghijklmnopqrstuvwxyz123456';
-		const token = 'ghp_abcdefghijklmnopqrstuvwxyz1234';
-		const shown = lastDiagram([
-			call({ args: { source: `flowchart TD\n  A["key ${key}"] --> B["${token}"]` } })
-		])?.source;
-		expect(shown).toBeDefined();
-		expect(shown).not.toContain('abcdefghijklmnopqrstuvwxyz');
-		expect(shown).toContain('sk-…3456');
-	});
-
-	it('shows the source of a fenced call without its fence', () => {
-		expect(
-			lastDiagram([call({ args: { source: `\`\`\`mermaid\n${FLOW}\n\`\`\`` } })])?.source
-		).toBe(FLOW);
-	});
-});
-
 describe('draw_mermaid through the tracker', () => {
 	function run(validate: (source: string) => Promise<void>) {
 		const sent: [string, JsonValue][] = [];
@@ -216,48 +147,5 @@ describe('draw_mermaid through the tracker', () => {
 			callId: 'c3',
 			source: 'flowchart TD\n  X --> Y'
 		});
-	});
-});
-
-describe('the setting', () => {
-	const deps = { validate: () => Promise.resolve() };
-
-	it('offers the tool only when the effective setting is on', () => {
-		const on = { ...DEFAULT_SETTINGS, whiteboard: true };
-		const off = { ...DEFAULT_SETTINGS, whiteboard: false };
-		const project = defaultProject();
-		expect(whiteboardTools(on, deps).map((t) => t.name)).toEqual(['draw_mermaid']);
-		expect(whiteboardTools(off, deps)).toEqual([]);
-		// A project override wins over the global switch, both ways.
-		expect(
-			whiteboardTools(effectiveSettings(off, { ...project, whiteboard: true }), deps)
-		).toHaveLength(1);
-		expect(whiteboardTools(effectiveSettings(on, { ...project, whiteboard: false }), deps)).toEqual(
-			[]
-		);
-		expect(whiteboardTools(effectiveSettings(on, project), deps)).toHaveLength(1);
-	});
-
-	function config(whiteboard: boolean) {
-		const settings = { ...DEFAULT_SETTINGS, whiteboard };
-		const ctx: PromptContext = {
-			settings,
-			project: defaultProject(),
-			globalMemory: '',
-			projectMemory: '',
-			tools: createRegistry(whiteboardTools(settings, deps)).specs
-		};
-		return assembleSessionConfig(ctx);
-	}
-
-	it('puts the tool and its prompt lines into the session config when on (snapshot)', () => {
-		expect(config(true)).toMatchSnapshot();
-	});
-
-	it('leaves the tool and its prompt lines out of the session config when off (snapshot)', () => {
-		const off = config(false);
-		expect(off).toMatchSnapshot();
-		expect(JSON.stringify(off)).not.toMatch(/draw_mermaid|whiteboard|Mermaid/i);
-		expect(JSON.stringify(config(true))).toMatch(/draw_mermaid/);
 	});
 });
