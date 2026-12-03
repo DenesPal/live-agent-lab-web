@@ -11,7 +11,7 @@
 		inherit,
 		describedBy
 	}: {
-		/** Prefix of the radios' ids; also the radio group name. */
+		/** The fieldset's id, also the radios' group name. */
 		id: string;
 		legend: string;
 		/** '' inherits the global value. */
@@ -38,7 +38,7 @@
 					name={id}
 					value={choice.value}
 					bind:group={value}
-					class="accent-primary focus-visible:ring-ring/50 size-4 outline-none focus-visible:ring-[3px]"
+					class="accent-primary focus-visible:outline-ring size-4 focus-visible:outline-2 focus-visible:outline-offset-2"
 				/>
 				{choice.label}
 			</label>

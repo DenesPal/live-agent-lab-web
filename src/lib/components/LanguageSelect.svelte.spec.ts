@@ -22,6 +22,11 @@ describe('LanguageSelect', () => {
 		expect(select(container).value).toBe('');
 	});
 
+	it('names English when that is the global language', () => {
+		const { container } = render(LanguageSelect, { id: 'l', value: '', inherit: 'English' });
+		expect(options(container)[0]).toBe('Global Default (English)');
+	});
+
 	it('selects the override when one is set', () => {
 		const { container } = render(LanguageSelect, { id: 'l', value: 'German', inherit: 'English' });
 		expect(select(container).value).toBe('German');

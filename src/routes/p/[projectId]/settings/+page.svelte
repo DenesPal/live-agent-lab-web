@@ -183,11 +183,11 @@
 			</Card.Content>
 		</Card.Root>
 
-		<!-- A group named like the old fieldset legend: "Overrides (empty: use the global setting)". -->
+		<!-- A group named like the old fieldset legend: "Overrides (default: use the global setting)". -->
 		<Card.Root role="group" aria-labelledby="overrides-title" aria-describedby="overrides-help">
 			<Card.Header>
 				<Card.Title id="overrides-title" class="text-base"><h2>Overrides</h2></Card.Title>
-				<Card.Description id="overrides-help">Empty: use the global setting.</Card.Description>
+				<Card.Description id="overrides-help">Default: use the global setting.</Card.Description>
 			</Card.Header>
 			<Card.Content class="grid gap-5">
 				<div class="grid gap-2">
