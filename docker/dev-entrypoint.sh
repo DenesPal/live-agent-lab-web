@@ -1,7 +1,7 @@
 #!/bin/sh
-# Keeps the node_modules volume in step with package-lock.json. The volume is
-# filled from the image the first time and then outlives rebuilds, so after a
-# dependency change it would otherwise hold stale packages.
+# Checks the container user can work in the checkout, brings node_modules up to
+# date, then runs the command (the dev server through dev-server.sh by default,
+# or for example `npm test` with `docker compose run --rm dev npm test`).
 set -eu
 
 # A volume (or .svelte-kit/) left by an earlier run with another UID can't be
@@ -14,18 +14,16 @@ if [ "$(stat -c %u node_modules)" != "$(id -u)" ] ||
 	exit 1
 fi
 
-stamp=node_modules/.install-stamp
-# Also key on Node version and CPU architecture: native packages differ.
-want="$(sha256sum package-lock.json | cut -d' ' -f1) $(node -v) $(uname -m)"
-
-# `docker compose run` next to `up` shares the volume; install one at a time.
-exec 9>node_modules/.install-lock
-flock 9
-if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ]; then
-	echo "dev-entrypoint: dependencies changed, running npm ci"
-	npm ci --no-audit --no-fund
-	echo "$want" >"$stamp"
+# The dev server writes .svelte-kit/ into the checkout. Compose builds the
+# image with UID/GID, which default to 1000 when the shell doesn't export them.
+if [ ! -w . ]; then
+	echo "dev-entrypoint: the checkout isn't writable by UID $(id -u)/GID $(id -g)." >&2
+	echo "Start with your own IDs (bash doesn't export UID, and has no GID):" >&2
+	echo "  env UID=\$(id -u) GID=\$(id -g) docker compose up --build" >&2
+	echo "See README, \"Develop in Docker\"." >&2
+	exit 1
 fi
-flock -u 9
+
+dev-install.sh
 
 exec "$@"
