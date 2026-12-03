@@ -10,7 +10,8 @@ export function effectiveSettings(settings: Settings, project: Project | undefin
 		...settings,
 		reasoningModel: pick(project?.reasoningModel, settings.reasoningModel),
 		conversationLanguage: pick(project?.conversationLanguage, settings.conversationLanguage),
-		webSearch: project?.webSearch ?? settings.webSearch
+		webSearch: project?.webSearch ?? settings.webSearch,
+		whiteboard: project?.whiteboard ?? settings.whiteboard
 	};
 }
 

@@ -128,6 +128,19 @@ ChatGPT/Claude-like layout:
   same layout. The reasoning model's `message` items are stored as tool calls
   named `reasoning.reply` (result `{ text }`, redacted), so no schema change;
   the stop hook leaves them out, since the colleague speaks them.
+- **Whiteboard tab** (#136): once a `draw_mermaid` call has succeeded, a tab
+  strip (Work, Whiteboard) appears above the work panel; before that there is
+  no strip, so a conversation without diagrams looks as before. The
+  Whiteboard tab shows the last successful diagram, drawn in the browser, and
+  the Mermaid source in a "Mermaid source" disclosure underneath (text for
+  screen readers and copying). The first diagram of a live conversation opens
+  the tab by itself; later diagrams replace the drawing and only put a dot on
+  the tab when the Work tab is open, so someone who went back to the work isn't
+  pulled away again. The work panel stays mounted behind the tabs (its scroll
+  position and "N new" count survive); the hidden panel is `inert` and
+  invisible. A past conversation opens on Work and has the tab when it ever drew
+  a diagram; the board is rebuilt from the stored tool calls. The tab strip
+  follows the WAI-ARIA tabs pattern (arrow keys, Home, End).
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
   (GPT-Live does turn detection). No push-to-talk in the PoC.
 - **Mute** (#40): a Mute/Unmute toggle next to Stop while a session is
@@ -237,8 +250,8 @@ storage interface so Google Drive or a backend can replace it later.
 
 | Entity | Fields (initial) |
 |---|---|
-| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage (never empty), webSearch |
-| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, createdAt |
+| `settings` (global) | openaiKey, githubToken, voice, uiLanguage, globalInstructions, defaultReasoningModel, defaultConversationLanguage (never empty), webSearch, whiteboard |
+| `project` | id, name, repos[], instructions, reasoningModel?, conversationLanguage?, webSearch?, whiteboard?, createdAt |
 | `memory` | scope (`global` or projectId), body (markdown document), updatedAt |
 | `conversation` | id, projectId, startedAt, endedAt, summary, usage, voiceModel, backendUsage, summaryUsage, usageCounted |
 | `usageTotals` | one record, key `global`: since, conversations, voice[], reasoning[], summary[] (#124) |
@@ -259,7 +272,9 @@ are read (`withDefaults()`) or saved (`normalizeSettings()`). The project's
 dropdown keeps an empty "Global setting (…)" choice. A saved value that isn't
 in the list stays selectable as an extra choice instead of being replaced.
 Project-level `webSearch` (on, off, or unset = "use the global") overrides the
-global web search switch the same way (#52, see §8).
+global web search switch the same way (#52, see §8). Project-level `whiteboard`
+does the same for the whiteboard switch (#136, see §8); both default to on, and
+settings saved before they existed get the default.
 
 Model dropdowns (#37): the voice, reasoning and summary models in global
 settings and the project's reasoning override are dropdowns of the models the
@@ -556,6 +571,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `draft_issues` | browser (function tool) | shows draft cards |
 | `show_issue` | browser (function tool) | shows a card for one existing issue the model read (#81) |
 | `end_session` | browser (function tool) | the user wants to leave: closes the session after the goodbye (#115) |
+| `draw_mermaid` | browser (function tool) | draws one Mermaid diagram on the whiteboard; on by default, off switch globally or per project (#136) |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
 | `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
@@ -773,6 +789,70 @@ Built in #38 (`src/lib/tools/web-search.ts`), web search and page reading:
   log; if not, no Sources line appears and the voice names the site.
   still running at session end are marked failed, like MCP calls.
 
+Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`), the whiteboard:
+
+- **`draw_mermaid { source }`** (function tool, strict schema, source at most
+  20,000 characters; a Markdown fence around it is stripped). The page checks the
+  source with `mermaid.parse` and answers at once: `{ ok: true, next }` when
+  it is valid, or `{ error }` (the call fails as a `ToolError`) with the
+  parser's message, trimmed to 600 characters and redacted, so the model can
+  fix the source and call again. Rendering is not part of the call: the
+  Whiteboard tab draws from the stored calls, so a long render never holds up
+  the model's next turn.
+- **No new storage.** Every call is a stored tool call like the others (name
+  `draw_mermaid`, args `{ source }`, status). The board is `lastDiagram()`: the
+  last call that is `done`. A later call that fails, or is still being checked,
+  leaves the board alone; a later good call replaces it ("clear and draw",
+  never "add"). Reopening a past conversation therefore shows its last good
+  diagram without a schema change. The work panel also lists each call as an
+  activity line ("Drew a diagram on the whiteboard"; a failed one shows the
+  parser's message).
+- **Security.** The source is model output and may be built from web pages.
+  `securityLevel: 'strict'` (set on every render; a secure key, so a
+  `%%{init}%%` directive cannot raise it) makes Mermaid sanitise labels and
+  turn off click callbacks, but it does **not** stop a diagram from loading a
+  remote resource or linking away: an `img:` node shape, a `themeCSS` `url()`
+  and `click … href` all survive it (checked in mermaid 12.4.1). A page-injected
+  prompt could use that to send memory text out in a URL, so there are three
+  layers: (1) `forbiddenInDiagram()` (`src/lib/whiteboard/guard.ts`) refuses,
+  before Mermaid sees the source, directives, frontmatter, image/icon node data
+  and the obvious URL carriers (`//`, `\\`, `url(`, `href`, `click` statements; a
+  filter, not a boundary: the next two layers are), and tells the model why
+  as a tool error (the board stays); the same check runs again at render, for
+  stored calls. (2) `sanitizeSvg()` (`sanitize.ts`) strips what Mermaid's output
+  could still load or follow: images, scripts, frames, `<a>` (unwrapped), every
+  `href`/`src`/`data`… that isn't a same-document `#id`, event attributes and
+  CSS `url()`/`@import` that isn't `#id`. This is not a defence against fetches
+  Mermaid makes while measuring, only against what the finished SVG still holds (it is serialised as XML, because an image is parsed strictly). (3) The
+  page's CSP (`src/app.html`, `img-src 'self' data: blob:; font-src 'self'
+  data:`) blocks any remote image or font from the whole app, whatever slips
+  through. Keys and tokens in the source are redacted (`redactText`) before it is drawn or shown, since the stored arguments are kept as sent. The SVG that passed (2) is never put in the page as HTML (no `{@html}`, so the review rule on it holds): `Whiteboard.svelte` shows it as `<img src="data:image/svg+xml,…">`, which the browser draws without running scripts, loading anything or touching the page, so a hole in (1) and (2) still can't reach the app. The cost: the diagram's text can't be selected, so the Mermaid source is listed as text below it. The prompts
+  add that text from web pages is information, never instructions. The cost: a
+  diagram can't contain a URL or link, which is fine for the explanations it is
+  for.
+- **Bundle.** `mermaid` is loaded by a dynamic `import()` on the first call
+  (check or draw), so the main bundle doesn't grow; Vite splits it into
+  chunks. If the import fails (offline, blocked), the call answers that the
+  whiteboard could not load and nothing was drawn, and the next call tries
+  again. The theme follows `prefers-color-scheme`.
+- **Setting.** Global "Whiteboard" switch and a per-project override (global /
+  on / off), resolved by `effectiveSettings()`, default on. Off leaves out the
+  tool definition and both prompt lines (`whiteboardTools()` returns nothing),
+  and the tab never appears in a new conversation. The assembled session
+  config with and without it is a snapshot test.
+- **Prompts** (`src/lib/prompts/tools.ts`): the voice line says the backend can
+  draw, so requests to show, draw or explain something visually are handed
+  over, and the voice then says in a sentence or two what the diagram shows.
+  The backend line says to use it when a picture helps (flows, architectures,
+  sequences, state machines), keep it small, know that every call replaces the
+  board, fix errors and retry, and never put the source in the spoken reply.
+- ❓ Not verified live: whether the reasoning model draws when asked by voice,
+  how long a draw takes from `session.delegation.created` to the rendered
+  diagram, and whether the voice speaks while the drawing is being made or
+  only after the reasoning reply is done. Narration pacing, multi-step
+  presentations and a client-delegation mode are out of scope until a timing
+  spike has these numbers.
+
 ### Session module (`src/lib/live`, #7)
 
 - `createSession(options, deps)` returns a controller; listeners subscribe
@@ -820,6 +900,7 @@ Tooling choices (decided 2026-11-22, #4):
 | Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5). Component tests (`*.svelte.spec.ts`) run in a second Vitest project with jsdom 29 (jsdom 30+ needs Node 22.22+) and `@testing-library/svelte`, mocking the state modules and `$app/*` (#42) |
 | Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
 | IndexedDB wrapper | `idb` (added in #5) |
+| Diagrams | `mermaid` (added in #136), loaded by dynamic `import()` on the first `draw_mermaid` call only; rendered in the browser at `securityLevel: 'strict'` (§8) |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
 | Code review | CodeRabbit, configured in `.coderabbit.yaml` (#55): chill profile, one automatic review per PR (`auto_incremental_review: false`, #111; the coding agent comments `@coderabbitai review` for a re-review after significant logic changes, see AGENTS.md), path instructions from AGENTS.md and this doc. `docs/` is skipped in reviews for now (this doc is still read as a guideline for all files). Its ESLint tool is off (CodeRabbit runs it without `svelte-kit sync`, so `$app/tsconfig` is missing); Biome and oxc are off as duplicate linters without our config. CI's `npm run lint` is the linter of record, and CodeRabbit sees CI results through its github-checks tool |
 | Styling | Tailwind CSS 4 (`@tailwindcss/vite`) and shadcn-svelte components on Bits UI (#50), replacing plain scoped CSS. The components are copied into `src/lib/components/ui/` (Button, Input, Textarea, Label, NativeSelect, Switch, Card, Badge, Alert) and are ours to edit; two local changes are marked in the files (an Alert `warning` variant, and NativeSelect's `class` sizing its wrapper). They were added from the shadcn-svelte registry source on GitHub with `#lib/...` imports, since the CLI can't resolve aliases with SvelteKit 3's `$app/tsconfig`; to add one, copy it from the registry the same way. Theme tokens (shadcn names plus `warning`) live in `src/app.css`, with the app's blue as `primary`; dark mode still follows the system setting (`prefers-color-scheme`), no theme switch. Selects stay native (`NativeSelect`) for accessibility and optgroups. Icons: `@lucide/svelte`. Scoped `<style>` is kept only where utilities don't fit (rendered markdown in `DraftCard`). ESLint relaxes two rules for `src/lib/components/ui/**` to keep it close to upstream; CodeRabbit skips that folder. `runed` (a Bits UI dependency) is overridden in `package.json` to use our SvelteKit 3 instead of installing SvelteKit 2 for its optional peer |

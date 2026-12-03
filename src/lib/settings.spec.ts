@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '#lib/store/index.ts';
+import { withDefaults } from '#lib/store/types.ts';
 import { apiBaseProblem, missingForSession, normalizeSettings } from './settings.ts';
 import { redactSecret, redactText } from './redact.ts';
 
@@ -17,6 +18,17 @@ describe('normalizeSettings', () => {
 	it('keeps the web search switch as it is', () => {
 		expect(normalizeSettings({ ...DEFAULT_SETTINGS, webSearch: false }).webSearch).toBe(false);
 		expect(normalizeSettings(DEFAULT_SETTINGS).webSearch).toBe(true);
+	});
+});
+
+describe('whiteboard setting (#136)', () => {
+	it('is on by default, also for settings saved before it existed, and survives normalizing', () => {
+		expect(DEFAULT_SETTINGS.whiteboard).toBe(true);
+		const { whiteboard: _, ...saved } = DEFAULT_SETTINGS;
+		void _;
+		expect(withDefaults(saved).whiteboard).toBe(true);
+		expect(withDefaults({ whiteboard: false }).whiteboard).toBe(false);
+		expect(normalizeSettings({ ...DEFAULT_SETTINGS, whiteboard: false }).whiteboard).toBe(false);
 	});
 });
 

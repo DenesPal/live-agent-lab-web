@@ -28,6 +28,8 @@ export interface Settings {
 	apiBase: string;
 	/** Offer OpenAI's built-in `web_search` tool to the reasoning model (#52). */
 	webSearch: boolean;
+	/** Offer the `draw_mermaid` tool and the Whiteboard tab (#136). */
+	whiteboard: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -41,7 +43,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 	conversationLanguage: DEFAULT_LANGUAGE,
 	globalInstructions: '',
 	apiBase: 'https://api.openai.com',
-	webSearch: true
+	webSearch: true,
+	whiteboard: true
 });
 
 export type Speaker = 'user' | 'assistant';
@@ -76,6 +79,8 @@ export interface Project {
 	conversationLanguage?: string;
 	/** Turns web search on or off for this project; unset uses the global setting. */
 	webSearch?: boolean;
+	/** Turns the whiteboard on or off for this project; unset uses the global setting. */
+	whiteboard?: boolean;
 	createdAt: number;
 }
 

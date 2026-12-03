@@ -37,6 +37,16 @@ describe('effectiveSettings', () => {
 		);
 	});
 
+	it('turns the whiteboard on or off per project, else uses the global setting (#136)', () => {
+		expect(effectiveSettings(global, defaultProject()).whiteboard).toBe(true);
+		const off = { ...global, whiteboard: false };
+		expect(effectiveSettings(off, defaultProject()).whiteboard).toBe(false);
+		expect(effectiveSettings(off, { ...defaultProject(), whiteboard: true }).whiteboard).toBe(true);
+		expect(effectiveSettings(global, { ...defaultProject(), whiteboard: false }).whiteboard).toBe(
+			false
+		);
+	});
+
 	it('falls back to the global language when the project has none, and overrides it when set', () => {
 		const hu = { ...global, conversationLanguage: 'Hungarian' };
 		expect(effectiveSettings(hu, defaultProject()).conversationLanguage).toBe('Hungarian');

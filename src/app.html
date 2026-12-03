@@ -4,6 +4,12 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
+		<!-- Nothing the app shows loads an image or font from another site. Mermaid diagrams are model
+			output and could try to (#136): this stops a remote image or CSS url() from sending data out. -->
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="img-src 'self' data: blob:; font-src 'self' data:"
+		/>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

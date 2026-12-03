@@ -282,6 +282,20 @@
 						this.
 					</small>
 				</div>
+				<div class="grid gap-2">
+					<div class="flex items-center gap-3">
+						<Switch
+							id="whiteboard"
+							bind:checked={draft.whiteboard}
+							aria-describedby="whiteboard-help"
+						/>
+						<Label for="whiteboard">Whiteboard</Label>
+					</div>
+					<small id="whiteboard-help" class="text-muted-foreground">
+						Lets the colleague draw diagrams (Mermaid) on a whiteboard next to the conversation. It
+						draws in your browser and costs nothing beyond the tokens. Projects can override this.
+					</small>
+				</div>
 				<CostTotals
 					totals={usageTotals.totals}
 					error={usageTotals.error}
