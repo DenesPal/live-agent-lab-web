@@ -15,6 +15,7 @@ import {
 	StoreError,
 	toPlain,
 	withDefaults,
+	withUiDefaults,
 	DEFAULT_PROJECT_ID,
 	defaultProject,
 	emptyMemory,
@@ -30,6 +31,7 @@ import {
 	type Store,
 	type ToolCall,
 	type TranscriptFragment,
+	type UiPrefs,
 	type UsageTotals
 } from './types';
 import { DEFAULT_PROJECT_INSTRUCTIONS } from '#lib/prompts/default-instructions.ts';
@@ -38,10 +40,11 @@ export const DB_NAME = 'live-agent-lab-web';
 export const DB_VERSION = 8;
 
 const SETTINGS_KEY = 'settings';
+const UI_KEY = 'ui';
 const TOTALS_KEY = 'global';
 
 interface Schema extends DBSchema {
-	kv: { key: string; value: Partial<Settings> };
+	kv: { key: string; value: Partial<Settings> | Partial<UiPrefs> };
 	projects: { key: string; value: Project };
 	memory: { key: string; value: Memory };
 	conversations: {
@@ -206,10 +209,18 @@ export function createIndexedDbStore(name = DB_NAME): IndexedDbStore {
 	return {
 		close: reset,
 		async getSettings() {
-			return withDefaults(await (await db()).get('kv', SETTINGS_KEY));
+			return withDefaults(
+				(await (await db()).get('kv', SETTINGS_KEY)) as Partial<Settings> | undefined
+			);
 		},
 		async saveSettings(s) {
 			await (await db()).put('kv', toPlain(s), SETTINGS_KEY);
+		},
+		async getUiPrefs() {
+			return withUiDefaults((await (await db()).get('kv', UI_KEY)) as Partial<UiPrefs> | undefined);
+		},
+		async saveUiPrefs(prefs) {
+			await (await db()).put('kv', toPlain(prefs), UI_KEY);
 		},
 		async listProjects() {
 			const d = await db();

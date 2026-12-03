@@ -6,6 +6,7 @@ import { createMemoryStore } from './memory';
 import {
 	DEFAULT_PROJECT_ID,
 	DEFAULT_SETTINGS,
+	DEFAULT_UI_PREFS,
 	defaultProject,
 	type Conversation,
 	type IssueCard,
@@ -394,15 +395,29 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 		});
 	});
 
+	it('keeps interface preferences apart from the settings, and defaults them (#158)', async () => {
+		const store = create();
+		expect(await store.getUiPrefs()).toEqual(DEFAULT_UI_PREFS);
+		await store.saveUiPrefs({ sidebarHidden: true });
+		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: true });
+		expect(await store.getSettings()).toEqual(DEFAULT_SETTINGS);
+		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
+		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: true });
+		await store.saveUiPrefs({ sidebarHidden: false });
+		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: false });
+	});
+
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
+		await store.saveUiPrefs({ sidebarHidden: true });
 		await store.saveConversation(conversation('a', 1));
 		await store.saveFragment(fragment('a', 0, 'x'));
 		await store.saveMemory({ scope: 'global', body: 'x', updatedAt: 1 });
 		await store.clearAll();
 		expect((await store.getMemory('global')).body).toBe('');
 		expect(await store.getSettings()).toEqual(DEFAULT_SETTINGS);
+		expect(await store.getUiPrefs()).toEqual(DEFAULT_UI_PREFS);
 		expect(await store.listConversations()).toEqual([]);
 		expect(await store.listFragments('a')).toEqual([]);
 	});

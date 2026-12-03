@@ -64,6 +64,22 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 	serviceTier: ''
 });
 
+/**
+ * Interface preferences of this browser (#158). Unlike `Settings` they are not configuration of
+ * the assistant, and a project never overrides them.
+ */
+export interface UiPrefs {
+	/** The left sidebar is hidden on wide screens. Small screens use a drawer that always starts closed. */
+	sidebarHidden: boolean;
+}
+
+export const DEFAULT_UI_PREFS: Readonly<UiPrefs> = Object.freeze({ sidebarHidden: false });
+
+/** A stored record that is missing, or holds something unexpected, falls back to the defaults. */
+export function withUiDefaults(stored: Partial<UiPrefs> | undefined): UiPrefs {
+	return { sidebarHidden: stored?.sidebarHidden === true };
+}
+
 export type Speaker = 'user' | 'assistant';
 
 /** `'global'` or a project id. */
@@ -327,6 +343,9 @@ export interface TranscriptFragment {
 export interface Store {
 	getSettings(): Promise<Settings>;
 	saveSettings(settings: Settings): Promise<void>;
+	/** Interface preferences of this browser (#158); the defaults when never saved. */
+	getUiPrefs(): Promise<UiPrefs>;
+	saveUiPrefs(prefs: UiPrefs): Promise<void>;
 
 	/** Oldest first. Never empty: creates the default project when there is none. */
 	listProjects(): Promise<Project[]>;

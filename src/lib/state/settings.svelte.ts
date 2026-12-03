@@ -2,6 +2,7 @@
 import { redactText } from '#lib/redact.ts';
 import { missingForSession } from '#lib/settings.ts';
 import { memory } from './memory.svelte.ts';
+import { ui } from './ui.svelte.ts';
 import { DEFAULT_SETTINGS, getStore, type Settings } from '#lib/store/index.ts';
 
 export function errorText(e: unknown): string {
@@ -38,6 +39,7 @@ class SettingsState {
 	async clearAll(): Promise<void> {
 		await getStore().clearAll();
 		memory.forget();
+		ui.forget();
 		this.current = { ...DEFAULT_SETTINGS };
 		this.error = undefined;
 	}
