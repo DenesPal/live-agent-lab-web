@@ -11,9 +11,10 @@ GPT-Live over WebRTC straight from the browser.
   → GitHub issues (#3 M1, #9 M2, #10 M3). Both are git-ignored working notes,
   so a fresh clone won't have them; the GitHub issues are then the plan.
 
-**If you are a reviewer agent**, follow
-[`docs/review-guide.md`](docs/review-guide.md); the workflow below is for
-coding agents.
+**If you are the fresh-context reviewer before the first push** (workflow
+step 4), follow [`docs/review-guide.md`](docs/review-guide.md). Automated PR
+reviewers follow [Code Review Rules](#code-review-rules). The workflow below
+is for coding agents.
 
 ## Workflow
 
@@ -111,6 +112,15 @@ When you hand issues to other agents instead of coding yourself:
   `Co-Authored-By`/`Claude-Session` trailers, "Generated with …" footers or
   session links (`.claude/settings.json` turns it off for Claude Code).
 - When a decision changes, update `docs/architecture.md` in the same PR.
+
+## Code Review Rules
+
+Automated PR reviewers (Codex code review and similar) follow
+[`docs/code-review-rules.md`](docs/code-review-rules.md): what is by design,
+what to treat as P1 and what isn't worth a comment. Don't copy those rules
+here. Before reviewing, read that file; it is part of these rules. The
+fresh-context reviewer before the first push uses
+[`docs/review-guide.md`](docs/review-guide.md) instead.
 
 ## Commands
 
