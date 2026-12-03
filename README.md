@@ -23,6 +23,10 @@ receives:
   any text or images you type or paste into the conversation.
   OpenAI stores the colleague's replies during the session under its usual
   retention.
+  In a project set to client delegation (Project settings, Delegation mode)
+  your browser sends the colleague's requests itself: the same data, plus a
+  window of the voice transcript, with the key, and OpenAI stores those
+  replies too.
 - **Afterwards** (or on the next app open, if a reload cut the conversation
   off): the transcript and memory, to write the summary and update memory.
   That request tells OpenAI not to store the response; its usual

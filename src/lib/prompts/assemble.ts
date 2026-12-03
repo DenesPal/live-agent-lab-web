@@ -49,6 +49,8 @@ export interface DelegationPrompts {
 	voiceTypedInput: string;
 	/** For the backend prompt: the same, from the backend's side. */
 	backendTypedInput: string;
+	/** For the backend prompt: what else the mode changes about how requests reach the backend. */
+	backendContext?: string;
 	/** The `delegation` block of the session config; `instructions` is the backend prompt. */
 	delegation(ctx: PromptContext, instructions: string): JsonObject;
 }
@@ -96,6 +98,7 @@ export function backendPrompt(
 	return join([
 		BACKEND_INTRO,
 		mode.backendTypedInput,
+		mode.backendContext,
 		section(
 			"User's standing instructions",
 			userText('standing_instructions', ctx.settings.globalInstructions)

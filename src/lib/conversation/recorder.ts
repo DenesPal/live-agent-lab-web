@@ -2,7 +2,7 @@
 // from deltas, persists everything through the Store, and ends cleanly on
 // Stop, connection drop or error. UI-independent; the Svelte wrapper mirrors
 // its snapshots into reactive state.
-import type { LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
+import type { BackendEnvelope, LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
 import type {
 	Conversation,
 	JsonValue,
@@ -84,6 +84,8 @@ export interface RecorderDeps {
 	debug?(message: string): void;
 	/** Resolves after `ms` (default: setTimeout); bounds waiting for tools at the end. */
 	sleep?(ms: number): Promise<void>;
+	/** For the Responses requests of client delegation (#138); defaults to the global `fetch`. */
+	fetch?: typeof fetch;
 }
 
 /** How long the end of a conversation waits for local tools still running. */
@@ -206,7 +208,10 @@ export class ConversationRecorder {
 			const delegation = createDelegationMode({
 				conversationId: conversation.id,
 				registry,
+				settings,
 				reasoningModel: settings.reasoningModel,
+				fetch: (input, init) => (this.deps.fetch ?? fetch)(input, init),
+				deliver: (envelope) => this.onBackendEnvelope(envelope),
 				sinceStart: () => this.deps.now() - startedAt,
 				// Only while live: after session.close a result could start a new response.
 				liveSession: () => (this.session?.state === 'live' ? this.session : undefined),
@@ -318,6 +323,7 @@ export class ConversationRecorder {
 	}
 
 	private onEvent(event: LiveEvent) {
+		this.delegation?.handleSessionEvent(event);
 		switch (event.type) {
 			case 'started':
 				if (this.status === 'connecting') {
@@ -362,15 +368,20 @@ export class ConversationRecorder {
 				this.finished = this.onEnded(event.reason, event.detail);
 				break;
 			case 'backendEvent':
-				// Words after the activity line start a new utterance, so the line sits between them.
-				if (this.delegation?.startsActivity(event.envelope)) this.transcript?.closeTurns();
-				this.delegation?.handleBackendEvent(event.envelope);
-				this.farewell?.backendEvent(event.envelope.eventType);
-				// An issue created through GitHub turns its draft card into a link; one created
-				// without a draft, and one the model reads, go to the issue cards.
-				if (!this.drafts?.observe(event.envelope)) this.issues?.observe(event.envelope);
+				this.onBackendEnvelope(event.envelope);
 				break;
 		}
+	}
+
+	/** A backend event, from the session or made by the delegation mode itself (#138). */
+	private onBackendEnvelope(envelope: BackendEnvelope) {
+		// Words after the activity line start a new utterance, so the line sits between them.
+		if (this.delegation?.startsActivity(envelope)) this.transcript?.closeTurns();
+		this.delegation?.handleBackendEvent(envelope);
+		this.farewell?.backendEvent(envelope.eventType);
+		// An issue created through GitHub turns its draft card into a link; one created
+		// without a draft, and one the model reads, go to the issue cards.
+		if (!this.drafts?.observe(envelope)) this.issues?.observe(envelope);
 	}
 
 	/**

@@ -297,6 +297,39 @@
 						can override this.
 					</small>
 				</div>
+				<div class="grid gap-2">
+					<Label for="delegation-mode">Delegation mode</Label>
+					<NativeSelect.Root
+						id="delegation-mode"
+						class="w-full"
+						bind:value={draft.delegationMode}
+						aria-describedby="delegation-mode-help"
+					>
+						<NativeSelect.Option value="responses">Responses (default)</NativeSelect.Option>
+						<NativeSelect.Option value="client">Client</NativeSelect.Option>
+					</NativeSelect.Root>
+					<small id="delegation-mode-help" class="text-muted-foreground">
+						Who runs the reasoning model's work. Responses: GPT-Live calls it itself. Client: the
+						app gives it the recent transcript and runs its tool loop in your browser, and the voice
+						only gets a short summary of the answer. Projects can override this, and a change
+						affects new conversations only.
+					</small>
+				</div>
+				<div class="grid gap-2">
+					<div class="flex items-center gap-3">
+						<Switch
+							id="service-tier"
+							checked={draft.serviceTier === 'priority'}
+							onCheckedChange={(on) => (draft.serviceTier = on ? 'priority' : '')}
+							aria-describedby="service-tier-help"
+						/>
+						<Label for="service-tier">Priority processing</Label>
+					</div>
+					<small id="service-tier-help" class="text-muted-foreground">
+						Asks OpenAI to run the reasoning model's requests with priority for lower latency. It
+						costs more per token, and the cost estimate here doesn't include the surcharge.
+					</small>
+				</div>
 				<CostTotals
 					totals={usageTotals.totals}
 					error={usageTotals.error}

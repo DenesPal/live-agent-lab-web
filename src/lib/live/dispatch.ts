@@ -19,6 +19,11 @@ export function deltaText(ev: JsonObject): string {
 	return str(ev.delta) ?? str(ev.text) ?? str(ev.content) ?? '';
 }
 
+/** A finite, non-negative number field (timestamps in milliseconds), else undefined. */
+function ms(v: JsonValue | undefined): number | undefined {
+	return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
 function errorFields(ev: JsonObject): { message: string; code?: string } {
 	const err = isObject(ev.error) ? ev.error : ev;
 	return {
@@ -33,6 +38,10 @@ const KNOWN = new Set([
 	'session.input_transcript.delta',
 	'session.output_transcript.delta',
 	'session.closed',
+	'session.delegation.created',
+	// The acknowledgements of the app's own `session.commentary.append` / `session.thinking.append`.
+	'session.commentary.appended',
+	'session.thinking.appended',
 	'response.event',
 	'error'
 ]);
@@ -101,7 +110,35 @@ export function createDispatcher(logger: Logger): Dispatcher {
 					const text = deltaText(ev);
 					if (!text) return [];
 					const speaker = type === 'session.input_transcript.delta' ? 'user' : 'assistant';
-					return [{ type: 'transcriptDelta', speaker, text }];
+					const startMs = ms(ev.start_ms);
+					const endMs = ms(ev.end_ms);
+					return [
+						{
+							type: 'transcriptDelta',
+							speaker,
+							text,
+							...(startMs !== undefined && { startMs }),
+							...(endMs !== undefined && { endMs })
+						}
+					];
+				}
+				case 'session.delegation.created': {
+					const delegation = isObject(ev.delegation) ? ev.delegation : undefined;
+					const id = str(delegation?.id);
+					if (!id) {
+						warnOnce('delegation', 'ignored session.delegation.created without a delegation id');
+						return [];
+					}
+					const offsetMs = ms(ev.offset_ms);
+					const target = str(delegation?.target);
+					return [
+						{
+							type: 'delegation',
+							id,
+							...(offsetMs !== undefined && { offsetMs }),
+							...(target && { target })
+						}
+					];
 				}
 				case 'session.closed': {
 					const session = isObject(ev.session) ? ev.session : undefined;

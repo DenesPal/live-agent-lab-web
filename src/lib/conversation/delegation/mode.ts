@@ -4,6 +4,7 @@
 // session (`src/lib/live`), transcript, store, memory, stop hook, drafts and issue cards.
 import type {
 	BackendEnvelope,
+	LiveEvent,
 	LiveSession,
 	LiveSessionConfig,
 	SendMessageResult,
@@ -12,14 +13,23 @@ import type {
 import type { PromptContext } from '#lib/prompts/assemble.ts';
 import type { SentFile, SentImage } from '#lib/tools/user-input.ts';
 import type { ToolRegistry } from '#lib/tools/registry.ts';
-import type { TokenUsage, ToolCall } from '#lib/store/index.ts';
+import type { Settings, TokenUsage, ToolCall } from '#lib/store/index.ts';
 
 /** What a mode needs from the conversation it serves. */
 export interface DelegationDeps {
 	conversationId: string;
 	registry: ToolRegistry;
+	/** The conversation's effective settings (project overrides applied): they pick the mode and its backend. */
+	settings: Settings;
 	/** Names the model in usage when a reply doesn't. */
 	reasoningModel: string;
+	/** For the modes that call the Responses API themselves (client delegation, #138). */
+	fetch: typeof fetch;
+	/**
+	 * Feeds a backend event the mode made itself through the path an event from the session takes
+	 * (activity lines, draft and issue cards, the goodbye): `handleBackendEvent` sees it too.
+	 */
+	deliver(envelope: BackendEnvelope): void;
 	/** Milliseconds since the conversation started. */
 	sinceStart(): number;
 	/** The session while it is live, else undefined: nothing is sent once it has closed. */
@@ -45,6 +55,8 @@ export interface DelegationMode {
 	startsActivity(envelope: BackendEnvelope): boolean;
 	/** Handles a backend event: tool calls and their results, usage, and pacing of typed input. */
 	handleBackendEvent(envelope: BackendEnvelope): void;
+	/** Sees every event of the session first: client delegation reads transcript deltas and requests here. */
+	handleSessionEvent(event: LiveEvent): void;
 	/** A non-fatal error on the session. */
 	sessionError(): void;
 	/** The session ended: stop waiting for anything. */

@@ -1,9 +1,9 @@
 // Pure helpers around Settings. UI-independent and unit-tested.
 import { DEFAULT_LANGUAGE } from '#lib/languages.ts';
-import type { Settings } from '#lib/store/index.ts';
+import { withValidChoices, type Settings } from '#lib/store/index.ts';
 
 /** Settings fields that hold text. */
-type TextKey = { [K in keyof Settings]: Settings[K] extends string ? K : never }[keyof Settings];
+type TextKey = { [K in keyof Settings]: string extends Settings[K] ? K : never }[keyof Settings];
 
 /**
  * Trims every text field, drops trailing slashes from the API base and falls back to the
@@ -17,7 +17,7 @@ export function normalizeSettings(s: Settings): Settings {
 	}
 	out.apiBase = out.apiBase.replace(/\/+$/, '');
 	if (!out.conversationLanguage) out.conversationLanguage = DEFAULT_LANGUAGE;
-	return out;
+	return withValidChoices(out);
 }
 
 /** What is still missing before a session can start; empty when ready. */

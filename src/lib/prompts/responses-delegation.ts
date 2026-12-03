@@ -6,6 +6,8 @@ import { BACKEND_TYPED_INPUT, VOICE_TYPED_INPUT } from './typed-input';
 
 function delegation(ctx: PromptContext, instructions: string): JsonObject {
 	const responses: JsonObject = { model: ctx.settings.reasoningModel, instructions };
+	// Left out unless chosen, so the session config is unchanged by default (#138).
+	if (ctx.settings.serviceTier) responses.service_tier = ctx.settings.serviceTier;
 	// The spike always sent tools; with none, leave the tool fields out rather than send `[]`.
 	if (ctx.tools.length > 0) {
 		responses.tools = ctx.tools.map((t) => t.definition);

@@ -4,6 +4,7 @@ import { assembleSessionConfig, type PromptContext } from '#lib/prompts/assemble
 import { EMPTY_REGISTRY } from '#lib/tools/registry.ts';
 import { DEFAULT_SETTINGS, defaultProject } from '#lib/store/index.ts';
 import { createDelegationMode, type DelegationDeps } from './index';
+import { ClientDelegation } from './client-delegation';
 import { ResponsesDelegation } from './responses-delegation';
 
 const ctx: PromptContext = {
@@ -14,13 +15,16 @@ const ctx: PromptContext = {
 	tools: []
 };
 
-function setup(session?: Partial<LiveSession>) {
+function setup(session?: Partial<LiveSession>, settings = DEFAULT_SETTINGS) {
 	const resultSent = vi.fn();
 	const onUsage = vi.fn();
 	const deps: DelegationDeps = {
 		conversationId: 'c1',
 		registry: EMPTY_REGISTRY,
+		settings,
 		reasoningModel: 'reasoner-x',
+		fetch: () => Promise.reject(new Error('not used')),
+		deliver: () => {},
 		sinceStart: () => 0,
 		liveSession: () => session as LiveSession | undefined,
 		resultSent,
@@ -44,6 +48,63 @@ describe('createDelegationMode', () => {
 
 	it('builds the session config the prompts module builds', () => {
 		expect(setup().mode.sessionConfig(ctx)).toEqual(assembleSessionConfig(ctx));
+	});
+
+	it('returns the Client mode when the conversation’s settings say so (#138)', () => {
+		const client = setup(undefined, { ...DEFAULT_SETTINGS, delegationMode: 'client' });
+		expect(client.mode).toBeInstanceOf(ClientDelegation);
+		expect(
+			setup(undefined, { ...DEFAULT_SETTINGS, delegationMode: 'responses' }).mode
+		).toBeInstanceOf(ResponsesDelegation);
+	});
+});
+
+describe('client session config (#138)', () => {
+	const saveMemory = {
+		definition: { type: 'function', name: 'save_memory' },
+		voiceHint: 'save_memory: "remember that…"',
+		backendHint: 'save_memory: one short statement per call.'
+	};
+	const client = { ...DEFAULT_SETTINGS, delegationMode: 'client' as const };
+	const withTools = {
+		...ctx,
+		settings: { ...client, voice: 'marin', reasoningModel: 'reasoner-x' },
+		project: { ...ctx.project, name: 'Beta', instructions: 'We ship on Fridays.' },
+		tools: [saveMemory]
+	};
+
+	it('is a client delegation with no backend of its own (snapshot)', () => {
+		const config = setup(undefined, client).mode.sessionConfig(withTools);
+		expect(config.delegation).toEqual({ type: 'client' });
+		expect(config).toMatchSnapshot();
+	});
+
+	it('has a backend prompt that explains the transcript it will get (snapshot)', () => {
+		const mode = setup(undefined, client).mode as ClientDelegation;
+		mode.sessionConfig(withTools);
+		expect((mode as unknown as { instructions: string }).instructions).toMatchSnapshot();
+	});
+
+	it('tells the voice model the same things as in Responses mode, and the backend how requests arrive', () => {
+		const responses = assembleSessionConfig(withTools);
+		const config = setup(undefined, client).mode.sessionConfig(withTools);
+		expect(config.instructions).toBe(responses.instructions);
+		expect(config.audio).toEqual(responses.audio);
+	});
+
+	it('Responses mode asks for a service tier only when one is set', () => {
+		const tier = {
+			...withTools,
+			settings: { ...withTools.settings, serviceTier: 'priority' as const }
+		};
+		const delegation = assembleSessionConfig(tier).delegation as {
+			responses: Record<string, unknown>;
+		};
+		expect(delegation.responses.service_tier).toBe('priority');
+		const none = assembleSessionConfig(withTools).delegation as {
+			responses: Record<string, unknown>;
+		};
+		expect(none.responses).not.toHaveProperty('service_tier');
 	});
 });
 
