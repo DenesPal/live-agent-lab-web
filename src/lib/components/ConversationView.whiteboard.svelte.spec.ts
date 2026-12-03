@@ -36,6 +36,9 @@ const tab = (name: string) => screen.queryByRole('tab', { name: new RegExp(name)
 
 beforeEach(() => vi.restoreAllMocks());
 
+const drawn = (root: ParentNode) =>
+	decodeURIComponent(root.querySelector('.diagram img')?.getAttribute('src') ?? '');
+
 describe('ConversationView whiteboard tab (#136)', () => {
 	it('has no tabs until the first successful draw', async () => {
 		const view = render(ConversationView, { fragments: [], toolCalls: [other], live: true });
@@ -63,9 +66,7 @@ describe('ConversationView whiteboard tab (#136)', () => {
 		});
 		expect(tab('Whiteboard')?.getAttribute('aria-selected')).toBe('true');
 		expect(tab('Work')?.getAttribute('aria-selected')).toBe('false');
-		await waitFor(() =>
-			expect(view.container.querySelector('.diagram')?.textContent).toContain('A --> B')
-		);
+		await waitFor(() => expect(drawn(view.container)).toContain('A --> B'));
 		expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(
 			'The whiteboard has a new diagram (1).'
 		);
@@ -121,10 +122,8 @@ describe('ConversationView whiteboard tab (#136)', () => {
 		expect(tab('Whiteboard')?.textContent).toContain('(updated)');
 		await fireEvent.click(tab('Whiteboard')!);
 		expect(tab('Whiteboard')?.textContent).not.toContain('(updated)');
-		await waitFor(() =>
-			expect(view.container.querySelector('.diagram')?.textContent).toContain('Second')
-		);
-		expect(view.container.querySelector('.diagram')?.textContent).not.toContain('First');
+		await waitFor(() => expect(drawn(view.container)).toContain('Second'));
+		expect(drawn(view.container)).not.toContain('First');
 	});
 
 	it('shows the last diagram of a past conversation, opened on the work', async () => {
@@ -138,9 +137,7 @@ describe('ConversationView whiteboard tab (#136)', () => {
 		});
 		expect(tab('Work')?.getAttribute('aria-selected')).toBe('true');
 		await fireEvent.click(tab('Whiteboard')!);
-		await waitFor(() =>
-			expect(view.container.querySelector('.diagram')?.textContent).toContain('Second')
-		);
+		await waitFor(() => expect(drawn(view.container)).toContain('Second'));
 	});
 
 	it('goes back to the work when a new conversation starts in the same view', async () => {

@@ -15,6 +15,18 @@
 	let svg = $state('');
 	let error = $state('');
 	let drawing = $state(true);
+	/** The SVG as an image source. */
+	const imageUrl = (markup: string) =>
+		`data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+	/** The natural size `sanitizeSvg` put on the SVG (an image needs it to be sized). */
+	function size(markup: string): { width?: number; height?: number } {
+		const width = /<svg[^>]*\swidth="(\d+)"/.exec(markup)?.[1];
+		const height = /<svg[^>]*\sheight="(\d+)"/.exec(markup)?.[1];
+		return {
+			width: width ? Number(width) : undefined,
+			height: height ? Number(height) : undefined
+		};
+	}
 	/** Only the newest draw may update the board. */
 	let latest = 0;
 
@@ -65,11 +77,16 @@
 		</p>
 	{/if}
 	{#if svg}
-		<div
-			class="diagram bg-card flex shrink-0 overflow-auto rounded-lg border p-4 [&>svg]:mx-auto [&>svg]:shrink-0"
-		>
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -- the SVG comes from Mermaid at securityLevel "strict", which sanitises the model's text (#lib/whiteboard/mermaid.ts) -->
-			{@html svg}
+		<!-- An image, not inline HTML: the browser draws it without running scripts, loading anything
+			or letting it touch the page, whatever the SVG holds. The text is in the source below. -->
+		<div class="diagram bg-card flex shrink-0 overflow-auto rounded-lg border p-4">
+			<img
+				src={imageUrl(svg)}
+				alt="Diagram drawn on the whiteboard. Its Mermaid source is listed below."
+				width={size(svg).width}
+				height={size(svg).height}
+				class="mx-auto max-w-none shrink-0"
+			/>
 		</div>
 	{:else if drawing}
 		<p class="text-muted-foreground text-sm" role="status">Drawing the diagram…</p>
