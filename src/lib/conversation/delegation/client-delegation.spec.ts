@@ -264,6 +264,52 @@ describe('ClientDelegation: the tool loop', () => {
 		expect(speech(t.sent).map((e) => e.delegation_id)).toEqual(['item_1', 'item_2']);
 	});
 
+	it('does not run the function calls of a failed response', async () => {
+		const t = setup([
+			reply('r1', [call('save_memory', 'c1', '{"scope":"project","text":"x"}')], {
+				status: 'failed',
+				error: { message: 'Overloaded' }
+			})
+		]);
+		runMemory.mockClear();
+		t.say('user', 'Remember x', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(runMemory).not.toHaveBeenCalled();
+		expect(JSON.stringify(speech(t.sent)[0].content)).toContain('Overloaded');
+		expect(t.mode.backendUsage()).toHaveLength(1);
+	});
+
+	it('sends typed input of a failed run with the next one, and keeps the voice result short', async () => {
+		const long = 'x'.repeat(2000);
+		const t = setup([
+			new Response(JSON.stringify({ error: { message: long } }), { status: 500 }),
+			reply('r2', [message(`${'日本語'.repeat(500)}`)])
+		]);
+		t.mode.sendUserInput({ text: 'the log line', images: [] });
+		await t.idle();
+		const failure = JSON.stringify(speech(t.sent)[0].content);
+		expect(failure.length).toBeLessThan(500);
+		t.say('user', 'Try again', 0, 500);
+		t.delegate('item_2', 600);
+		await t.idle();
+		expect(JSON.stringify(t.bodies[1].input)).toContain('the log line');
+		const spoken = speech(t.sent)[1].content as string;
+		expect(new TextEncoder().encode(spoken).length).toBeLessThanOrEqual(1500);
+	});
+
+	it('sends speech whose transcript trailed the window to the next request', async () => {
+		const t = setup([reply('r1', [message('One.')]), reply('r2', [message('Two.')])]);
+		t.say('user', 'Read issue 5', 0, 1200);
+		t.say('assistant', 'On it.', 2100, 2600);
+		t.delegate('item_1', 2000);
+		await t.idle();
+		t.say('user', ' and issue 6', 1500, 2000);
+		t.delegate('item_2', 3000);
+		await t.idle();
+		expect(JSON.stringify(t.bodies[1].input)).toContain('and issue 6');
+	});
+
 	it('starts over from the transcript when the chained response is gone', async () => {
 		const gone = new Response(
 			JSON.stringify({

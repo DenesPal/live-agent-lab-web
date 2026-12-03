@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { speakableLead } from './speakable';
+import { clipBytes, speakableLead } from './speakable';
 
 describe('speakableLead', () => {
 	it('takes the first paragraph as plain text and notes that more follows', () => {
@@ -38,5 +38,15 @@ describe('speakableLead', () => {
 
 	it('is empty for an empty answer', () => {
 		expect(speakableLead('  \n\n ')).toEqual({ lead: '', more: false });
+	});
+});
+
+describe('clipBytes', () => {
+	it('leaves short text alone and cuts long text by UTF-8 bytes on a character boundary', () => {
+		expect(clipBytes('short', 100)).toBe('short');
+		const cjk = clipBytes('日本語'.repeat(400), 1500);
+		expect(new TextEncoder().encode(cjk).length).toBeLessThanOrEqual(1500);
+		expect(cjk.endsWith('…')).toBe(true);
+		expect(cjk).not.toContain('\uFFFD');
 	});
 });

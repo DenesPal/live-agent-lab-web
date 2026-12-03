@@ -39,7 +39,7 @@ import {
 	responseFailure,
 	type ResponsesTransport
 } from './responses-api';
-import { speakableLead } from './speakable';
+import { clipBytes, speakableLead } from './speakable';
 import { TimedTranscript } from './transcript-window';
 import { UsageCounter } from './usage-counter';
 
@@ -51,6 +51,9 @@ export const MAX_ROUNDS = 12;
  * new has come for `QUIET`, and for `MAX` at the longest. ❓ Not measured against the live API.
  */
 export const SETTLE = { slackMs: 1000, quietMs: 300, maxMs: 1500, stepMs: 100 };
+
+/** Most characters of an error shown to the voice model. */
+const REASON_LIMIT = 300;
 
 const WEB_SEARCH_SOURCES = 'web_search_call.action.sources';
 
@@ -71,8 +74,10 @@ export class ClientDelegation implements DelegationMode {
 
 	/** The last response that ended a run with an answer: the next run continues from it. */
 	private chain: string | undefined;
-	/** End of the transcript the backend has seen (the last answered run's window). */
-	private seenMs = -1;
+	/** Newest transcript delta the backend has seen (the last answered run's window). */
+	private seenSeq = -1;
+	/** Typed input of a failed run, sent with the next one: the failed request never reached the chain. */
+	private carried: JsonObject[] = [];
 
 	/** Typed input and requests waiting for the next run. */
 	private pendingItems: JsonObject[] = [];
@@ -196,7 +201,7 @@ export class ClientDelegation implements DelegationMode {
 
 	private async run(): Promise<void> {
 		const ids = this.pendingDelegations.splice(0);
-		const items = this.pendingItems.splice(0);
+		const items = [...this.carried.splice(0), ...this.pendingItems.splice(0)];
 		const requestAtMs = this.requestAtMs;
 		this.requestAtMs = undefined;
 		// Typed input answers without a delegation of its own: general session context.
@@ -212,9 +217,10 @@ export class ClientDelegation implements DelegationMode {
 			this.tell('commentary', target, this.spoken(answer));
 		} catch (e) {
 			if (this.ended) return;
-			const reason = e instanceof BackendError ? e.message : errorText(e);
+			this.carried = items;
+			const reason = (e instanceof BackendError ? e.message : errorText(e)).slice(0, REASON_LIMIT);
 			this.tracker.recordFailure(`client-request-${run}`, 'Reasoning model request failed', reason);
-			this.tell('commentary', target, FAILED_SPOKEN(reason));
+			this.tell('commentary', target, clipBytes(FAILED_SPOKEN(reason)));
 		}
 	}
 
@@ -251,16 +257,16 @@ export class ClientDelegation implements DelegationMode {
 			apiKey: this.deps.settings.openaiKey,
 			signal: this.abort.signal
 		};
-		const firstInput = (afterMs: number) => {
-			const window = this.transcript.window({ afterMs, requestAtMs });
+		const firstInput = (afterSeq: number) => {
+			const window = this.transcript.window({ afterSeq, requestAtMs });
 			const text = window.text ?? (typed.length === 0 ? WINDOW_EMPTY : undefined);
 			const input: JsonObject[] = text
 				? [{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }]
 				: [];
-			return { input: [...input, ...typed], through: window.throughMs };
+			return { input: [...input, ...typed], through: window.throughSeq };
 		};
 
-		let first = firstInput(this.seenMs);
+		let first = firstInput(this.seenSeq);
 		let input = first.input;
 		let previous = this.chain;
 		for (let round = 1; round <= MAX_ROUNDS; round++) {
@@ -272,7 +278,7 @@ export class ClientDelegation implements DelegationMode {
 				// The stored chain is gone (expired, or another project's key): start over from the transcript.
 				if (round === 1 && previous && e instanceof BackendError && lostChain(e)) {
 					this.chain = undefined;
-					this.seenMs = -1;
+					this.seenSeq = -1;
 					first = firstInput(-1);
 					input = first.input;
 					previous = undefined;
@@ -281,13 +287,17 @@ export class ClientDelegation implements DelegationMode {
 				}
 				throw e;
 			}
-			const calls = this.deliverOutput(response);
 			const failure = responseFailure(response);
-			if (failure) throw new BackendError(failure);
+			if (failure) {
+				// Only its usage: a failed response's function calls must not run.
+				this.deliver('response.failed', { response });
+				throw new BackendError(failure);
+			}
+			const calls = this.deliverOutput(response);
 			if (calls.length === 0) {
 				// The run ended with an answer: the next one continues from here and sends only newer speech.
 				this.chain = str(response.id) ?? this.chain;
-				this.seenMs = Math.max(this.seenMs, first.through);
+				this.seenSeq = Math.max(this.seenSeq, first.through);
 				return answerText(response);
 			}
 			previous = str(response.id);
@@ -378,7 +388,7 @@ export class ClientDelegation implements DelegationMode {
 	private spoken(answer: string): string {
 		const { lead, more } = speakableLead(answer);
 		if (!lead) return NO_ANSWER_SPOKEN;
-		return more ? `${lead} ${MORE_ON_SCREEN}` : lead;
+		return clipBytes(more ? `${lead} ${MORE_ON_SCREEN}` : lead);
 	}
 
 	/** `session.commentary.append` (say it) or `session.thinking.append` (know it) for a delegation. */

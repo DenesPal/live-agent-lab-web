@@ -52,3 +52,21 @@ export function speakableLead(answer: string, limit: number = SPOKEN_LIMIT): Spo
 	const cutOff = plain(paragraphs[0]).length > lead.length;
 	return { lead, more: paragraphs.length > 1 || cutOff };
 }
+
+/** Most UTF-8 bytes of one spoken result: about 500 tokens even for scripts that use a token per character. */
+export const SPOKEN_BYTES = 1500;
+
+/** `text` cut to at most `max` UTF-8 bytes, on a character boundary. */
+export function clipBytes(text: string, max: number = SPOKEN_BYTES): string {
+	const encoder = new TextEncoder();
+	if (encoder.encode(text).length <= max) return text;
+	let out = '';
+	let used = 0;
+	for (const ch of text) {
+		const size = encoder.encode(ch).length;
+		if (used + size > max - 3) break;
+		out += ch;
+		used += size;
+	}
+	return `${out.trimEnd()}…`;
+}

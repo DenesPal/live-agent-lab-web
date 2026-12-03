@@ -954,7 +954,8 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   backend prompt (`CLIENT_BACKEND_CONTEXT`) says how to read it.
 - **Store decision: chained and stored.** Each request uses `store: true` and
   `previous_response_id` of the last run that ended with an answer, and the transcript
-  message holds only the speech since the previous request. Alternative: `store: false`
+  message holds only the speech that arrived since the previous request (told apart by
+  arrival, not time, since a transcript can trail words already sent). Alternative: `store: false`
   and a fresh request with the window each time. Chosen because the backend's own earlier
   tool calls and answers are what later requests lean on (draft bodies it must create after
   "yes", an issue it read), and the voice transcript only holds the spoken summary of them;

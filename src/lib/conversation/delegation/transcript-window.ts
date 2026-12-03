@@ -13,6 +13,8 @@ import {
 } from '#lib/prompts/client-delegation.ts';
 
 export interface TimedDelta {
+	/** Arrival number, never reused: what a window already sent is told apart by this, not by time. */
+	seq: number;
 	speaker: Speaker;
 	text: string;
 	/** On the session's timeline, in milliseconds. */
@@ -28,8 +30,11 @@ export const WINDOW_TURNS = 16;
 export const WINDOW_CHARS = 6000;
 
 export interface WindowOptions {
-	/** Only deltas that start after this (the end of what the backend already got); default all. */
-	afterMs?: number;
+	/**
+	 * Only deltas that arrived after this one (the newest the backend already got). By arrival, not
+	 * time: a delta whose transcript trails can start earlier than words already sent.
+	 */
+	afterSeq?: number;
 	/** Where the voice model handed the request over: marked where speech after it begins. */
 	requestAtMs?: number;
 	maxTurns?: number;
@@ -39,8 +44,8 @@ export interface WindowOptions {
 export interface TranscriptWindow {
 	/** The backend's user message, or undefined when there is no new speech. */
 	text: string | undefined;
-	/** End of the newest delta the window covers, even when the bound left some out. */
-	throughMs: number;
+	/** Arrival number of the newest delta the window covers, even when the bound left some out. */
+	throughSeq: number;
 }
 
 type Turn =
@@ -58,9 +63,9 @@ export class TimedTranscript {
 	add(speaker: Speaker, text: string, startMs?: number, endMs?: number): void {
 		const start = startMs ?? this.nextOrder;
 		const end = Math.max(start, endMs ?? start);
-		this.nextOrder = Math.max(this.nextOrder, end);
-		this.count++;
-		this.deltas.push({ speaker, text, startMs: start, endMs: end });
+		// Strictly increasing, so deltas without timestamps still sort in arrival order.
+		this.nextOrder = Math.max(this.nextOrder, end) + 1;
+		this.deltas.push({ seq: this.count++, speaker, text, startMs: start, endMs: end });
 		if (this.deltas.length > MAX_DELTAS) this.deltas.splice(0, this.deltas.length - MAX_DELTAS);
 	}
 
@@ -72,15 +77,13 @@ export class TimedTranscript {
 	}
 
 	window(options: WindowOptions = {}): TranscriptWindow {
-		const after = options.afterMs ?? -1;
+		const after = options.afterSeq ?? -1;
 		// By start time, arrival order for ties: the two speakers' deltas arrive on separate events.
 		const fresh = this.deltas
-			.map((d, i) => ({ d, i }))
-			.filter(({ d }) => d.startMs > after)
-			.sort((a, b) => a.d.startMs - b.d.startMs || a.i - b.i)
-			.map(({ d }) => d);
-		if (fresh.length === 0) return { text: undefined, throughMs: after };
-		const throughMs = Math.max(...fresh.map((d) => d.endMs));
+			.filter((d) => d.seq > after)
+			.sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);
+		if (fresh.length === 0) return { text: undefined, throughSeq: after };
+		const throughSeq = Math.max(...fresh.map((d) => d.seq));
 
 		const turns: Turn[] = [];
 		let voiceEnd = -Infinity;
@@ -101,7 +104,7 @@ export class TimedTranscript {
 			}
 			if (d.speaker === 'assistant') voiceEnd = Math.max(voiceEnd, d.endMs);
 		}
-		return { text: render(turns, options), throughMs };
+		return { text: render(turns, options), throughSeq };
 	}
 }
 
@@ -135,7 +138,7 @@ function render(turns: Turn[], options: WindowOptions): string | undefined {
 		WINDOW_INTRO,
 		'<voice_transcript>',
 		...(dropped ? [WINDOW_CUT] : []),
-		...kept.map((l) => l.replaceAll('</voice_transcript>', '<\\/voice_transcript>')),
+		...kept.map((l) => l.replace(/<\/(\s*voice_transcript\s*>)/gi, '<\\/$1')),
 		'</voice_transcript>'
 	].join('\n');
 }
