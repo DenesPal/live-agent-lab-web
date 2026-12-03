@@ -9,8 +9,10 @@ set -eu
 if [ "$(stat -c %u node_modules)" != "$(id -u)" ] ||
 	{ [ -e .svelte-kit ] && [ ! -w .svelte-kit ]; }; then
 	echo "dev-entrypoint: node_modules or .svelte-kit belongs to another user" >&2
-	echo "(the container UID changed). Reset them, then start again:" >&2
+	echo "(the container UID changed, or UID/GID weren't passed: bash doesn't" >&2
+	echo "export UID). Reset them, then start with your IDs:" >&2
 	echo "  docker compose down -v && sudo rm -rf .svelte-kit" >&2
+	echo "  env UID=\$(id -u) GID=\$(id -g) docker compose up --build" >&2
 	exit 1
 fi
 
@@ -24,6 +26,8 @@ if [ ! -w . ]; then
 	exit 1
 fi
 
-dev-install.sh
+# The dev server script installs by itself, and keeps running when the install
+# fails (out-of-sync files), so leave it to that.
+[ "${1:-}" = dev-server.sh ] || dev-install.sh
 
 exec "$@"

@@ -11,9 +11,10 @@ stamp=node_modules/.install-stamp
 want="$(cat package.json package-lock.json | sha256sum | cut -d' ' -f1) $(node -v) $(uname -m)"
 
 # `docker compose run` next to `up` shares the volume; install one at a time.
-# The lock lives next to the stamp, so it's gone with a failed install's wipe.
+# Lock the directory itself: `npm ci` empties node_modules, which would delete a
+# lock file kept inside it, but it can't remove the volume's mount point.
 mkdir -p node_modules
-exec 9>node_modules/.install-lock
+exec 9<node_modules
 flock 9
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ]; then
 	echo "dev-install: dependencies changed, running npm ci"

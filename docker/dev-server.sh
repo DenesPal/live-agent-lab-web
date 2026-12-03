@@ -50,7 +50,9 @@ trap 'stop_server; exit 0' INT TERM
 
 while :; do
 	started=$(fingerprint)
-	if ! dev-install.sh; then
+	# In the background, so a signal during the install is handled at once.
+	dev-install.sh &
+	if ! wait $!; then
 		echo "dev-server: npm ci failed (package.json and package-lock.json out of sync?)." >&2
 		echo "dev-server: waiting for the next change to either file." >&2
 		while [ "$(fingerprint)" = "$started" ]; do nap "$POLL_SECONDS"; done

@@ -166,8 +166,10 @@ env UID=$(id -u) GID=$(id -g) docker compose up --build   # http://localhost:517
   stops the dev server, runs `npm ci` and starts it again, without a
   container restart; reload the browser once the log shows the server is
   back. If `npm ci` fails (the two files out of sync), the container logs it
-  and waits for the next change to either file. There is no in-app "new
-  version" notice.
+  and waits for the next change to either file. Dependencies the dev server
+  finds only while running (a lazily imported package) can leave a page that
+  was already open with a failed module request until you reload it. There is
+  no in-app "new version" notice.
 - **Your user and group IDs (Linux).** The container user's UID/GID must match
   yours, so the `.svelte-kit/` folder the dev server writes into the checkout
   is yours. Compose reads `UID` and `GID`, but bash doesn't export `UID` (and
