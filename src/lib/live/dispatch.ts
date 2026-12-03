@@ -39,6 +39,9 @@ const KNOWN = new Set([
 	'session.output_transcript.delta',
 	'session.closed',
 	'session.delegation.created',
+	// The acknowledgements of the app's own `session.commentary.append` / `session.thinking.append`.
+	'session.commentary.appended',
+	'session.thinking.appended',
 	'response.event',
 	'error'
 ]);

@@ -436,7 +436,8 @@ yet; ✅ marks only what the real session log below already shows.
   the app uses it only to tell a delegation that a newer one covers it.
   `session.instructions.append` is for redirecting the conversation (not used). Several
   appends may share one id. Acknowledgements: `session.commentary.appended`,
-  `session.thinking.appended`, with `client_event_id` (the app doesn't read them yet). A
+  `session.thinking.appended`, with `client_event_id` and `start_ms`/`end_ms` (seen live, 2026-12-03; the
+  app knows them but doesn't read them). A
   non-null `delegation_id` must be a known client delegation. ❓ Whether commentary with
   `delegation_id: null` is spoken, which typed input relies on.
 - 💎 Typed text and images need no event to GPT-Live: they go to the backend the app runs.

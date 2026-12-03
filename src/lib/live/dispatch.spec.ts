@@ -69,6 +69,16 @@ describe('dispatcher', () => {
 		expect(logger.lines.filter((l) => l.includes('without a delegation id'))).toHaveLength(1);
 	});
 
+	it('knows the acknowledgements of commentary and thinking appends and ignores them', () => {
+		const { d, logger } = setup();
+		for (const type of ['session.commentary.appended', 'session.thinking.appended']) {
+			expect(
+				d.dispatch(msg({ type, start_ms: 40400, end_ms: 40600, client_event_id: 'e' }))
+			).toEqual([]);
+		}
+		expect(logger.lines.some((l) => l.includes('unknown event type'))).toBe(false);
+	});
+
 	it('reads the delta text from delta, then text, then content', () => {
 		expect(deltaText({ delta: 'a', text: 'b', content: 'c' })).toBe('a');
 		expect(deltaText({ text: 'b', content: 'c' })).toBe('b');
