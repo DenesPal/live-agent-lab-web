@@ -963,7 +963,9 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   Responses mode does (the session's responses are `store: true` and chained), so the two
   modes compare fairly, and the stored prefix is what the prompt cache reuses. Costs: OpenAI
   stores these replies (the README's note covers it) and a request can only continue from a
-  finished answer, so a failed run leaves the chain at the previous one. If the API says
+  finished answer, so a failed run leaves the chain at the previous one, except after tool work:
+  then the next run resumes from the last response that made calls, with the tool results and
+  the new speech, so a `save_memory` that already ran is not asked for again. If the API says
   the stored response is gone, the app starts over once from the whole window. Instructions
   and tools are sent on every request (they don't carry over).
 - **The tool loop.** `POST /v1/responses` from the browser, as the stop hook does, not streamed:

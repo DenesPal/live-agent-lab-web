@@ -78,6 +78,12 @@ export class ClientDelegation implements DelegationMode {
 	private seenSeq = -1;
 	/** Typed input of a failed run, sent with the next one: the failed request never reached the chain. */
 	private carried: JsonObject[] = [];
+	/**
+	 * A run that failed after tool work: the response to continue from and the input that hasn't
+	 * reached the chain yet (the tool results, and what the run was asked). The next run resumes
+	 * there, so the work already done isn't asked for again.
+	 */
+	private resume: { previous: string; input: JsonObject[] } | undefined;
 
 	/** Typed input and requests waiting for the next run. */
 	private pendingItems: JsonObject[] = [];
@@ -217,7 +223,8 @@ export class ClientDelegation implements DelegationMode {
 			this.tell('commentary', target, this.spoken(answer));
 		} catch (e) {
 			if (this.ended) return;
-			this.carried = items;
+			// A run that got as far as tool work resumes from there; else its typed input goes along next time.
+			this.carried = this.resume ? [] : items;
 			const reason = (e instanceof BackendError ? e.message : errorText(e)).slice(0, REASON_LIMIT);
 			this.tracker.recordFailure(`client-request-${run}`, 'Reasoning model request failed', reason);
 			this.tell('commentary', target, clipBytes(FAILED_SPOKEN(reason)));
@@ -266,48 +273,60 @@ export class ClientDelegation implements DelegationMode {
 			return { input: [...input, ...typed], through: window.throughSeq };
 		};
 
+		const resumed = this.resume;
+		this.resume = undefined;
 		let first = firstInput(this.seenSeq);
-		let input = first.input;
-		let previous = this.chain;
-		for (let round = 1; round <= MAX_ROUNDS; round++) {
-			let response: JsonObject;
-			this.deliver('response.created', { response: { status: 'in_progress' } });
-			try {
-				response = await postResponse(transport, this.body(input, previous));
-			} catch (e) {
-				// The stored chain is gone (expired, or another project's key): start over from the transcript.
-				if (round === 1 && previous && e instanceof BackendError && lostChain(e)) {
-					this.chain = undefined;
-					this.seenSeq = -1;
-					first = firstInput(-1);
-					input = first.input;
-					previous = undefined;
-					round--;
-					continue;
+		let input = resumed ? [...resumed.input, ...first.input] : first.input;
+		let previous = resumed?.previous ?? this.chain;
+		let round = 1;
+		try {
+			for (; round <= MAX_ROUNDS; round++) {
+				let response: JsonObject;
+				this.deliver('response.created', { response: { status: 'in_progress' } });
+				try {
+					response = await postResponse(transport, this.body(input, previous));
+				} catch (e) {
+					// The stored chain is gone (expired, or another project's key): start over from the transcript.
+					if (round === 1 && previous && e instanceof BackendError && lostChain(e)) {
+						this.chain = undefined;
+						this.seenSeq = -1;
+						first = firstInput(-1);
+						input = first.input;
+						previous = undefined;
+						round--;
+						continue;
+					}
+					throw e;
 				}
-				throw e;
+				const failure = responseFailure(response);
+				if (failure) {
+					// Only its usage: a failed response's function calls must not run.
+					this.deliver('response.failed', { response });
+					throw new BackendError(failure);
+				}
+				const calls = this.deliverOutput(response);
+				if (calls.length === 0) {
+					// The run ended with an answer: the next one continues from here and sends only newer speech.
+					this.chain = str(response.id) ?? this.chain;
+					this.seenSeq = Math.max(this.seenSeq, first.through);
+					return answerText(response);
+				}
+				previous = str(response.id);
+				if (!previous) throw new BackendError('The reply had no id to continue from.');
+				input = await Promise.all(calls.map((c) => c.result));
+				if (this.ended) throw new BackendError('The session ended.');
 			}
-			const failure = responseFailure(response);
-			if (failure) {
-				// Only its usage: a failed response's function calls must not run.
-				this.deliver('response.failed', { response });
-				throw new BackendError(failure);
-			}
-			const calls = this.deliverOutput(response);
-			if (calls.length === 0) {
-				// The run ended with an answer: the next one continues from here and sends only newer speech.
-				this.chain = str(response.id) ?? this.chain;
+			throw new BackendError(
+				`The model kept calling tools for ${MAX_ROUNDS} rounds, so it was stopped.`
+			);
+		} catch (e) {
+			// Tools may have run since the chain's last answer: keep their results for the next run.
+			if (!this.ended && previous && (round > 1 || resumed)) {
+				this.resume = { previous, input };
 				this.seenSeq = Math.max(this.seenSeq, first.through);
-				return answerText(response);
 			}
-			previous = str(response.id);
-			if (!previous) throw new BackendError('The reply had no id to continue from.');
-			input = await Promise.all(calls.map((c) => c.result));
-			if (this.ended) throw new BackendError('The session ended.');
+			throw e;
 		}
-		throw new BackendError(
-			`The model kept calling tools for ${MAX_ROUNDS} rounds, so it was stopped.`
-		);
 	}
 
 	/** The request body: stable parts first, so the prompt cache can reuse them. */

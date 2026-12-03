@@ -264,6 +264,34 @@ describe('ClientDelegation: the tool loop', () => {
 		expect(speech(t.sent).map((e) => e.delegation_id)).toEqual(['item_1', 'item_2']);
 	});
 
+	it('resumes after a failed request without asking for the finished tool work again', async () => {
+		const t = setup([
+			reply('r1', [call('save_memory', 'c1', '{"scope":"project","text":"x"}')]),
+			new Response(JSON.stringify({ error: { message: 'Overloaded' } }), { status: 500 }),
+			reply('r3', [message('Saved, and done.')])
+		]);
+		runMemory.mockClear();
+		t.say('user', 'Remember x', 0, 900);
+		t.delegate('item_1', 1000);
+		await t.idle();
+		expect(JSON.stringify(speech(t.sent)[0].content)).toContain('did not work');
+		t.say('user', 'Try again', 3000, 3500);
+		t.delegate('item_2', 3600);
+		await t.idle();
+
+		// Continues from the response that made the call, with its result and the new speech.
+		expect(t.bodies[2].previous_response_id).toBe('r1');
+		const input = t.bodies[2].input as JsonObject[];
+		expect(input[0]).toMatchObject({ type: 'function_call_output', call_id: 'c1' });
+		expect(JSON.stringify(input)).toContain('Try again');
+		expect(JSON.stringify(input)).not.toContain('Remember x');
+		expect(runMemory).toHaveBeenCalledTimes(1);
+		expect(speech(t.sent)[1]).toMatchObject({
+			delegation_id: 'item_2',
+			content: 'Saved, and done.'
+		});
+	});
+
 	it('does not run the function calls of a failed response', async () => {
 		const t = setup([
 			reply('r1', [call('save_memory', 'c1', '{"scope":"project","text":"x"}')], {
