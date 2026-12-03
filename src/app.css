@@ -120,6 +120,11 @@
 	body {
 		@apply h-full;
 	}
+	/* The app scrolls inside its own panels. Mermaid parks a measuring element at the end of the
+		body while it draws; without this the page itself gets a scrollbar for that moment. */
+	body {
+		@apply overflow-hidden;
+	}
 	body {
 		@apply bg-background text-foreground font-sans text-[0.9375rem] leading-normal antialiased;
 	}

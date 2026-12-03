@@ -36,6 +36,9 @@
 	// mark the tab, so someone who went back to the work isn't pulled away again.
 	type Tab = 'work' | 'board';
 	const diagram = $derived(lastDiagram(toolCalls));
+	// A string, not the object: `lastDiagram` builds a new object whenever `toolCalls` changes (on
+	// every transcript word), and the board must not redraw for a diagram that is the same.
+	const diagramSource = $derived(diagram?.source ?? '');
 	let tab = $state<Tab>('work');
 	let updated = $state(false);
 	let announcement = $state('');
@@ -148,7 +151,7 @@
 				]}
 				inert={shown !== 'board'}
 			>
-				<Whiteboard source={diagram.source} />
+				<Whiteboard source={diagramSource} />
 			</div>
 		{/if}
 	</div>

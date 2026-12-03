@@ -2,9 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCall } from '#lib/store/index.ts';
 
+const rendered = vi.hoisted(() => ({ calls: 0 }));
 vi.mock('#lib/whiteboard/mermaid.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/whiteboard/mermaid.ts')>()),
-	renderMermaid: (source: string) => Promise.resolve(`<svg><text>${source}</text></svg>`)
+	renderMermaid: (source: string) => {
+		rendered.calls++;
+		return Promise.resolve(`<svg><text>${source}</text></svg>`);
+	}
 }));
 
 import ConversationView from './ConversationView.svelte';
@@ -101,6 +105,20 @@ describe('ConversationView whiteboard tab (#136)', () => {
 		expect(document.activeElement).toBe(tab('Whiteboard'));
 		await fireEvent.keyDown(tab('Whiteboard')!, { key: 'Home' });
 		expect(tab('Work')?.getAttribute('aria-selected')).toBe('true');
+	});
+
+	it('does not redraw the board when other tool calls or words arrive (it redrew on every word)', async () => {
+		rendered.calls = 0;
+		const first = draw('c1', 'flowchart TD\n A --> B');
+		const view = render(ConversationView, { fragments: [], toolCalls: [first], live: true });
+		await waitFor(() => expect(drawn(view.container)).toContain('A --> B'));
+		const before = rendered.calls;
+		for (let i = 0; i < 3; i++) {
+			// What a transcript word does: a new `toolCalls` array holding the same calls.
+			await view.rerender({ fragments: [], toolCalls: [{ ...other }, { ...first }], live: true });
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		expect(rendered.calls).toBe(before);
 	});
 
 	it('replaces the diagram on a second draw and only marks the tab when the work is open', async () => {
