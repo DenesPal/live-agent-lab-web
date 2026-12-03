@@ -28,7 +28,7 @@ export interface DelegationTimeline {
 	voiceMs?: number;
 }
 
-/** What starts the work that follows it: a delegation, or typed input (which has no delegation). */
+/** Not work: a delegation's mark, and what the user typed. */
 const isBoundary = (c: ToolCall) => c.name === DELEGATION_NAME || c.name === USER_INPUT_NAME;
 /** Calls that are not steps of their own: the line of web sources is part of the answer. */
 const isStep = (c: ToolCall) => !isBoundary(c) && c.name !== WEB_SOURCES_NAME;
@@ -95,8 +95,9 @@ function build(mark: DelegationMark, work: ToolCall[]): DelegationTimeline {
 
 /**
  * The timeline of every delegation in the conversation, by the call it is shown under: its final
- * reasoning reply, else its last call. Work belongs to the newest delegation before it, up to
- * the next delegation or typed message. A delegation with no work yet has none.
+ * reasoning reply, else its last call. Work belongs to the delegation it names (`delegationId`),
+ * so a delegation that overlaps another, or a message typed while it worked, doesn't take its
+ * calls. A delegation with no work yet has none.
  */
 export function delegationTimelines(calls: readonly ToolCall[]): Map<string, DelegationTimeline> {
 	// Start order, ties by id: what the store lists.
@@ -107,12 +108,11 @@ export function delegationTimelines(calls: readonly ToolCall[]): Map<string, Del
 	for (const call of sorted) {
 		const mark = readMark(call);
 		if (!mark) continue;
-		const next = sorted.slice(sorted.indexOf(call) + 1).find(isBoundary);
 		const work = sorted.filter(
 			(c) =>
+				c.delegationId === mark.id &&
 				(isStep(c) || c.name === REASONING_REPLY_NAME) &&
-				c.startMs >= call.startMs &&
-				(!next || c.startMs < next.startMs)
+				c.startMs >= call.startMs
 		);
 		if (work.length === 0) continue;
 		const replies = work.filter((c) => c.name === REASONING_REPLY_NAME);

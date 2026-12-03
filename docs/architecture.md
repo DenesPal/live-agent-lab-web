@@ -166,12 +166,17 @@ ChatGPT/Claude-like layout:
   all times on the same clock but `offsetMs`, the server's own session timeline), so no
   schema change. Both delegation modes record it, from the session's own events, and it
   never reaches the work panel or the stop hook. `speechEndMs` is when the user's newest
-  words had arrived (their transcript can trail the speech, so it is "last words
-  arrived", not the end of the sound), `voiceMs` the voice's first words after the
-  mark, and `answerMs` its first words after the final reasoning reply. The **timeline**
+  words had arrived, unless the voice spoke since (their transcript can trail the speech,
+  so it is "last words arrived", not the end of the sound), `voiceMs` the voice's first words after the
+  mark, and `answerMs` its first words after the final reasoning reply. Which
+  work belongs to which delegation is stored on the call: an optional
+  `ToolCall.delegationId` (an additive field, no upgrade), taken from the event's
+  `delegation_id` in Responses mode and from the request being answered in Client mode;
+  an event that names none goes to the newest delegation until the user types something,
+  and what a typed message starts has none. The **timeline**
   (`delegationTimelines` in `src/lib/conversation/timeline.ts`) joins the mark with the
-  tool calls and replies that follow it, up to the next delegation or typed message,
-  and shows each step as a time from the delegation's start (`+2.0 s`, `−0.4 s` before
+  calls and replies that name it, so overlapping delegations and messages typed while one
+  works stay apart, and shows each step as a time from the delegation's start (`+2.0 s`, `−0.4 s` before
   it) in a small closed `<details>` under the final reasoning reply (under the last
   call when there is no reply). The drawing is "rendered" when its `draw_*` call ends:
   the board draws from the stored call at once, but the app doesn't measure the paint.

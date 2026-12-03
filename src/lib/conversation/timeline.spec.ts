@@ -13,6 +13,8 @@ function call(fields: Partial<ToolCall>): ToolCall {
 		status: 'done',
 		label: 'Searched the web',
 		startMs: 0,
+		// Work belongs to the delegation it names.
+		delegationId: 'd1',
 		...fields
 	};
 }
@@ -27,11 +29,13 @@ const mark = (
 		name: DELEGATION_NAME,
 		label: 'Handed to the reasoning model',
 		args: markArgs({ id, ...rest }),
+		delegationId: undefined,
 		startMs,
 		endMs: startMs
 	});
-const reply = (id: string, startMs: number) =>
+const reply = (id: string, startMs: number, delegationId = 'd1') =>
 	call({
+		delegationId,
 		callId: `${id}.reply`,
 		name: 'reasoning.reply',
 		label: 'Reasoning model replied',
@@ -40,7 +44,13 @@ const reply = (id: string, startMs: number) =>
 		endMs: startMs
 	});
 const typed = (startMs: number) =>
-	call({ callId: `user-input-${startMs}`, name: 'user.input', kind: 'function', startMs });
+	call({
+		callId: `user-input-${startMs}`,
+		name: 'user.input',
+		kind: 'function',
+		delegationId: undefined,
+		startMs
+	});
 
 describe('delegationTimelines', () => {
 	it('lays out a delegation with tool calls, from its start, under the final reply', () => {
@@ -133,12 +143,12 @@ describe('delegationTimelines', () => {
 			mark('d1', 1_000),
 			reply('m1', 3_000),
 			mark('d2', 10_000),
-			call({ callId: 'ws2', startMs: 11_000, endMs: 12_000 }),
-			reply('m2', 14_000),
+			call({ callId: 'ws2', delegationId: 'd2', startMs: 11_000, endMs: 12_000 }),
+			reply('m2', 14_000, 'd2'),
 			typed(20_000),
-			// Work after a typed message belongs to that message, not to the delegation before it.
-			call({ callId: 'ws3', startMs: 21_000, endMs: 22_000 }),
-			reply('m3', 23_000)
+			// Typed input has no delegation: its work is nobody's timeline.
+			call({ callId: 'ws3', delegationId: undefined, startMs: 21_000, endMs: 22_000 }),
+			{ ...reply('m3', 23_000), delegationId: undefined }
 		]);
 		expect([...timelines.keys()].sort()).toEqual(['m1.reply', 'm2.reply']);
 		expect(timelines.get('m1.reply')!.steps.map((s) => s.key)).toEqual(['handed', 'm1.reply']);
@@ -147,6 +157,29 @@ describe('delegationTimelines', () => {
 			'ws2',
 			'm2.reply'
 		]);
+	});
+
+	it('keeps a delegation’s late work when a message was typed meanwhile', () => {
+		const t = delegationTimelines([
+			mark('d1', 1_000),
+			call({ callId: 'ws1', startMs: 2_000, endMs: 3_000 }),
+			typed(4_000),
+			call({ callId: 'ws2', startMs: 5_000, endMs: 6_000 }),
+			reply('m1', 8_000)
+		]).get('m1.reply')!;
+		expect(t.steps.map((s) => s.key)).toEqual(['handed', 'ws1', 'ws2', 'm1.reply']);
+	});
+
+	it('keeps overlapping delegations apart, whichever started first', () => {
+		const timelines = delegationTimelines([
+			mark('d1', 1_000),
+			mark('d2', 2_000),
+			call({ callId: 'a', delegationId: 'd1', startMs: 2_500, endMs: 3_000 }),
+			reply('m2', 4_000, 'd2'),
+			reply('m1', 6_000, 'd1')
+		]);
+		expect(timelines.get('m1.reply')!.steps.map((s) => s.key)).toEqual(['handed', 'a', 'm1.reply']);
+		expect(timelines.get('m2.reply')!.steps.map((s) => s.key)).toEqual(['handed', 'm2.reply']);
 	});
 
 	it('uses the last reply when a delegation has several, and hides the sources line', () => {

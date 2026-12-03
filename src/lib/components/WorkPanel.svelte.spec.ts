@@ -552,8 +552,14 @@ describe('WorkPanel', () => {
 				startedAt,
 				toolCalls: [
 					mark('d1', 10_000, { speechEndMs: 9_600, voiceMs: 11_200, answerMs: 22_400 }),
-					call({ callId: 'ws', label: 'Searched the web', startMs: 12_000, endMs: 16_100 }),
-					reply('m1', 'Here it is.', 21_800)
+					call({
+						callId: 'ws',
+						label: 'Searched the web',
+						delegationId: 'd1',
+						startMs: 12_000,
+						endMs: 16_100
+					}),
+					{ ...reply('m1', 'Here it is.', 21_800), delegationId: 'd1' }
 				]
 			});
 			const details = container.querySelector<HTMLDetailsElement>('.reply details')!;
@@ -574,7 +580,10 @@ describe('WorkPanel', () => {
 		it('shows the timeline of a delegation with no tool calls', () => {
 			const { container } = render(WorkPanel, {
 				startedAt,
-				toolCalls: [mark('d1', 1_000), reply('m1', 'Short answer.', 3_500)]
+				toolCalls: [
+					mark('d1', 1_000),
+					{ ...reply('m1', 'Short answer.', 3_500), delegationId: 'd1' }
+				]
 			});
 			const details = container.querySelector('.reply details')!;
 			expect(text(details.querySelector('summary'))).toBe('Timeline · reply 2.5 s');
@@ -589,7 +598,14 @@ describe('WorkPanel', () => {
 				startedAt,
 				toolCalls: [
 					mark('d1', 0),
-					call({ callId: 'k', kind: 'function', name: 'save_memory', label: 'Saved', startMs: 500 })
+					call({
+						callId: 'k',
+						kind: 'function',
+						name: 'save_memory',
+						label: 'Saved',
+						delegationId: 'd1',
+						startMs: 500
+					})
 				]
 			});
 			expect(container.querySelector('.reply')).toBeNull();
@@ -601,8 +617,14 @@ describe('WorkPanel', () => {
 			// What the store returns for a finished conversation: plain records, no live state.
 			const stored = [
 				mark('d1', 4_000, { voiceMs: 4_500, answerMs: 9_000 }),
-				call({ callId: 'ws', label: 'Searched the web', startMs: 5_000, endMs: 7_000 }),
-				reply('m1', 'Found it.', 8_000)
+				call({
+					callId: 'ws',
+					label: 'Searched the web',
+					delegationId: 'd1',
+					startMs: 5_000,
+					endMs: 7_000
+				}),
+				{ ...reply('m1', 'Found it.', 8_000), delegationId: 'd1' }
 			];
 			const live = render(WorkPanel, { startedAt, toolCalls: stored, live: true });
 			const past = render(WorkPanel, { startedAt, toolCalls: stored });

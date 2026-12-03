@@ -83,14 +83,15 @@ export class ToolCallTracker {
 	private saving = Promise.resolve();
 	private readonly pending = new Set<Promise<void>>();
 	private inputs = 0;
-	/**
-	 * The delegation whose work is going on now (#157): set when one starts, cleared by typed
-	 * input, which starts work of its own. Replies and the voice's words are stamped on it.
-	 */
-	private delegation: string | undefined;
-	/** A reply of that delegation arrived and the voice hasn't spoken since. */
-	private answerPending = false;
-	/** When the user's newest words arrived, until a delegation or typed input takes them. */
+	/** The newest delegation (#157): the voice's first words are stamped on it. */
+	private latest: string | undefined;
+	/** Typed input came after the newest delegation: events that name no delegation are not its. */
+	private typedSince = false;
+	/** The delegation of the event being handled; its calls are stamped with it. */
+	private owner: string | undefined;
+	/** Delegations with a reply the voice hasn't spoken since. */
+	private readonly answering = new Set<string>();
+	/** When the user's newest words arrived, until a delegation, typed input or the voice's words take them. */
 	private userAtMs: number | undefined;
 
 	constructor(private readonly deps: ToolCallDeps) {}
@@ -103,6 +104,7 @@ export class ToolCallTracker {
 	handle(envelope: BackendEnvelope): void {
 		const item = envelope.item;
 		if (!item) return;
+		this.owner = this.ownerOf(envelope.delegationId);
 		const added = envelope.eventType === 'response.output_item.added';
 		const done = envelope.eventType === 'response.output_item.done';
 		if (item.type === 'function_call' && done) this.runFunction(item);
@@ -117,8 +119,8 @@ export class ToolCallTracker {
 
 	/**
 	 * Words of either speaker arrived (#157). The user's newest are the closest the app can get
-	 * to the end of their speech; the voice's first words after a delegation, and after its final
-	 * reply, are stamped on the delegation. Cheap: it only stamps what is still missing.
+	 * to the end of their speech; the voice's first words after a delegation, and after each
+	 * reply, are stamped on the delegation they belong to. Cheap: it only stamps what is missing.
 	 */
 	heard(speaker: Speaker): void {
 		const at = this.deps.sinceStart();
@@ -126,20 +128,21 @@ export class ToolCallTracker {
 			this.userAtMs = at;
 			return;
 		}
-		const id = this.delegation;
-		const mark = id ? this.calls.get(id) : undefined;
-		const known = mark ? readMark(mark) : undefined;
-		if (!id || !known) return;
-		const first = known.voiceMs === undefined;
-		if (!first && !this.answerPending) return;
-		this.update(id, {
-			args: {
-				...markArgs(known),
-				...(first && { voiceMs: at }),
-				...(this.answerPending && { answerMs: at })
-			}
-		});
-		this.answerPending = false;
+		// The voice already answered those words: they are not the speech of a later delegation.
+		this.userAtMs = undefined;
+		const stamps = new Map<string, { voiceMs?: number; answerMs?: number }>();
+		const first = this.latest;
+		const firstCall = first ? this.calls.get(`delegation-${first}`) : undefined;
+		if (first && firstCall && readMark(firstCall)?.voiceMs === undefined) {
+			stamps.set(first, { voiceMs: at });
+		}
+		for (const id of this.answering) stamps.set(id, { ...stamps.get(id), answerMs: at });
+		this.answering.clear();
+		for (const [id, stamp] of stamps) {
+			const call = this.calls.get(`delegation-${id}`);
+			const known = call && readMark(call);
+			if (known) this.update(call.callId, { args: { ...markArgs(known), ...stamp } });
+		}
 	}
 
 	/**
@@ -151,6 +154,7 @@ export class ToolCallTracker {
 		if (this.calls.has(callId)) return;
 		const speechEndMs = this.userAtMs;
 		this.userAtMs = undefined;
+		this.owner = undefined;
 		this.add({
 			callId,
 			name: DELEGATION_NAME,
@@ -159,8 +163,8 @@ export class ToolCallTracker {
 			label: 'Handed to the reasoning model'
 		});
 		this.update(callId, { status: 'done', endMs: this.deps.sinceStart() });
-		this.delegation = callId;
-		this.answerPending = false;
+		this.latest = id;
+		this.typedSince = false;
 	}
 
 	/** What the user typed or pasted and sent to the model (#117), shown in the work panel. */
@@ -169,10 +173,11 @@ export class ToolCallTracker {
 		images: readonly SentImage[],
 		files: readonly SentFile[] = []
 	): void {
-		// Typed input starts work that no delegation asked for: it isn't stamped on the last one.
-		this.delegation = undefined;
-		this.answerPending = false;
+		// Typed input starts work that no delegation asked for: events that name no delegation
+		// are no longer the newest one's. Its own later events still name it.
+		this.typedSince = true;
 		this.userAtMs = undefined;
+		this.owner = undefined;
 		const callId = `user-input-${++this.inputs}`;
 		this.add({
 			callId,
@@ -185,7 +190,8 @@ export class ToolCallTracker {
 	}
 
 	/** A step of the mode itself failed (not a tool): one error line, e.g. a refused request (#138). */
-	recordFailure(callId: string, label: string, error: string): void {
+	recordFailure(callId: string, label: string, error: string, delegationId?: string): void {
+		this.owner = delegationId;
 		this.add({ callId, name: 'client.request', kind: 'builtin', args: {}, label });
 		this.update(callId, {
 			status: 'error',
@@ -406,8 +412,9 @@ export class ToolCallTracker {
 			label: 'Reasoning model replied'
 		});
 		this.update(callId, { status: 'done', result, endMs: this.deps.sinceStart() });
-		// The voice's next words after the final reply are the answer being spoken (#157).
-		if (this.delegation) this.answerPending = true;
+		// The voice's next words after this reply are the answer being spoken (#157).
+		const owner = this.calls.get(callId)?.delegationId;
+		if (owner) this.answering.add(owner);
 	}
 
 	/** A backend answer that cites web pages: a "Sources" line with links. */
@@ -421,11 +428,21 @@ export class ToolCallTracker {
 		this.update(callId, { status: 'done', result: sources, endMs: this.deps.sinceStart() });
 	}
 
+	/**
+	 * The delegation an event belongs to: the one it names, else (when it names none, as the
+	 * Responses API's later rounds might) the newest, unless typed input came after it.
+	 */
+	private ownerOf(named: string | null | undefined): string | undefined {
+		if (named === null) return undefined;
+		return named ?? (this.typedSince ? undefined : this.latest);
+	}
+
 	private add(fields: Pick<ToolCall, 'callId' | 'name' | 'kind' | 'args' | 'label'>): ToolCall {
 		const call: ToolCall = {
 			conversationId: this.deps.conversationId,
 			status: 'running',
 			startMs: this.deps.sinceStart(),
+			...(this.owner && { delegationId: this.owner }),
 			...fields
 		};
 		this.calls.set(call.callId, call);

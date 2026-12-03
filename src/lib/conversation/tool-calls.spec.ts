@@ -527,14 +527,52 @@ describe('delegation marks (#157)', () => {
 		expect(mark(t).args).toMatchObject({ voiceMs: 200, answerMs: 1_500 });
 	});
 
-	it('stamps nothing when the voice speaks with no delegation, or after typed input', () => {
+	it('stamps the delegation a reply names, also after a message was typed meanwhile', () => {
 		const t = setup();
-		t.tracker.heard('assistant');
 		t.tracker.recordDelegation('d1');
 		t.tracker.recordUserInput('Use repo acme/beta', []);
 		t.tick(300);
-		t.tracker.handle(done(message('m1', 'Ok.')));
+		t.tracker.handle({ ...done(message('m1', 'Ok.')), delegationId: 'd1' });
+		t.tick(200);
 		t.tracker.heard('assistant');
-		expect(mark(t).args).toEqual({ id: 'd1' });
+		expect(mark(t).args).toEqual({ id: 'd1', voiceMs: 500, answerMs: 500 });
+		expect(t.tracker.list().find((c) => c.callId === 'm1.reply')?.delegationId).toBe('d1');
+	});
+
+	it('gives calls that name no delegation to the newest one, until something is typed', () => {
+		const t = setup();
+		t.tracker.recordDelegation('d1');
+		t.tracker.handle(added({ type: 'web_search_call', id: 'ws1', status: 'in_progress' }));
+		t.tracker.recordUserInput('Use repo acme/beta', []);
+		t.tracker.handle(added({ type: 'web_search_call', id: 'ws2', status: 'in_progress' }));
+		// An event that names a delegation or none says so itself.
+		t.tracker.handle({
+			...added({ type: 'web_search_call', id: 'ws3', status: 'in_progress' }),
+			delegationId: 'd1'
+		});
+		t.tracker.handle({
+			...added({ type: 'web_search_call', id: 'ws4', status: 'in_progress' }),
+			delegationId: null
+		});
+		const owner = (id: string) => t.tracker.list().find((c) => c.callId === id)?.delegationId;
+		expect([owner('ws1'), owner('ws2'), owner('ws3'), owner('ws4')]).toEqual([
+			'd1',
+			undefined,
+			'd1',
+			undefined
+		]);
+		// The mark and the typed message belong to no delegation.
+		expect(owner('user-input-1')).toBeUndefined();
+		expect(mark(t)).not.toHaveProperty('delegationId');
+	});
+
+	it('does not take the user’s words for the speech of a delegation the voice already answered', () => {
+		const t = setup();
+		t.tracker.heard('user');
+		t.tick(100);
+		t.tracker.heard('assistant');
+		t.tick(5_000);
+		t.tracker.recordDelegation('d1');
+		expect(mark(t).args).not.toHaveProperty('speechEndMs');
 	});
 });
