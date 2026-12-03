@@ -108,6 +108,35 @@ describe('client session config (#138)', () => {
 	});
 });
 
+describe('delegation marks (#157)', () => {
+	const delegated = { type: 'delegation' as const, id: 'item_1', offsetMs: 900 };
+
+	it('Responses mode marks a delegation and the words around it', () => {
+		const { mode } = setup();
+		mode.handleSessionEvent({ type: 'transcriptDelta', speaker: 'user', text: 'Hi' });
+		mode.handleSessionEvent({ ...delegated, target: 'responses' });
+		mode.handleSessionEvent({ ...delegated, target: 'responses' });
+		mode.handleSessionEvent({ type: 'transcriptDelta', speaker: 'assistant', text: 'One sec' });
+		expect(mode.toolCalls()).toHaveLength(1);
+		expect(mode.toolCalls()[0]).toMatchObject({
+			name: 'session.delegation',
+			args: { id: 'item_1', target: 'responses', offsetMs: 900, speechEndMs: 0, voiceMs: 0 }
+		});
+	});
+
+	it('Client mode marks the delegations it takes, not those for another target', () => {
+		const { mode } = setup(undefined, { ...DEFAULT_SETTINGS, delegationMode: 'client' });
+		mode.handleSessionEvent({ type: 'transcriptDelta', speaker: 'user', text: 'Hi' });
+		mode.handleSessionEvent({ ...delegated, target: 'responses' });
+		expect(mode.toolCalls()).toHaveLength(0);
+		mode.handleSessionEvent({ ...delegated, target: 'client' });
+		mode.handleSessionEvent({ ...delegated, target: 'client' });
+		expect(mode.toolCalls().map((c) => [c.name, c.args])).toEqual([
+			['session.delegation', { id: 'item_1', target: 'client', offsetMs: 900, speechEndMs: 0 }]
+		]);
+	});
+});
+
 describe('ResponsesDelegation', () => {
 	it('counts a finished response once and reports the usage', () => {
 		const { mode, onUsage } = setup();

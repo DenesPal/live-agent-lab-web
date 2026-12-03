@@ -3,8 +3,9 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import type { IssueDraft } from '#lib/store/index.ts';
 	import IssueBody from './IssueBody.svelte';
+	import Stamp from './Stamp.svelte';
 
-	let { draft }: { draft: IssueDraft } = $props();
+	let { draft, startedAt }: { draft: IssueDraft; startedAt?: number } = $props();
 
 	const created = $derived(draft.status === 'created');
 </script>
@@ -18,7 +19,10 @@
 	aria-label="Issue draft {draft.id}: {draft.title}"
 >
 	<header class="text-muted-foreground flex items-center justify-between gap-2 text-xs">
-		<span class="font-mono">{draft.repo}</span>
+		<span class="flex min-w-0 items-baseline gap-2">
+			<span class="min-w-0 truncate font-mono">{draft.repo}</span>
+			<Stamp {startedAt} ms={draft.atMs} class="shrink-0" />
+		</span>
 		{#if created}
 			{#if draft.url}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external GitHub link -->

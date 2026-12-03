@@ -52,6 +52,8 @@ export interface Turn {
 	seq: number;
 	speaker: Speaker;
 	text: string;
+	/** When the turn's first fragment started, in milliseconds since the conversation started. */
+	startMs: number;
 }
 
 /**
@@ -67,7 +69,12 @@ export function groupTurns(fragments: readonly TranscriptFragment[]): Turn[] {
 			// The pieces may or may not carry the space between them.
 			if (text) last.text = last.text.trimEnd() ? `${last.text.trimEnd()} ${text}` : text;
 		} else {
-			turns.push({ seq: fragment.seq, speaker: fragment.speaker, text: fragment.text });
+			turns.push({
+				seq: fragment.seq,
+				speaker: fragment.speaker,
+				text: fragment.text,
+				startMs: fragment.startMs
+			});
 		}
 	}
 	return turns;

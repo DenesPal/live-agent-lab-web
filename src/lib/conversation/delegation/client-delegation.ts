@@ -151,11 +151,16 @@ export class ClientDelegation implements DelegationMode {
 
 	handleSessionEvent(event: LiveEvent): void {
 		if (event.type === 'transcriptDelta') {
+			this.tracker.heard(event.speaker);
 			this.transcript.add(event.speaker, event.text, event.startMs, event.endMs);
 		} else if (event.type === 'delegation') {
 			if (event.target && event.target !== 'client') return;
 			if (this.seenDelegations.has(event.id)) return;
 			this.seenDelegations.add(event.id);
+			this.tracker.recordDelegation(event.id, {
+				target: event.target,
+				offsetMs: event.offsetMs
+			});
 			this.pendingDelegations.push(event.id);
 			this.requestAtMs = event.offsetMs ?? this.requestAtMs;
 			this.schedule();

@@ -451,3 +451,90 @@ describe('MCP tool lists', () => {
 		).toBe(false);
 	});
 });
+
+describe('delegation marks (#157)', () => {
+	const message = (id: string, text: string): JsonObject => ({
+		type: 'message',
+		id,
+		role: 'assistant',
+		content: [{ type: 'output_text', text }]
+	});
+	const mark = (t: ReturnType<typeof setup>) =>
+		t.tracker.list().find((c) => c.name === 'session.delegation')!;
+
+	it('marks the moment a delegation arrived, once, with the newest words of the user', async () => {
+		const t = setup();
+		t.tick(1_000);
+		t.tracker.heard('user');
+		t.tick(1_500);
+		t.tracker.recordDelegation('item_1', { target: 'responses', offsetMs: 2_000 });
+		t.tick(500);
+		t.tracker.recordDelegation('item_1', {});
+		expect(t.tracker.list()).toHaveLength(1);
+		expect(mark(t)).toMatchObject({
+			callId: 'delegation-item_1',
+			kind: 'builtin',
+			status: 'done',
+			startMs: 2_500,
+			endMs: 2_500,
+			args: { id: 'item_1', target: 'responses', offsetMs: 2_000, speechEndMs: 1_000 }
+		});
+		await t.tracker.settled();
+		expect(t.saved.at(-1)?.name).toBe('session.delegation');
+	});
+
+	it('takes the user’s words once: a delegation they didn’t speak for has none', () => {
+		const t = setup();
+		t.tracker.heard('user');
+		t.tick(100);
+		t.tracker.recordDelegation('d1');
+		t.tick(5_000);
+		t.tracker.recordDelegation('d2');
+		const [d1, d2] = t.tracker.list();
+		expect(d1.args).toHaveProperty('speechEndMs', 0);
+		expect(d2.args).not.toHaveProperty('speechEndMs');
+	});
+
+	it('stamps the voice’s first words, and its first words after the final reply', () => {
+		const t = setup();
+		t.tracker.recordDelegation('d1');
+		t.tick(900);
+		t.tracker.heard('assistant');
+		t.tick(100);
+		// Further words change nothing until a reply arrives.
+		t.tracker.heard('assistant');
+		expect(mark(t).args).toEqual({ id: 'd1', voiceMs: 900 });
+		t.tick(4_000);
+		t.tracker.handle(done(message('m1', 'The answer.')));
+		t.tick(600);
+		t.tracker.heard('assistant');
+		t.tick(100);
+		t.tracker.heard('assistant');
+		expect(mark(t).args).toEqual({ id: 'd1', voiceMs: 900, answerMs: 5_600 });
+	});
+
+	it('waits for the words after the newest reply when a delegation has several', () => {
+		const t = setup();
+		t.tracker.recordDelegation('d1');
+		t.tracker.handle(done(message('m1', 'First.')));
+		t.tick(200);
+		t.tracker.heard('assistant');
+		expect(mark(t).args).toMatchObject({ voiceMs: 200, answerMs: 200 });
+		t.tick(1_000);
+		t.tracker.handle(done(message('m2', 'Second.')));
+		t.tick(300);
+		t.tracker.heard('assistant');
+		expect(mark(t).args).toMatchObject({ voiceMs: 200, answerMs: 1_500 });
+	});
+
+	it('stamps nothing when the voice speaks with no delegation, or after typed input', () => {
+		const t = setup();
+		t.tracker.heard('assistant');
+		t.tracker.recordDelegation('d1');
+		t.tracker.recordUserInput('Use repo acme/beta', []);
+		t.tick(300);
+		t.tracker.handle(done(message('m1', 'Ok.')));
+		t.tracker.heard('assistant');
+		expect(mark(t).args).toEqual({ id: 'd1' });
+	});
+});

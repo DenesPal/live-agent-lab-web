@@ -481,4 +481,136 @@ describe('WorkPanel', () => {
 			expect(scroller.tabIndex).toBe(0);
 		});
 	});
+
+	describe('times (#157)', () => {
+		// A local time, whatever zone the tests run in.
+		const startedAt = new Date(2026, 11, 3, 14, 3, 20).getTime();
+		const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim();
+		const mark = (id: string, startMs: number, extra: Record<string, number> = {}) =>
+			call({
+				callId: `delegation-${id}`,
+				name: 'session.delegation',
+				label: 'Handed to the reasoning model',
+				args: { id, ...extra },
+				startMs,
+				endMs: startMs
+			});
+
+		it('shows when each item started, and how long a call took', () => {
+			const { container } = render(WorkPanel, {
+				startedAt,
+				toolCalls: [
+					call({ callId: 'a', label: 'Searched the web', startMs: 2_000, endMs: 5_250 }),
+					call({ callId: 'b', label: 'Searching…', status: 'running', startMs: 6_000 }),
+					call({
+						callId: 'u',
+						name: 'user.input',
+						kind: 'function',
+						label: 'You sent a message',
+						args: { text: 'Look at this', images: [], files: [] },
+						startMs: 7_000,
+						endMs: 7_000
+					}),
+					reply('m1', 'Done.', 9_000)
+				],
+				drafts: [draft({ atMs: 10_000 })],
+				issueCards: [issue({ atMs: 11_000 })]
+			});
+			const times = [...container.querySelectorAll('time')].map((t) => text(t));
+			// Search with its duration; a call still running has none; cards show the start only.
+			expect(times).toEqual([
+				'14:03:22 · 3.3 s',
+				'14:03:26',
+				'14:03:27',
+				'14:03:29',
+				'14:03:30',
+				'14:03:31'
+			]);
+			const first = container.querySelector('time')!;
+			expect(first.getAttribute('datetime')).toBe(new Date(startedAt + 2_000).toISOString());
+		});
+
+		it('shows no times without the conversation’s start', () => {
+			const { container } = render(WorkPanel, {
+				toolCalls: [call({ callId: 'a', startMs: 2_000, endMs: 3_000 })],
+				drafts: [draft()]
+			});
+			expect(container.querySelectorAll('time')).toHaveLength(0);
+		});
+
+		it('keeps the delegation mark out of the list of work', () => {
+			const { container } = render(WorkPanel, {
+				startedAt,
+				toolCalls: [mark('d1', 1_000)]
+			});
+			expect(container.querySelectorAll('[data-entry]')).toHaveLength(0);
+			expect(container.querySelector('.empty')).not.toBeNull();
+		});
+
+		it('opens a delegation’s timeline under its answer, with each step from the start', async () => {
+			const { container } = render(WorkPanel, {
+				startedAt,
+				toolCalls: [
+					mark('d1', 10_000, { speechEndMs: 9_600, voiceMs: 11_200, answerMs: 22_400 }),
+					call({ callId: 'ws', label: 'Searched the web', startMs: 12_000, endMs: 16_100 }),
+					reply('m1', 'Here it is.', 21_800)
+				]
+			});
+			const details = container.querySelector<HTMLDetailsElement>('.reply details')!;
+			expect(details.open).toBe(false);
+			expect(text(details.querySelector('summary'))).toBe('Timeline · reply 11.8 s · voice 12.4 s');
+			await fireEvent.click(details.querySelector('summary')!);
+			expect(details.open).toBe(true);
+			expect([...details.querySelectorAll('li')].map((li) => text(li))).toEqual([
+				'−0.4 s Your last words arrived',
+				'0.0 s Handed to the reasoning model',
+				'+1.2 s Voice began speaking',
+				'+2.0 s Searched the web · took 4.1 s',
+				'+11.8 s Reasoning model replied',
+				'+12.4 s Voice began the answer'
+			]);
+		});
+
+		it('shows the timeline of a delegation with no tool calls', () => {
+			const { container } = render(WorkPanel, {
+				startedAt,
+				toolCalls: [mark('d1', 1_000), reply('m1', 'Short answer.', 3_500)]
+			});
+			const details = container.querySelector('.reply details')!;
+			expect(text(details.querySelector('summary'))).toBe('Timeline · reply 2.5 s');
+			expect([...details.querySelectorAll('li')].map((li) => text(li))).toEqual([
+				'0.0 s Handed to the reasoning model',
+				'+2.5 s Reasoning model replied'
+			]);
+		});
+
+		it('puts the timeline under the last call when the delegation got no reply', () => {
+			const { container } = render(WorkPanel, {
+				startedAt,
+				toolCalls: [
+					mark('d1', 0),
+					call({ callId: 'k', kind: 'function', name: 'save_memory', label: 'Saved', startMs: 500 })
+				]
+			});
+			expect(container.querySelector('.reply')).toBeNull();
+			expect(container.querySelectorAll('details')).toHaveLength(1);
+			expect(container.querySelector('[data-entry="tk"] details')).not.toBeNull();
+		});
+
+		it('shows a past conversation’s stored times the same way as a live one', () => {
+			// What the store returns for a finished conversation: plain records, no live state.
+			const stored = [
+				mark('d1', 4_000, { voiceMs: 4_500, answerMs: 9_000 }),
+				call({ callId: 'ws', label: 'Searched the web', startMs: 5_000, endMs: 7_000 }),
+				reply('m1', 'Found it.', 8_000)
+			];
+			const live = render(WorkPanel, { startedAt, toolCalls: stored, live: true });
+			const past = render(WorkPanel, { startedAt, toolCalls: stored });
+			expect(past.container.innerHTML).toBe(live.container.innerHTML);
+			expect([...past.container.querySelectorAll('time')].map((t) => text(t))).toEqual([
+				'14:03:25 · 2.0 s',
+				'14:03:28'
+			]);
+		});
+	});
 });

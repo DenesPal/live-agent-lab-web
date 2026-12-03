@@ -122,7 +122,21 @@ function setup(
 		mode.handleSessionEvent({ type: 'transcriptDelta', speaker, text, startMs, endMs });
 	const delegate = (id: string, offsetMs = 1000) =>
 		mode.handleSessionEvent({ type: 'delegation', id, offsetMs, target: 'client' });
-	return { mode, sent, bodies, fetchMock, resultSent, onUsage, warnings, idle, say, delegate };
+	/** The activity lines, without the delegation marks (#157), which have their own tests. */
+	const calls = () => mode.toolCalls().filter((c) => c.name !== 'session.delegation');
+	return {
+		mode,
+		sent,
+		bodies,
+		fetchMock,
+		resultSent,
+		onUsage,
+		warnings,
+		idle,
+		say,
+		delegate,
+		calls
+	};
 }
 
 const speech = (sent: Sent[]) => sent.filter((e) => e.type === 'session.commentary.append');
@@ -149,7 +163,7 @@ describe('ClientDelegation: the tool loop', () => {
 		expect(JSON.stringify(body.instructions)).toContain('How requests reach you');
 		expect(JSON.stringify(body.input)).toContain('User: List the open issues');
 		// The full answer is in the work panel; the voice gets the lead and a pointer to the screen.
-		expect(t.mode.toolCalls().map((c) => c.name)).toEqual(['reasoning.reply']);
+		expect(t.calls().map((c) => c.name)).toEqual(['reasoning.reply']);
 		expect(speech(t.sent)).toEqual([
 			{
 				type: 'session.commentary.append',
@@ -177,7 +191,7 @@ describe('ClientDelegation: the tool loop', () => {
 		expect(t.bodies[1].input).toEqual([
 			{ type: 'function_call_output', call_id: 'call_1', output: '{"saved":true}' }
 		]);
-		expect(t.mode.toolCalls().map((c) => [c.name, c.status])).toEqual([
+		expect(t.calls().map((c) => [c.name, c.status])).toEqual([
 			['save_memory', 'done'],
 			['reasoning.reply', 'done']
 		]);
@@ -237,7 +251,7 @@ describe('ClientDelegation: the tool loop', () => {
 		t.say('user', 'Anything open?', 0, 900);
 		t.delegate('item_1');
 		await t.idle();
-		expect(t.mode.toolCalls().map((c) => [c.name, c.kind, c.status])).toEqual([
+		expect(t.calls().map((c) => [c.name, c.kind, c.status])).toEqual([
 			['github.list_issues', 'mcp', 'done'],
 			['web_search', 'builtin', 'done'],
 			['reasoning.reply', 'builtin', 'done']
@@ -373,7 +387,7 @@ describe('ClientDelegation: the tool loop', () => {
 		t.delegate('item_1');
 		await t.idle();
 
-		const [line] = t.mode.toolCalls();
+		const [line] = t.calls();
 		expect(line).toMatchObject({ name: 'client.request', status: 'error' });
 		expect(line.error).toContain('HTTP 401');
 		expect(JSON.stringify([line, t.sent])).not.toContain('abcdefghijklmnop');
@@ -393,7 +407,7 @@ describe('ClientDelegation: the tool loop', () => {
 		t.delegate('item_1');
 		await t.idle();
 		expect(t.bodies).toHaveLength(MAX_ROUNDS);
-		expect(t.mode.toolCalls().at(-1)).toMatchObject({ name: 'client.request', status: 'error' });
+		expect(t.calls().at(-1)).toMatchObject({ name: 'client.request', status: 'error' });
 	});
 
 	it('reports a failed response and one without an answer', async () => {
@@ -560,7 +574,7 @@ describe('ClientDelegation: requests and typed input', () => {
 		await t.idle();
 		void release;
 		expect(t.sent).toEqual([]);
-		expect(t.mode.toolCalls()).toEqual([]);
+		expect(t.calls()).toEqual([]);
 		await t.mode.settle(Promise.resolve());
 	});
 });
@@ -593,8 +607,7 @@ const search = (id: string, extra: JsonObject = {}): JsonObject => ({
 const added = (item: JsonObject): JsonObject => ({ type: 'response.output_item.added', item });
 const done = (item: JsonObject): JsonObject => ({ type: 'response.output_item.done', item });
 const completed = (response: JsonObject): JsonObject => ({ type: 'response.completed', response });
-const lines = (t: ReturnType<typeof setup>) =>
-	t.mode.toolCalls().map((c) => [c.name, c.status] as const);
+const lines = (t: ReturnType<typeof setup>) => t.calls().map((c) => [c.name, c.status] as const);
 
 describe('ClientDelegation: streamed requests (#156)', () => {
 	it('asks for a stream', async () => {
@@ -663,7 +676,7 @@ describe('ClientDelegation: streamed requests (#156)', () => {
 			['reasoning.reply', 'done']
 		]);
 		// Delivered once each, not again with the whole response; usage counted once.
-		expect(t.mode.toolCalls()).toHaveLength(3);
+		expect(t.calls()).toHaveLength(3);
 		expect(t.mode.backendUsage()).toHaveLength(1);
 		expect(t.onUsage).toHaveBeenCalledTimes(1);
 		expect(speech(t.sent)[0]).toMatchObject({
@@ -862,7 +875,7 @@ describe('ClientDelegation: streamed requests (#156)', () => {
 		t.say('user', 'Search', 0, 900);
 		t.delegate('item_1');
 		await t.idle();
-		expect(t.mode.toolCalls()[0]).toMatchObject({
+		expect(t.calls()[0]).toMatchObject({
 			name: 'web_search',
 			status: 'done',
 			result: { sources: [{ url: 'https://example.com/w' }] }
@@ -888,7 +901,7 @@ describe('ClientDelegation: streamed requests (#156)', () => {
 		t.say('user', 'Read issue 7', 0, 900);
 		t.delegate('item_1');
 		await t.idle();
-		expect(t.mode.toolCalls()[0]).toMatchObject({
+		expect(t.calls()[0]).toMatchObject({
 			name: 'github.issue_read',
 			status: 'done',
 			args: { issue: 7 }

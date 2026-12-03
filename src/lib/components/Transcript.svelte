@@ -4,6 +4,7 @@
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import { untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import Stamp from './Stamp.svelte';
 
 	/**
 	 * What was said, in order: the read-back view (#107). Work (tool calls, cards, the reasoning
@@ -13,7 +14,8 @@
 		fragments,
 		live = false,
 		muted = false,
-		startAtEnd = false
+		startAtEnd = false,
+		startedAt
 	}: {
 		fragments: readonly TranscriptFragment[];
 		live?: boolean;
@@ -21,6 +23,8 @@
 		muted?: boolean;
 		/** Open at the latest words, even when the conversation isn't live (read back from the end). */
 		startAtEnd?: boolean;
+		/** When the conversation started (epoch milliseconds): each turn shows when it began (#157). */
+		startedAt?: number;
 	} = $props();
 
 	let container: HTMLElement | undefined = $state();
@@ -146,13 +150,16 @@
 	>
 		{#each turns as fragment (fragment.seq)}
 			<p class={['mb-4 max-w-184', fragment.speaker]}>
-				<span
-					class={[
-						'block text-xs font-semibold tracking-wide uppercase',
-						fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
-					]}
-				>
-					{label(fragment.speaker)}
+				<span class="flex items-baseline gap-2">
+					<span
+						class={[
+							'text-xs font-semibold tracking-wide uppercase',
+							fragment.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
+						]}
+					>
+						{label(fragment.speaker)}
+					</span>
+					<Stamp {startedAt} ms={fragment.startMs} />
 				</span>
 				<span class="text">{fragment.text}</span>
 			</p>

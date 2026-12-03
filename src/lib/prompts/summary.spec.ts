@@ -29,6 +29,11 @@ describe('transcriptText', () => {
 		);
 	});
 
+	it('leaves out the delegation marks: they are timings, not tool calls (#157)', () => {
+		const mark = call({ name: 'session.delegation', args: { id: 'd1', speechEndMs: 5 } });
+		expect(transcriptText([], [mark])).toBe('');
+	});
+
 	it('writes what the user typed as their own line, without image previews', () => {
 		const args = {
 			text: 'The id is ABC-12',

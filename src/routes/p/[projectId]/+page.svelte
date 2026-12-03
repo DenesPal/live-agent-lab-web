@@ -170,6 +170,7 @@
 			issueCards={snapshot.issueCards}
 			live={live.active}
 			{muted}
+			startedAt={snapshot.conversation?.startedAt}
 		/>
 	{:else}
 		<div class="text-muted-foreground flex-1">

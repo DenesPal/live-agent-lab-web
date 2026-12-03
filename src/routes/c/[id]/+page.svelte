@@ -70,6 +70,7 @@
 			toolCalls={data.toolCalls}
 			drafts={data.drafts}
 			issueCards={data.issueCards}
+			startedAt={c.startedAt}
 		/>
 	{/key}
 </section>

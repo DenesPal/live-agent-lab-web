@@ -4,7 +4,8 @@
 // an activity line in the transcript and is stored with the conversation.
 import type { BackendEnvelope, JsonObject } from '#lib/live/index.ts';
 import { redactText } from '#lib/redact.ts';
-import type { JsonValue, ToolCall } from '#lib/store/index.ts';
+import type { JsonValue, Speaker, ToolCall } from '#lib/store/index.ts';
+import { DELEGATION_NAME, markArgs, readMark } from '#lib/tools/delegation-mark.ts';
 import { REASONING_REPLY_NAME, replyResult } from '#lib/tools/reasoning-reply.ts';
 import {
 	inputArgs,
@@ -82,6 +83,15 @@ export class ToolCallTracker {
 	private saving = Promise.resolve();
 	private readonly pending = new Set<Promise<void>>();
 	private inputs = 0;
+	/**
+	 * The delegation whose work is going on now (#157): set when one starts, cleared by typed
+	 * input, which starts work of its own. Replies and the voice's words are stamped on it.
+	 */
+	private delegation: string | undefined;
+	/** A reply of that delegation arrived and the voice hasn't spoken since. */
+	private answerPending = false;
+	/** When the user's newest words arrived, until a delegation or typed input takes them. */
+	private userAtMs: number | undefined;
 
 	constructor(private readonly deps: ToolCallDeps) {}
 
@@ -105,12 +115,64 @@ export class ToolCallTracker {
 		}
 	}
 
+	/**
+	 * Words of either speaker arrived (#157). The user's newest are the closest the app can get
+	 * to the end of their speech; the voice's first words after a delegation, and after its final
+	 * reply, are stamped on the delegation. Cheap: it only stamps what is still missing.
+	 */
+	heard(speaker: Speaker): void {
+		const at = this.deps.sinceStart();
+		if (speaker === 'user') {
+			this.userAtMs = at;
+			return;
+		}
+		const id = this.delegation;
+		const mark = id ? this.calls.get(id) : undefined;
+		const known = mark ? readMark(mark) : undefined;
+		if (!id || !known) return;
+		const first = known.voiceMs === undefined;
+		if (!first && !this.answerPending) return;
+		this.update(id, {
+			args: {
+				...markArgs(known),
+				...(first && { voiceMs: at }),
+				...(this.answerPending && { answerMs: at })
+			}
+		});
+		this.answerPending = false;
+	}
+
+	/**
+	 * `session.delegation.created` arrived (#157): the voice model handed work over. Once per
+	 * delegation id. Kept as a mark; see `tools/delegation-mark.ts`.
+	 */
+	recordDelegation(id: string, details: { target?: string; offsetMs?: number } = {}): void {
+		const callId = `delegation-${id}`;
+		if (this.calls.has(callId)) return;
+		const speechEndMs = this.userAtMs;
+		this.userAtMs = undefined;
+		this.add({
+			callId,
+			name: DELEGATION_NAME,
+			kind: 'builtin',
+			args: markArgs({ id, ...details, ...(speechEndMs !== undefined && { speechEndMs }) }),
+			label: 'Handed to the reasoning model'
+		});
+		this.update(callId, { status: 'done', endMs: this.deps.sinceStart() });
+		this.delegation = callId;
+		this.answerPending = false;
+	}
+
 	/** What the user typed or pasted and sent to the model (#117), shown in the work panel. */
 	recordUserInput(
 		text: string,
 		images: readonly SentImage[],
 		files: readonly SentFile[] = []
 	): void {
+		// Typed input starts work that no delegation asked for: it isn't stamped on the last one.
+		this.delegation = undefined;
+		this.answerPending = false;
+		this.userAtMs = undefined;
 		const callId = `user-input-${++this.inputs}`;
 		this.add({
 			callId,
@@ -344,6 +406,8 @@ export class ToolCallTracker {
 			label: 'Reasoning model replied'
 		});
 		this.update(callId, { status: 'done', result, endMs: this.deps.sinceStart() });
+		// The voice's next words after the final reply are the answer being spoken (#157).
+		if (this.delegation) this.answerPending = true;
 	}
 
 	/** A backend answer that cites web pages: a "Sources" line with links. */
