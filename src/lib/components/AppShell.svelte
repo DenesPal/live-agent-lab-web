@@ -10,11 +10,18 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	/** Same breakpoint as the classes below: under it the sidebar is a drawer over the page. */
-	const small = new MediaQuery('max-width: 720px');
+	/**
+	 * The same split as the `max-[721px]:` and `min-[721px]:` classes below (under 721px, and 721px
+	 * and up), so no width falls between them: there the sidebar is a drawer over the page.
+	 */
+	const small = new MediaQuery('(width < 721px)');
 	/** The drawer on small screens; it always starts closed and is not remembered. */
 	let drawerOpen = $state(false);
 	/** Wide screens remember the choice (#158). */
+	// Growing out of the small layout closes the drawer, so shrinking again doesn't bring it back.
+	$effect(() => {
+		if (!small.current) drawerOpen = false;
+	});
 	const open = $derived(small.current ? drawerOpen : !ui.sidebarHidden);
 
 	let hideButton: HTMLButtonElement | null = $state(null);
@@ -38,8 +45,8 @@
 		inert={!open}
 		class={[
 			'bg-sidebar text-sidebar-foreground border-sidebar-border flex w-68 shrink-0 flex-col border-r',
-			'max-[720px]:fixed max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-10 max-[720px]:shadow-lg max-[720px]:transition-transform max-[720px]:duration-150 motion-reduce:transition-none',
-			!open && 'max-[720px]:-translate-x-full min-[721px]:hidden'
+			'max-[721px]:fixed max-[721px]:inset-y-0 max-[721px]:left-0 max-[721px]:z-10 max-[721px]:shadow-lg max-[721px]:transition-transform max-[721px]:duration-150 motion-reduce:transition-none',
+			!open && 'max-[721px]:-translate-x-full min-[721px]:hidden'
 		]}
 	>
 		<div class="flex shrink-0 justify-end px-3 pt-2">

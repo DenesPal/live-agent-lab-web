@@ -225,6 +225,17 @@ describe('AppShell on a small screen', () => {
 		resize(false);
 		expect(inert(container)).toBe(false);
 	});
+
+	it('closes the drawer when the window grows, so it does not return when it shrinks', async () => {
+		const resize = stubScreen(true);
+		const { container } = render(AppShell, { children: pageContent().children });
+		await fireEvent.click(show() as HTMLElement);
+		expect(inert(container)).toBe(false);
+
+		resize(false);
+		resize(true);
+		expect(inert(container)).toBe(true);
+	});
 });
 
 // jsdom does not navigate; keep link clicks from trying.
