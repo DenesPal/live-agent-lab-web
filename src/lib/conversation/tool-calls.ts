@@ -120,7 +120,8 @@ export class ToolCallTracker {
 	/**
 	 * Words of either speaker arrived (#157). The user's newest are the closest the app can get
 	 * to the end of their speech; the voice's first words after a delegation, and after each
-	 * reply, are stamped on the delegation they belong to. Cheap: it only stamps what is missing.
+	 * reply, are stamped on the delegation they belong to. The voice's words stamp only what is
+	 * missing; late user words update the speech end once per piece.
 	 */
 	heard(speaker: Speaker, startMs?: number): void {
 		const at = this.deps.sinceStart();

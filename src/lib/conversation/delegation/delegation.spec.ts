@@ -124,6 +124,27 @@ describe('delegation marks (#157)', () => {
 		});
 	});
 
+	it('both modes give the words’ place on the session timeline, so late words find their delegation', () => {
+		for (const settings of [
+			DEFAULT_SETTINGS,
+			{ ...DEFAULT_SETTINGS, delegationMode: 'client' as const }
+		]) {
+			const { mode } = setup(undefined, settings);
+			mode.handleSessionEvent({
+				...delegated,
+				target: settings.delegationMode === 'client' ? 'client' : 'responses'
+			});
+			mode.handleSessionEvent({
+				type: 'transcriptDelta',
+				speaker: 'user',
+				text: 'late',
+				startMs: 500,
+				endMs: 800
+			});
+			expect(mode.toolCalls()[0].args).toHaveProperty('speechEndMs', 0);
+		}
+	});
+
 	it('Client mode marks the delegations it takes, not those for another target', () => {
 		const { mode } = setup(undefined, { ...DEFAULT_SETTINGS, delegationMode: 'client' });
 		mode.handleSessionEvent({ type: 'transcriptDelta', speaker: 'user', text: 'Hi' });

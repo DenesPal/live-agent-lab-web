@@ -92,9 +92,11 @@ function build(mark: DelegationMark, work: ToolCall[]): DelegationTimeline {
 		startMs: mark.startMs,
 		steps: steps.map((s) => s.step),
 		...(lastReply && { replyMs: rel(lastReply.startMs) }),
+		// Without a reply the voice's first words are all there is; with one, nothing is known of
+		// the speech after it until the voice speaks again.
 		...(answerMs !== undefined
 			? { voiceMs: rel(answerMs) }
-			: mark.voiceMs !== undefined && { voiceMs: rel(mark.voiceMs) })
+			: !lastReply && mark.voiceMs !== undefined && { voiceMs: rel(mark.voiceMs) })
 	};
 }
 

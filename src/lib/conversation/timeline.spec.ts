@@ -243,6 +243,7 @@ describe('delegationTimelines', () => {
 		// The voice spoke after the first reply; nothing is known of it after the last.
 		expect(t.steps.map((s) => s.key)).toEqual(['handed', 'voice', 'm1.reply', 'req', 'm2.reply']);
 		expect(t.steps.find((s) => s.key === 'req')).not.toHaveProperty('tookMs');
-		expect(t.voiceMs).toBe(500);
+		// Not the 0.5 s of the first words: that isn't how long the final answer took to be spoken.
+		expect(t.voiceMs).toBeUndefined();
 	});
 });

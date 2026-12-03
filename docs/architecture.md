@@ -167,7 +167,7 @@ ChatGPT/Claude-like layout:
   schema change. Both delegation modes record it, from the session's own events, and it
   never reaches the work panel or the stop hook. `speechEndMs` is when the user's newest
   words had arrived, unless the voice spoke since; transcript pieces that arrive after the
-  event but start before its `offsetMs` move it later (their transcript can trail the
+  event but start before its `offsetMs` move it later (a delegation event without `offset_ms` can't tell, so late pieces wait for the next one) (their transcript can trail the
   speech, so it is "last words arrived", not the end of the sound), `voiceMs` the voice's first words after the
   mark, and `answerMs` its first words after the final reasoning reply (ignored when it
   predates that reply). Only calls that end later than they start show a duration. Which
