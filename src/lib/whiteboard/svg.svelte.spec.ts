@@ -38,7 +38,9 @@ describe('validateSvg', () => {
 		expect(() => validateSvg('<svg viewBox="0 0 1 1"><g/></svg>')).toThrow(/root element/);
 		expect(() => validateSvg(svg('<g/>', 'width="100" height="100"'))).toThrow(/viewBox/);
 		expect(() => validateSvg(svg('<g/>', 'viewBox="oops"'))).toThrow(/viewBox/);
-		expect(() => validateSvg(svg('<g/>', 'viewBox="0,0,50.5,-20"'))).not.toThrow();
+		expect(() => validateSvg(svg('<g/>', 'viewBox="0 0 0 0"'))).toThrow(/positive/);
+		expect(() => validateSvg(svg('<g/>', 'viewBox="0 0 1.2.3 4"'))).toThrow(/viewBox/);
+		expect(() => validateSvg(svg('<g/>', 'viewBox="0,0,50.5,20"'))).not.toThrow();
 	});
 
 	it('refuses scripts, event handlers, foreignObject and other things that run or load', () => {
@@ -56,14 +58,26 @@ describe('validateSvg', () => {
 			['<use href="https://evil.example/s.svg#a"/>', /external href/],
 			[
 				'<use xlink:href="javascript:alert(1)" xmlns:xlink="http://www.w3.org/1999/xlink"/>',
-				/external xlink:href/
+				/external href/
 			],
 			['<a href="https://evil.example"><text>go</text></a>', /<a> links/],
-			['<rect style="fill:url(https://evil.example/f)"/>', /external CSS/],
-			['<rect fill="url(//evil.example/f)"/>', /external CSS/],
-			['<style>@import url(https://evil.example/a.css);</style>', /external CSS/],
-			["<style>rect{fill:url('https://evil.example')}</style>", /external CSS/],
-			['<set attributeName="href" to="https://evil.example"/>', /link attribute/]
+			['<rect style="fill:url(https://evil.example/f)"/>', /CSS/],
+			['<rect fill="url(//evil.example/f)"/>', /CSS/],
+			['<style>@import url(https://evil.example/a.css);</style>', /CSS/],
+			["<style>rect{fill:url('https://evil.example')}</style>", /CSS/],
+			['<set attributeName="href" to="https://evil.example"/>', /link attribute/],
+			// Any prefix bound to the xlink namespace, not just `xlink:`.
+			[
+				'<use q:href="https://evil.example/x.svg#a" xmlns:q="http://www.w3.org/1999/xlink"/>',
+				/external href/
+			],
+			// CSS escapes and image-set(), which the url() pattern does not see.
+			['<rect style="fill:\\75 rl(https://evil.example/a)"/>', /CSS/],
+			['<rect fill="\\75 rl(https://evil.example/a)"/>', /CSS/],
+			['<style>rect{background:image-set("https://evil.example/a.png" 1x)}</style>', /CSS/],
+			['<style>@font-face{font-family:x}</style>', /CSS/],
+			// HTML inside the drawing.
+			['<div xmlns="http://www.w3.org/1999/xhtml">x</div>', /outside the SVG namespace/]
 		];
 		for (const [inner, why] of refused) {
 			expect(() => validateSvg(svg(inner)), inner).toThrow(why);
@@ -105,6 +119,28 @@ describe('renderSvg', () => {
 		);
 		expect(out).not.toMatch(/script|foreignObject|onclick|evil\.example/i);
 		expect(out).toContain('kept');
+	});
+
+	it('parses the drawing as the image will, so an HTML-looking tag does not cut it off (HTML parser did)', () => {
+		const out = renderSvg(svg('<rect/><p>hi</p><circle r="2"/><br/><text>after</text>'));
+		expect(out).toContain('<circle');
+		expect(out).toContain('after');
+	});
+
+	it('keeps a namespace prefix in use declared, so the image still parses', () => {
+		const out = renderSvg(
+			svg('<use xlink:href="#m" xmlns:xlink="http://www.w3.org/1999/xlink"/><rect id="m"/>')
+		);
+		expect(
+			new DOMParser().parseFromString(out, 'image/svg+xml').querySelector('parsererror')
+		).toBeNull();
+		const bad = renderSvg(
+			svg('<use q:href="https://evil.example/x.svg#a" xmlns:q="http://www.w3.org/1999/xlink"/>')
+		);
+		expect(bad).not.toContain('evil.example');
+		expect(
+			new DOMParser().parseFromString(bad, 'image/svg+xml').querySelector('parsererror')
+		).toBeNull();
 	});
 
 	it('gives up on source without an svg or beyond the limit', () => {

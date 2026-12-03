@@ -88,13 +88,30 @@ function fitDrawing(root: Element) {
 	root.setAttribute('width', String(Math.max(1, Math.round(width * scale))));
 	root.setAttribute('height', String(Math.max(1, Math.round(height * scale))));
 	// A size in the style would win over the attributes above.
-	if (root instanceof SVGElement || root instanceof HTMLElement) {
-		for (const property of ['width', 'height', 'max-width', 'max-height']) {
-			root.style.removeProperty(property);
-		}
-		if (root.getAttribute('style') === '') root.removeAttribute('style');
+	const style = root.getAttribute('style');
+	if (style !== null) {
+		const kept = style
+			.split(';')
+			.filter((d) => d.trim() && !/^\s*(?:max-)?(?:width|height)\s*:/i.test(d));
+		if (kept.length > 0) root.setAttribute('style', kept.join(';'));
+		else root.removeAttribute('style');
 	}
 }
+
+/**
+ * CSS in a model's drawing is only for colours and strokes, so anything that can name a resource
+ * in a way the `url()` pattern doesn't see goes: escapes (`\75 rl(` is `url(`), `image-set()`,
+ * `src()` and every @-rule. The whole declaration block is dropped, not repaired.
+ */
+const UNSAFE_DRAWING_CSS = /\\|image-set|\bsrc\s*\(|@/i;
+function cleanDrawingCss(css: string, removed?: Set<string>): string {
+	const clean = UNSAFE_DRAWING_CSS.test(css) ? '' : cleanCss(css);
+	if (clean !== css)
+		removed?.add('external or escaped CSS (url(), @-rules, backslashes, image-set)');
+	return clean;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export interface SanitizeOptions {
 	/**
@@ -107,15 +124,48 @@ export interface SanitizeOptions {
 	removed?: Set<string>;
 }
 
+/** What the HTML parser makes of Mermaid's output (its labels are HTML), as a list of elements to clean. */
+function parseDiagram(svg: string): { root: Element | null; elements: Element[] } {
+	const template = document.createElement('template');
+	template.innerHTML = svg;
+	return {
+		root: template.content.querySelector('svg'),
+		elements: [...template.content.querySelectorAll('*')]
+	};
+}
+
+/**
+ * A model's drawing is parsed as XML, the way the `<img>` will parse it: the HTML parser breaks
+ * out of the SVG at a stray `<p>` or `<br>` and drops what follows, which the strict check had
+ * already let through. Elements outside the SVG namespace are removed; so is a parse error (null).
+ */
+function parseDrawing(svg: string): { root: Element | null; elements: Element[] } {
+	const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+	const root = doc.documentElement;
+	if (
+		doc.querySelector('parsererror') ||
+		root?.localName !== 'svg' ||
+		root.namespaceURI !== SVG_NS
+	) {
+		return { root: null, elements: [] };
+	}
+	return { root, elements: [root, ...root.querySelectorAll('*')] };
+}
+
 export function sanitizeSvg(svg: string, options: SanitizeOptions = {}): string {
 	const drawing = options.kind === 'drawing';
 	const removed = options.removed;
-	const template = document.createElement('template');
-	template.innerHTML = svg;
-	const root = template.content.querySelector('svg');
-	if (root) (drawing ? fitDrawing : naturalSize)(root);
-	for (const el of [...template.content.querySelectorAll('*')]) {
+	const { root, elements } = drawing ? parseDrawing(svg) : parseDiagram(svg);
+	if (!root) return '';
+	(drawing ? fitDrawing : naturalSize)(root);
+	for (const el of elements) {
+		if (el !== root && !root.contains(el)) continue; // inside something already removed or unwrapped
 		const name = el.localName.toLowerCase();
+		if (el !== root && drawing && el.namespaceURI !== SVG_NS) {
+			removed?.add('elements outside the SVG namespace (HTML, XHTML)');
+			el.remove();
+			continue;
+		}
 		if (REMOVE.has(name) || (drawing && REMOVE_IN_DRAWING.has(name))) {
 			removed?.add(`<${name === 'foreignobject' ? 'foreignObject' : name}>`);
 			el.remove();
@@ -137,28 +187,32 @@ export function sanitizeSvg(svg: string, options: SanitizeOptions = {}): string 
 		}
 		for (const attr of [...el.attributes]) {
 			const attribute = attr.name.toLowerCase();
-			// The serialiser writes the namespaces itself; the parsed copies would be written twice.
-			if (attribute.startsWith('xmlns')) el.removeAttribute(attr.name);
-			else if (attribute.startsWith('on')) {
-				removed?.add(`${attribute} event handlers`);
+			// Whatever the prefix (`xlink:href`, `q:href` for any namespace bound to xlink), it is the
+			// local name that says what the attribute does.
+			const local = (attr.localName || attribute).toLowerCase();
+			if (attribute.startsWith('xmlns')) {
+				// The serialiser writes the namespaces of an HTML-parsed copy itself; an XML-parsed one
+				// needs its declarations, or a prefix in use would be unbound.
+				if (!drawing) el.removeAttribute(attr.name);
+			} else if (local.startsWith('on')) {
+				removed?.add(`${local} event handlers`);
 				el.removeAttribute(attr.name);
-			} else if (URL_ATTRIBUTES.has(attribute) && !attr.value.trim().startsWith('#')) {
-				removed?.add(`external ${attribute} references`);
+			} else if (URL_ATTRIBUTES.has(local) && !attr.value.trim().startsWith('#')) {
+				removed?.add(`external ${local} references`);
 				el.removeAttribute(attr.name);
-			} else if (attribute === 'style' || /url\(/i.test(attr.value)) {
-				const clean = cleanCss(attr.value);
-				if (clean !== attr.value) removed?.add('external CSS url() or @import');
-				el.setAttribute(attr.name, clean);
+			} else if (drawing && (local === 'style' || /url\(|\\|image-set/i.test(attr.value))) {
+				// Presentation attributes (`fill`, `filter`…) are CSS too, escapes included.
+				el.setAttribute(attr.name, cleanDrawingCss(attr.value, removed));
+			} else if (!drawing && (local === 'style' || /url\(/i.test(attr.value))) {
+				el.setAttribute(attr.name, cleanCss(attr.value));
 			}
 		}
 		if (name === 'style') {
 			const css = el.textContent ?? '';
-			const clean = cleanCss(css);
-			if (clean !== css) removed?.add('external CSS url() or @import');
-			el.textContent = clean;
+			el.textContent = drawing ? cleanDrawingCss(css, removed) : cleanCss(css);
 		}
 	}
 	// XML, not HTML: an SVG shown as an image is parsed strictly, and HTML serialisation turns the
 	// `<br/>` and non-breaking spaces of a label into `<br>` and `&nbsp;`, which break it.
-	return root ? new XMLSerializer().serializeToString(root) : '';
+	return new XMLSerializer().serializeToString(root);
 }

@@ -41,7 +41,8 @@ describe('Whiteboard with an SVG drawing (#145)', () => {
 
 	it('never puts the drawing in the page, whatever it holds', async () => {
 		const { container } = render(Whiteboard, {
-			source: '<svg viewBox="0 0 10 10"><script>alert(1)</script><rect onclick="x()"/></svg>',
+			source:
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect onclick="x()"/></svg>',
 			kind: 'svg'
 		});
 		await waitFor(() => expect(container.querySelector('.diagram img')).not.toBeNull());
@@ -56,6 +57,19 @@ describe('Whiteboard with an SVG drawing (#145)', () => {
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toContain("Couldn't draw the drawing");
 		expect(drawn(view.container)).toContain('<circle');
+	});
+
+	it('keeps the look of the old drawing until the new kind has drawn (no dark strokes on a dark card)', async () => {
+		const view = render(Whiteboard, { source: circle, kind: 'svg' });
+		await waitFor(() => expect(drawn(view.container)).toContain('<circle'));
+		mermaid.renderMermaid.mockImplementationOnce(() => new Promise<string>(() => {}));
+		await view.rerender({ source: 'flowchart TD\n A --> B', kind: 'mermaid' });
+		// The Mermaid draw is pending: the SVG on the board is still an SVG, on its white page.
+		expect(view.container.querySelector('.diagram')?.classList.contains('bg-white')).toBe(true);
+		expect(view.container.querySelector('.diagram img')?.getAttribute('alt')).toMatch(/^Drawing/);
+		expect(view.container.querySelector('.diagram img')?.classList.contains('max-w-full')).toBe(
+			true
+		);
 	});
 
 	it('switches from a diagram to a drawing and back', async () => {

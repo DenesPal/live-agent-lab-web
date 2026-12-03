@@ -130,7 +130,8 @@ describe('sanitizeSvg as a drawing', () => {
 	});
 
 	it('removes foreignObject, which only a diagram needs', () => {
-		const svg = '<svg viewBox="0 0 10 10"><foreignObject><div>label</div></foreignObject></svg>';
+		const svg =
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><foreignObject><div>label</div></foreignObject></svg>';
 		expect(drawing(svg)).not.toMatch(/foreignObject/);
 		expect(sanitizeSvg(svg)).toMatch(/foreignObject/);
 	});
@@ -138,7 +139,7 @@ describe('sanitizeSvg as a drawing', () => {
 	it('names everything it took out', () => {
 		const removed = new Set<string>();
 		drawing(
-			'<svg viewBox="0 0 10 10"><script/><rect onclick="x()" href="http://e.example"/><a href="http://e.example"/></svg>',
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script/><rect onclick="x()" href="http://e.example"/><a href="http://e.example"/></svg>',
 			removed
 		);
 		expect([...removed].sort()).toEqual(

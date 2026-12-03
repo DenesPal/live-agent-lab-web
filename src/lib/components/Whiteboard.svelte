@@ -14,7 +14,10 @@
 	const query =
 		typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
 	let theme = $state<DiagramTheme>(query?.matches ? 'dark' : 'light');
-	let svg = $state('');
+	/** The SVG on the board and what kind of drawing it is: the look follows the drawing, not a request still pending. */
+	let shown = $state<{ svg: string; kind: 'mermaid' | 'svg' }>({ svg: '', kind: 'mermaid' });
+	const svg = $derived(shown.svg);
+	const shownSvg = $derived(shown.kind === 'svg');
 	let error = $state('');
 	let drawing = $state(true);
 	/** The SVG as an image source. */
@@ -51,7 +54,7 @@
 		draw.then(
 			(drawn) => {
 				if (run !== latest) return;
-				svg = drawn;
+				shown = { svg: drawn, kind: wanted.kind };
 				error = '';
 				drawing = false;
 			},
@@ -90,12 +93,12 @@
 		<div
 			class={[
 				'diagram flex shrink-0 overflow-auto rounded-lg border p-4',
-				isSvg ? 'bg-white' : 'bg-card'
+				shownSvg ? 'bg-white' : 'bg-card'
 			]}
 		>
 			<img
 				src={imageUrl(svg)}
-				alt={isSvg
+				alt={shownSvg
 					? 'Drawing on the whiteboard. Its SVG source is listed below.'
 					: 'Diagram drawn on the whiteboard. Its Mermaid source is listed below.'}
 				width={size(svg).width}
@@ -104,7 +107,7 @@
 					'mx-auto shrink-0',
 					// A drawing scales down to a narrow screen (its text is sized for that); a diagram
 					// keeps its natural size and scrolls.
-					isSvg ? 'h-auto max-w-full' : 'max-w-none'
+					shownSvg ? 'h-auto max-w-full' : 'max-w-none'
 				]}
 			/>
 		</div>

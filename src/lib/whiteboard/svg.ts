@@ -49,8 +49,14 @@ export function validateSvg(source: string): void {
 			'The root element must be <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 W H">.'
 		);
 	}
-	if (!/^\s*-?[\d.]+(?:[\s,]+-?[\d.]+){3}\s*$/.test(root.getAttribute('viewBox') ?? '')) {
-		throw new SvgError('The <svg> needs a viewBox such as viewBox="0 0 400 300".');
+	const box = (root.getAttribute('viewBox') ?? '')
+		.trim()
+		.split(/[\s,]+/)
+		.map(Number);
+	if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || box[2] <= 0 || box[3] <= 0) {
+		throw new SvgError(
+			'The <svg> needs a viewBox with a positive width and height, such as viewBox="0 0 400 300".'
+		);
 	}
 	const removed = new Set<string>();
 	sanitizeSvg(source, { kind: 'drawing', removed });
@@ -61,10 +67,10 @@ export function validateSvg(source: string): void {
 	}
 }
 
-/** The SVG to show for a stored source: sanitized and fitted to the board. Empty when it has no `<svg>`. */
+/** The SVG to show for a stored source: sanitized and fitted to the board. Throws when it is not an SVG. */
 export function renderSvg(source: string): string {
 	if (byteLength(source) > SVG_LIMIT) throw new SvgError('The drawing is too big to show.');
 	const out = sanitizeSvg(source, { kind: 'drawing' });
-	if (!out) throw new SvgError('The drawing has no <svg> element.');
+	if (!out) throw new SvgError('The drawing is not a valid <svg> document.');
 	return out;
 }

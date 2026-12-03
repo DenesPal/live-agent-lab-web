@@ -868,9 +868,15 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   **Safety** is the same three layers as the diagrams, minus the Mermaid guard:
   (1) `validateSvg()` refuses, via `sanitizeSvg(…, { kind: 'drawing', removed })`,
   scripts, frames, images (`image`/`img`, so no `data:` images either), event
-  handlers, `foreignObject`, `<a>` links, `animate`/`set` on a link attribute,
-  every `href`/`src`/`data`… that isn't a same-document `#id`, and CSS
-  `url()`/`@import` that isn't `#id`; (2) the board runs the stored source
+  handlers, `foreignObject`, elements outside the SVG namespace, `<a>` links,
+  `animate`/`set` on a link attribute, every `href`/`src`/`data`… that isn't a
+  same-document `#id` (by local name, so `q:href` bound to the xlink namespace
+  counts too), and CSS other than plain colours and strokes: a `url()` that isn't
+  `#id`, and, in a `style` attribute or element or in any attribute holding
+  CSS, backslash escapes (`\75 rl(` is `url(`), `image-set()`, `src()` and
+  every @-rule. A drawing is parsed as XML (`DOMParser`), the way the `<img>`
+  parses it, not with the HTML parser the Mermaid output goes through, so what
+  was validated is what is drawn; (2) the board runs the stored source
   through the same sanitizer again (stored data comes back from the database,
   and the sanitizer **strips** instead of refusing there), fits it to the board
   and serialises it as XML; (3) it is shown as `<img src="data:image/svg+xml,…">`
