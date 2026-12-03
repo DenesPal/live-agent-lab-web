@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { IssueCard, IssueDraft, ToolCall, TranscriptFragment } from '#lib/store/index.ts';
-	import { lastDiagram } from '#lib/tools/draw-mermaid.ts';
+	import { lastDiagram } from '#lib/tools/whiteboard.ts';
 	import TranscriptDrawer from './TranscriptDrawer.svelte';
 	import TranscriptStrip from './TranscriptStrip.svelte';
 	import Whiteboard from './Whiteboard.svelte';
@@ -31,14 +31,15 @@
 
 	let transcriptOpen = $state(false);
 
-	// The whiteboard (#136): a second tab next to the work panel, hidden until the first diagram
+	// The whiteboard (#136): a second tab next to the work panel, hidden until the first drawing
 	// is drawn. It opens by itself on the first one of a live conversation; later diagrams only
 	// mark the tab, so someone who went back to the work isn't pulled away again.
 	type Tab = 'work' | 'board';
 	const diagram = $derived(lastDiagram(toolCalls));
-	// A string, not the object: `lastDiagram` builds a new object whenever `toolCalls` changes (on
-	// every transcript word), and the board must not redraw for a diagram that is the same.
+	// Strings, not the object: `lastDiagram` builds a new object whenever `toolCalls` changes (on
+	// every transcript word), and the board must not redraw for a drawing that is the same.
 	const diagramSource = $derived(diagram?.source ?? '');
+	const diagramKind = $derived(diagram?.kind ?? 'mermaid');
 	let tab = $state<Tab>('work');
 	let updated = $state(false);
 	let announcement = $state('');
@@ -67,7 +68,7 @@
 				return;
 			}
 			// The number makes the text differ, so a screen reader says it every time.
-			announcement = `The whiteboard has a new diagram (${++drawn}).`;
+			announcement = `The whiteboard has a new drawing (${++drawn}).`;
 			if (first) tab = 'board';
 			else if (tab !== 'board') updated = true;
 		});
@@ -151,7 +152,7 @@
 				]}
 				inert={shown !== 'board'}
 			>
-				<Whiteboard source={diagramSource} />
+				<Whiteboard source={diagramSource} kind={diagramKind} />
 			</div>
 		{/if}
 	</div>

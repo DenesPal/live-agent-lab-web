@@ -292,8 +292,9 @@
 						<Label for="whiteboard">Whiteboard</Label>
 					</div>
 					<small id="whiteboard-help" class="text-muted-foreground">
-						Lets the colleague draw diagrams (Mermaid) on a whiteboard next to the conversation. It
-						draws in your browser and costs nothing beyond the tokens. Projects can override this.
+						Lets the colleague draw diagrams (Mermaid) and pictures (SVG) on a whiteboard next to
+						the conversation. It draws in your browser and costs nothing beyond the tokens. Projects
+						can override this.
 					</small>
 				</div>
 				<CostTotals

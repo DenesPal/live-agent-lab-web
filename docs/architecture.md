@@ -128,13 +128,13 @@ ChatGPT/Claude-like layout:
   same layout. The reasoning model's `message` items are stored as tool calls
   named `reasoning.reply` (result `{ text }`, redacted), so no schema change;
   the stop hook leaves them out, since the colleague speaks them.
-- **Whiteboard tab** (#136): once a `draw_mermaid` call has succeeded, a tab
+- **Whiteboard tab** (#136, #145): once a `draw_mermaid` or `draw_svg` call has succeeded, a tab
   strip (Work, Whiteboard) appears above the work panel; before that there is
   no strip, so a conversation without diagrams looks as before. The
-  Whiteboard tab shows the last successful diagram, drawn in the browser, and
-  the Mermaid source in a "Mermaid source" disclosure underneath (text for
-  screen readers and copying). The first diagram of a live conversation opens
-  the tab by itself; later diagrams replace the drawing and only put a dot on
+  Whiteboard tab shows the last successful drawing of either tool, drawn in the
+  browser, and its source ("Mermaid source" or "SVG source") in a disclosure
+  underneath (text for screen readers and copying). The first drawing of a live
+  conversation opens the tab by itself; later drawings replace the drawing and only put a dot on
   the tab when the Work tab is open, so someone who went back to the work isn't
   pulled away again. The work panel stays mounted behind the tabs (its scroll
   position and "N new" count survive); the hidden panel is `inert` and
@@ -572,6 +572,7 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `show_issue` | browser (function tool) | shows a card for one existing issue the model read (#81) |
 | `end_session` | browser (function tool) | the user wants to leave: closes the session after the goodbye (#115) |
 | `draw_mermaid` | browser (function tool) | draws one Mermaid diagram on the whiteboard; on by default, off switch globally or per project (#136) |
+| `draw_svg` | browser (function tool) | draws one free-form SVG picture (illustration, sketch, graph, figure) on the whiteboard; same switch as `draw_mermaid` (#145) |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
 | `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
@@ -840,13 +841,54 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   tool definition and both prompt lines (`whiteboardTools()` returns nothing),
   and the tab never appears in a new conversation. The assembled session
   config with and without it is a snapshot test.
-- **Prompts** (`src/lib/prompts/tools.ts`): the voice line says the backend can
-  draw, so requests to show, draw or explain something visually are handed
-  over, and the voice then says in a sentence or two what the diagram shows.
-  The backend line says to use it when a picture helps (flows, architectures,
-  sequences, state machines), keep it small, know that every call replaces the
-  board, fix errors and retry, and never put the source in the spoken reply.
-- ❓ Not verified live: whether the reasoning model draws when asked by voice,
+- **Prompts** (`src/lib/prompts/tools.ts`): one voice line covers both tools
+  (the prompt assembler drops a repeated voice line): the backend can draw, so
+  requests to show, draw or explain something visually are handed over, and the
+  voice then says in a sentence or two what the drawing shows. Each backend
+  line names the other tool: `draw_mermaid` for flows, architectures,
+  structures, sequences, state machines and dependencies, `draw_svg` for
+  illustrations, sketches, graphs and figures. Both say to keep it small, that
+  every call replaces the board, to fix errors and retry, and never to put the
+  source in the spoken reply; the SVG line adds: a `viewBox`, readable text,
+  white background, no external resources.
+- **`draw_svg { svg }`** (#145, `src/lib/tools/draw-svg.ts`,
+  `src/lib/whiteboard/svg.ts`): free-form drawings next to `draw_mermaid`,
+  which is unchanged. The board shows the last successful call of either tool
+  (`lastDiagram()` in `src/lib/tools/whiteboard.ts`, which also builds the
+  tool list from the setting), so Mermaid then SVG shows the SVG and the
+  reverse too. Stored like `draw_mermaid`: a tool call with args `{ svg }`, no
+  schema change, and a past conversation shows its last drawing whichever tool
+  made it. The page answers at once, like `draw_mermaid`: `{ ok: true, next }`,
+  or a tool error with the reason (the board stays) when the SVG is bigger than
+  200 KB (bytes), has a DOCTYPE or entity declaration (entity expansion), is not
+  well-formed XML (`DOMParser`, `image/svg+xml`, the parser's message trimmed
+  and redacted), has no `<svg>` root in the SVG namespace or no `viewBox`, or
+  holds anything the sanitizer would take out (below): the model learns what is
+  not allowed instead of getting a different picture than it wrote.
+  **Safety** is the same three layers as the diagrams, minus the Mermaid guard:
+  (1) `validateSvg()` refuses, via `sanitizeSvg(…, { kind: 'drawing', removed })`,
+  scripts, frames, images (`image`/`img`, so no `data:` images either), event
+  handlers, `foreignObject`, elements outside the SVG namespace, `<a>` links,
+  `animate`/`set` on a link attribute, every `href`/`src`/`data`… that isn't a
+  same-document `#id` (by local name, so `q:href` bound to the xlink namespace
+  counts too), and CSS other than plain colours and strokes: a `url()` that isn't
+  `#id`, and, in a `style` attribute or element or in any attribute holding
+  CSS, backslash escapes (`\75 rl(` is `url(`), `image-set()`, `src()` and
+  every @-rule. A drawing is parsed as XML (`DOMParser`), the way the `<img>`
+  parses it, not with the HTML parser the Mermaid output goes through, so what
+  was validated is what is drawn; (2) the board runs the stored source
+  through the same sanitizer again (stored data comes back from the database,
+  and the sanitizer **strips** instead of refusing there), fits it to the board
+  and serialises it as XML; (3) it is shown as `<img src="data:image/svg+xml,…">`
+  only, never inlined, so nothing in it can run, load or touch the page, and the
+  CSP's `img-src` still blocks remote loads. The `viewBox` is only a coordinate
+  system, so the longest side is shown at 720 px, keeping the proportions (a
+  `0 0 100 100` drawing would be a speck at its own size); the card is white in
+  both themes, since a model draws dark strokes with no background. The SVG is
+  redacted (`redactText`) before it is drawn or listed, like the Mermaid
+  source. The same whiteboard switch covers both tools: off leaves out both
+  definitions and all prompt lines (snapshot test).
+- ❓ Not verified live: whether the reasoning model draws when asked by voice and picks the right tool for a diagram and for an illustration (#145),
   how long a draw takes from `session.delegation.created` to the rendered
   diagram, and whether the voice speaks while the drawing is being made or
   only after the reasoning reply is done. Narration pacing, multi-step
@@ -900,7 +942,7 @@ Tooling choices (decided 2026-11-22, #4):
 | Tests | Vitest, node environment; `fake-indexeddb` for store tests (added in #5). Component tests (`*.svelte.spec.ts`) run in a second Vitest project with jsdom 29 (jsdom 30+ needs Node 22.22+) and `@testing-library/svelte`, mocking the state modules and `$app/*` (#42) |
 | Lint/format | ESLint (typescript-eslint type-checked, eslint-plugin-svelte) + Prettier |
 | IndexedDB wrapper | `idb` (added in #5) |
-| Diagrams | `mermaid` (added in #136), loaded by dynamic `import()` on the first `draw_mermaid` call only; rendered in the browser at `securityLevel: 'strict'` (§8) |
+| Diagrams | `mermaid` (added in #136), loaded by dynamic `import()` on the first `draw_mermaid` call only; rendered in the browser at `securityLevel: 'strict'` (§8). `draw_svg` (#145) needs no library: the browser's own `DOMParser` and `<img>` |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
 | Code review | CodeRabbit, configured in `.coderabbit.yaml` (#55): chill profile, one automatic review per PR (`auto_incremental_review: false`, #111; the coding agent comments `@coderabbitai review` for a re-review after significant logic changes, see AGENTS.md), path instructions from AGENTS.md and this doc. `docs/` is skipped in reviews for now (this doc is still read as a guideline for all files). Its ESLint tool is off (CodeRabbit runs it without `svelte-kit sync`, so `$app/tsconfig` is missing); Biome and oxc are off as duplicate linters without our config. CI's `npm run lint` is the linter of record, and CodeRabbit sees CI results through its github-checks tool |
 | Styling | Tailwind CSS 4 (`@tailwindcss/vite`) and shadcn-svelte components on Bits UI (#50), replacing plain scoped CSS. The components are copied into `src/lib/components/ui/` (Button, Input, Textarea, Label, NativeSelect, Switch, Card, Badge, Alert) and are ours to edit; two local changes are marked in the files (an Alert `warning` variant, and NativeSelect's `class` sizing its wrapper). They were added from the shadcn-svelte registry source on GitHub with `#lib/...` imports, since the CLI can't resolve aliases with SvelteKit 3's `$app/tsconfig`; to add one, copy it from the registry the same way. Theme tokens (shadcn names plus `warning`) live in `src/app.css`, with the app's blue as `primary`; dark mode still follows the system setting (`prefers-color-scheme`), no theme switch. Selects stay native (`NativeSelect`) for accessibility and optgroups. Icons: `@lucide/svelte`. Scoped `<style>` is kept only where utilities don't fit (rendered markdown in `DraftCard`). ESLint relaxes two rules for `src/lib/components/ui/**` to keep it close to upstream; CodeRabbit skips that folder. `runed` (a Bits UI dependency) is overridden in `package.json` to use our SvelteKit 3 instead of installing SvelteKit 2 for its optional peer |
