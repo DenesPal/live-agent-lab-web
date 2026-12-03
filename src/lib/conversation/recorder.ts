@@ -2,7 +2,7 @@
 // from deltas, persists everything through the Store, and ends cleanly on
 // Stop, connection drop or error. UI-independent; the Svelte wrapper mirrors
 // its snapshots into reactive state.
-import type { JsonObject, LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
+import type { LiveEvent, LiveSession, SessionOptions } from '#lib/live/index.ts';
 import type {
 	Conversation,
 	JsonValue,
@@ -11,24 +11,20 @@ import type {
 	Store,
 	IssueCard,
 	IssueDraft,
-	TokenUsage,
 	ToolCall,
 	TranscriptFragment
 } from '#lib/store/index.ts';
 import { hasUserInput, inputTitle, type SentFile, type SentImage } from '#lib/tools/user-input.ts';
 import type { FilePayload } from '#lib/files.ts';
 import { IMAGE_BUDGET, imageBudget } from '#lib/images.ts';
-import { assembleSessionConfig } from '#lib/prompts/assemble.ts';
 import { EMPTY_REGISTRY, type ToolRegistry } from '#lib/tools/registry.ts';
 import { effectiveSettings } from '#lib/projects.ts';
-import { addUsage, RESPONSE_DONE_EVENTS, responseUsage } from '#lib/usage.ts';
 import { conversationDelta } from '#lib/usage-totals.ts';
 import { loadPromptContext } from './context';
 import { DraftBook } from './drafts';
 import { Farewell } from './farewell';
-import { ResponseGate } from './response-gate';
+import { createDelegationMode, type DelegationMode } from './delegation';
 import { IssueBook } from './issue-cards';
-import { ToolCallTracker } from './tool-calls';
 import { TranscriptBuilder, titleFrom } from './transcript';
 import { createFragmentWriter, type FragmentWriter } from './writer';
 
@@ -110,22 +106,16 @@ export class ConversationRecorder {
 	private writer: FragmentWriter;
 	private session: LiveSession | undefined;
 	private usage: JsonValue | undefined;
-	/** Token usage of the delegated reasoning calls, per model (#88). */
-	private backendUsage: TokenUsage[] = [];
-	/** Responses already counted, so a repeated completion event isn't counted twice. */
-	private readonly countedResponses = new Set<string>();
-	private reasoningModel = '';
 	private finished: Promise<void> | undefined;
 	/** Stop pressed before the session object existed (during the first save). */
 	private stopRequested = false;
 	private releaseLock: (() => void) | undefined;
-	private toolCalls: ToolCallTracker | undefined;
+	/** How the voice model's work reaches a backend and comes back (#137). */
+	private delegation: DelegationMode | undefined;
 	private drafts: DraftBook | undefined;
 	private issues: IssueBook | undefined;
 	/** Ends the conversation after a spoken goodbye, when end_session was called (#115). */
 	private farewell: Farewell | undefined;
-	/** Asks the backend to answer typed input once no response is running (#117). */
-	private gate: ResponseGate | undefined;
 	/** Kept here too, so a mute pressed before the session existed still applies. */
 	private muted = false;
 
@@ -144,7 +134,7 @@ export class ConversationRecorder {
 			error: this.error,
 			conversation: this.conversation && { ...this.conversation },
 			fragments: [...(this.transcript?.fragments ?? [])],
-			toolCalls: this.toolCalls?.list() ?? [],
+			toolCalls: this.delegation?.toolCalls() ?? [],
 			drafts: this.drafts?.list() ?? [],
 			issueCards: this.issues?.list() ?? [],
 			muted: this.muted
@@ -160,7 +150,6 @@ export class ConversationRecorder {
 		if (this.status !== 'idle') throw new Error('This recorder was already started.');
 		const settings = effectiveSettings(globalSettings, project);
 		const startedAt = this.deps.now();
-		this.reasoningModel = settings.reasoningModel;
 		const conversation: Conversation = {
 			id: this.deps.newId(),
 			projectId: project.id,
@@ -208,39 +197,28 @@ export class ConversationRecorder {
 				end: () => void this.stop()
 			});
 			this.farewell = farewell;
-			this.gate = new ResponseGate({
-				request: () =>
-					this.session?.state === 'live' && this.session.send({ type: 'response.create' }),
-				toolsRunning: () => this.toolCalls?.runningFunctions() ?? 0,
-				warn: (m) => this.deps.warn?.(m),
-				sleep: (ms) => this.sleep(ms)
-			});
 			const registry =
 				this.deps.tools?.(project, settings, {
 					drafts,
 					issues,
 					endSession: () => farewell.request()
 				}) ?? EMPTY_REGISTRY;
-			this.toolCalls = new ToolCallTracker({
+			const delegation = createDelegationMode({
 				conversationId: conversation.id,
 				registry,
+				reasoningModel: settings.reasoningModel,
 				sinceStart: () => this.deps.now() - startedAt,
 				// Only while live: after session.close a result could start a new response.
-				sendResult: (callId, output) => {
-					const sent =
-						this.session?.state === 'live' && this.session.sendFunctionResult(callId, output);
-					if (sent) {
-						farewell.resultSent();
-						// The result's response.create is on its way: typed input waits for it.
-						this.gate?.expect();
-					}
-					return sent;
-				},
-				save: (call) => this.deps.store.saveToolCall(call),
+				liveSession: () => (this.session?.state === 'live' ? this.session : undefined),
+				resultSent: () => farewell.resultSent(),
+				saveToolCall: (call) => this.deps.store.saveToolCall(call),
 				onChange: () => this.changed(),
+				onUsage: () => this.saveUsage(),
 				debug: (m) => this.deps.debug?.(m),
-				warn: (m) => this.deps.warn?.(m)
+				warn: (m) => this.deps.warn?.(m),
+				sleep: (ms) => this.sleep(ms)
 			});
+			this.delegation = delegation;
 			const context = await loadPromptContext(
 				this.deps.store,
 				settings,
@@ -256,7 +234,7 @@ export class ConversationRecorder {
 			session = this.deps.createSession({
 				apiBase: settings.apiBase,
 				apiKey: settings.openaiKey,
-				session: assembleSessionConfig(context)
+				session: delegation.sessionConfig(context)
 			});
 		} catch (e) {
 			this.error = `Could not prepare the conversation: ${e instanceof Error ? e.message : String(e)}`;
@@ -306,19 +284,15 @@ export class ConversationRecorder {
 	 * message to show when the session isn't live or the images don't fit; nothing is kept then.
 	 */
 	sendUserInput(input: UserInput): SendInputResult {
-		if (this.status !== 'live' || !this.session) {
+		if (this.status !== 'live' || !this.session || !this.delegation) {
 			return { ok: false, error: 'The conversation is not live, so nothing was sent.' };
 		}
 		const files = input.files ?? [];
-		// The items go in now; the answer is asked for when no response is running.
-		const sent = this.session.sendUserMessage(
-			{
-				text: input.text,
-				images: input.images.map((i) => i.dataUrl),
-				files: files.map(({ name, payload }) => ({ name, ...payload }))
-			},
-			{ respond: false }
-		);
+		const sent = this.delegation.sendUserInput({
+			text: input.text,
+			images: input.images.map((i) => i.dataUrl),
+			files: files.map(({ name, payload }) => ({ name, ...payload }))
+		});
 		if (!sent.ok) {
 			const error = {
 				closed: 'Could not send: the connection is not open.',
@@ -328,10 +302,9 @@ export class ConversationRecorder {
 			}[sent.reason];
 			return { ok: false, error };
 		}
-		this.gate?.request();
 		// A typed message splits the speech around it, like a tool call does.
 		this.transcript?.closeTurns();
-		this.toolCalls?.recordUserInput(
+		this.delegation.recordUserInput(
 			input.text,
 			input.images.map(({ name, thumb }) => ({ name, thumb })),
 			files.map(({ name, size, kind }) => ({ name, size, kind }))
@@ -381,7 +354,7 @@ export class ConversationRecorder {
 				}
 				break;
 			case 'error':
-				this.gate?.error();
+				this.delegation?.sessionError();
 				this.error = event.message;
 				this.changed();
 				break;
@@ -390,31 +363,14 @@ export class ConversationRecorder {
 				break;
 			case 'backendEvent':
 				// Words after the activity line start a new utterance, so the line sits between them.
-				if (ToolCallTracker.startsCall(event.envelope)) this.transcript?.closeTurns();
-				this.toolCalls?.handle(event.envelope);
+				if (this.delegation?.startsActivity(event.envelope)) this.transcript?.closeTurns();
+				this.delegation?.handleBackendEvent(event.envelope);
 				this.farewell?.backendEvent(event.envelope.eventType);
-				this.gate?.backendEvent(event.envelope.eventType);
 				// An issue created through GitHub turns its draft card into a link; one created
 				// without a draft, and one the model reads, go to the issue cards.
 				if (!this.drafts?.observe(event.envelope)) this.issues?.observe(event.envelope);
-				this.countBackendUsage(event.envelope.eventType, event.envelope.event);
 				break;
 		}
-	}
-
-	/** Adds a finished delegated response's token usage (#88). */
-	private countBackendUsage(eventType: string, event: JsonObject) {
-		if (!RESPONSE_DONE_EVENTS.has(eventType)) return;
-		const response = event.response;
-		const used = responseUsage(response, this.reasoningModel);
-		if (!used) return;
-		const id = (response as { id?: unknown }).id;
-		if (typeof id === 'string') {
-			if (this.countedResponses.has(id)) return;
-			this.countedResponses.add(id);
-		}
-		this.backendUsage = addUsage(this.backendUsage, used);
-		this.saveUsage();
 	}
 
 	/**
@@ -426,7 +382,7 @@ export class ConversationRecorder {
 		const id = this.conversation?.id;
 		if (!id) return;
 		const patch: Partial<Conversation> = {
-			backendUsage: this.backendUsage,
+			backendUsage: this.delegation?.backendUsage() ?? [],
 			...(this.usage !== undefined && { usage: this.usage })
 		};
 		void this.safely(async () => {
@@ -436,7 +392,7 @@ export class ConversationRecorder {
 
 	private async onEnded(reason: 'stopped' | 'dropped' | 'error', detail?: string): Promise<void> {
 		this.farewell?.cancel();
-		this.gate?.cancel();
+		this.delegation?.sessionEnded();
 		try {
 			await this.saveOutcome(reason, detail);
 		} finally {
@@ -461,16 +417,13 @@ export class ConversationRecorder {
 	private async saveOutcome(reason: 'stopped' | 'dropped' | 'error', detail?: string) {
 		const conversation = this.conversation;
 		if (!conversation) return;
-		// Hosted and built-in calls can't report back any more; local tools finish (they're quick and local).
-		this.toolCalls?.endRunning('The session ended before the call finished.');
-		await this.toolCalls?.settled(this.sleep(TOOL_SETTLE_MS));
-		this.toolCalls?.endRunning('The call did not finish before the session ended.', ['function']);
+		await this.delegation?.settle(this.sleep(TOOL_SETTLE_MS));
 		await this.writer.flush();
 		await this.drafts?.flush();
 		await this.issues?.flush();
 		const fragments = this.transcript?.fragments ?? [];
 		// Something typed or pasted is content too, even when nothing was said (#117).
-		const calls = this.toolCalls?.list() ?? [];
+		const calls = this.delegation?.toolCalls() ?? [];
 		const sentInput = hasUserInput(calls);
 
 		if (fragments.length === 0 && !sentInput) {
@@ -478,7 +431,7 @@ export class ConversationRecorder {
 			// count, and first: the record marks them counted, and if the tab closes before the
 			// delete, startup repair sees the mark and doesn't add them again.
 			await this.countUsage(
-				{ ...conversation, usage: this.usage, backendUsage: this.backendUsage },
+				{ ...conversation, usage: this.usage, backendUsage: this.delegation?.backendUsage() ?? [] },
 				true
 			);
 			await this.safely(() => this.deps.store.deleteConversation(conversation.id));
@@ -499,7 +452,7 @@ export class ConversationRecorder {
 			endReason: reason,
 			title: titleFrom(fragments) ?? inputTitle(calls),
 			...(this.usage !== undefined && { usage: this.usage }),
-			backendUsage: this.backendUsage,
+			backendUsage: this.delegation?.backendUsage() ?? [],
 			...(reason === 'error' && { error: this.error ?? detail }),
 			...(reason === 'dropped' && { error: `Connection lost (${detail ?? 'dropped'}).` }),
 			// A normal stop clears any earlier error on the record.

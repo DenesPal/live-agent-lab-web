@@ -40,6 +40,24 @@ Browser (SvelteKit SPA)
  └─ IndexedDB (projects, conversations, transcripts, memory, settings)
 ```
 
+- **Delegation modes (#137).** How the voice model's work reaches a backend and
+  comes back sits behind the `DelegationMode` interface
+  (`src/lib/conversation/delegation/mode.ts`), so a second mode (client
+  delegation, #138) is a new module and one line in the factory
+  (`createDelegationMode`, `delegation/index.ts`, the only place that picks
+  a mode), not `if (mode)` branches. The mode owns: the session config (the
+  `delegation` block and the mode-specific prompt parts, `DelegationPrompts`
+  in `src/lib/prompts/assemble.ts`), handling backend events and tool calls
+  and returning tool results, where typed input goes and when the backend is
+  asked to answer it, and capture of the backend's token usage. Today's one
+  mode is `responses-delegation.ts`; it wraps `ToolCallTracker` and
+  `ResponseGate` and the prompt parts in `src/lib/prompts/responses-delegation.ts`.
+  `ConversationRecorder` talks only to the interface. Shared and not behind
+  it: the WebRTC session (`src/lib/live`), transcript, store, memory, stop
+  hook, drafts and issue cards, the goodbye (`farewell.ts`) and the cost
+  display. Drafts and issue cards still read the Responses `mcp_call` event
+  shape from the recorder, so another mode has to deliver events in that shape
+  or those two get an adapter (#138). Pure refactor: the session config is unchanged (snapshot tests).
 - **Function tools** (e.g. `save_memory`) arrive on the browser's data channel;
   the page executes them and returns results.
 - **GitHub** runs as a hosted MCP tool on OpenAI's side, in the same tool list
@@ -597,7 +615,8 @@ With web search (#38) the model also reads untrusted pages, so a page could
 try to steer it into a GitHub write or into leaking data through a URL; the
 prompt forbids it, but only layer 1 limits the damage.
 
-Built in #14:
+Built in #14 (the call handling now sits in the Responses delegation mode,
+#137; the recorder reaches it through `DelegationMode`):
 
 - **Registry** (`src/lib/tools/registry.ts`): a function tool is a name, a
   `ToolSpec` (definition + voice and backend prompt lines, texts in

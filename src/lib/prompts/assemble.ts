@@ -4,7 +4,7 @@
 import type { JsonObject, LiveSessionConfig } from '#lib/live/index.ts';
 import type { Project, Settings } from '#lib/store/index.ts';
 import { BACKEND_INTRO, oneLine, reposBody, section, toolsBody, userText } from './backend';
-import { BACKEND_TYPED_INPUT, VOICE_TYPED_INPUT } from './typed-input';
+import { RESPONSES_PROMPTS } from './responses-delegation';
 import {
 	VOICE_INTRO,
 	VOICE_STYLE,
@@ -40,6 +40,19 @@ export interface PromptContext {
 	tools: readonly ToolSpec[];
 }
 
+/**
+ * The parts of the prompts and of the session config that depend on how the voice model hands
+ * work to a backend (#137). One per delegation mode; `RESPONSES_PROMPTS` is today's.
+ */
+export interface DelegationPrompts {
+	/** For the voice prompt: how typed text and pasted images reach the user's answer. */
+	voiceTypedInput: string;
+	/** For the backend prompt: the same, from the backend's side. */
+	backendTypedInput: string;
+	/** The `delegation` block of the session config; `instructions` is the backend prompt. */
+	delegation(ctx: PromptContext, instructions: string): JsonObject;
+}
+
 /** Longest recap put in the voice prompt, in characters. */
 export const RECAP_LIMIT = 800;
 
@@ -49,7 +62,10 @@ const join = (parts: (string | false | undefined)[]) =>
 		.filter(Boolean)
 		.join('\n\n');
 
-export function voicePrompt(ctx: PromptContext): string {
+export function voicePrompt(
+	ctx: PromptContext,
+	mode: DelegationPrompts = RESPONSES_PROMPTS
+): string {
 	const recap = ctx.recap?.trim();
 	const instructions = ctx.settings.globalInstructions.trim();
 	const projectInstructions = ctx.project.instructions.trim();
@@ -57,7 +73,7 @@ export function voicePrompt(ctx: PromptContext): string {
 		VOICE_INTRO,
 		languageLine(ctx.settings.conversationLanguage),
 		VOICE_STYLE,
-		VOICE_TYPED_INPUT,
+		mode.voiceTypedInput,
 		// Tools that belong together (the two whiteboard tools) share one line.
 		voiceToolsSection([...new Set(ctx.tools.map((t) => t.voiceHint))]),
 		// The persona lives here, so the voice model needs it as much as the backend does.
@@ -72,11 +88,14 @@ export function voicePrompt(ctx: PromptContext): string {
 	]);
 }
 
-export function backendPrompt(ctx: PromptContext): string {
+export function backendPrompt(
+	ctx: PromptContext,
+	mode: DelegationPrompts = RESPONSES_PROMPTS
+): string {
 	const name = oneLine(ctx.project.name);
 	return join([
 		BACKEND_INTRO,
-		BACKEND_TYPED_INPUT,
+		mode.backendTypedInput,
 		section(
 			"User's standing instructions",
 			userText('standing_instructions', ctx.settings.globalInstructions)
@@ -89,21 +108,14 @@ export function backendPrompt(ctx: PromptContext): string {
 	]);
 }
 
-export function assembleSessionConfig(ctx: PromptContext): LiveSessionConfig {
-	const responses: JsonObject = {
-		model: ctx.settings.reasoningModel,
-		instructions: backendPrompt(ctx)
-	};
-	// The spike always sent tools; with none, leave the tool fields out rather than send `[]`.
-	if (ctx.tools.length > 0) {
-		responses.tools = ctx.tools.map((t) => t.definition);
-		responses.tool_choice = 'auto';
-		responses.parallel_tool_calls = false;
-	}
+export function assembleSessionConfig(
+	ctx: PromptContext,
+	mode: DelegationPrompts = RESPONSES_PROMPTS
+): LiveSessionConfig {
 	const config: LiveSessionConfig = {
 		model: ctx.settings.voiceModel,
-		instructions: voicePrompt(ctx),
-		delegation: { type: 'responses', responses }
+		instructions: voicePrompt(ctx, mode),
+		delegation: mode.delegation(ctx, backendPrompt(ctx, mode))
 	};
 	// GPT-Live takes the voice at `session.audio.output.voice` (docs/gpt-live-protocol.md §2);
 	// a top-level `session.voice` is rejected with HTTP 400. Left out when empty: provider default.
