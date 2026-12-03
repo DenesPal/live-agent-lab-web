@@ -13,6 +13,7 @@ import { showIssueTool } from '#lib/tools/show-issue.ts';
 import { hostedTools } from '#lib/tools/hosted.ts';
 import type { JsonObject } from '#lib/live/index.ts';
 import { ConversationRecorder, type RecorderSnapshot } from './recorder';
+import { streamedReply } from './delegation/stream-fixture';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key', githubToken: 'ghp_faketoken' };
 const project: Project = {
@@ -53,7 +54,7 @@ async function start(replies: JsonObject[], now = { t: 10_000 }) {
 		bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as JsonObject);
 		const next = queue.shift();
 		return next
-			? Promise.resolve(Response.json(next))
+			? Promise.resolve(streamedReply(next))
 			: Promise.reject(new Error('unexpected request'));
 	});
 	const snapshots: RecorderSnapshot[] = [];
