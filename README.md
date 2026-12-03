@@ -150,32 +150,58 @@ npm run dev          # http://localhost:5173
 ## Develop in Docker
 
 If you'd rather not install Node, run the dev server in a container. It
-bind-mounts this checkout, so edits on your machine hot-reload in the browser.
+bind-mounts this checkout, and you can leave it running: start it once, then
+`git pull` and reload the browser by hand.
 
 ```sh
-docker compose up    # http://localhost:5173, Ctrl+C to stop
+env UID=$(id -u) GID=$(id -g) docker compose up --build   # http://localhost:5173, Ctrl+C to stop
 ```
+
+- **What a `git pull` does.** Source changes are served from the checkout, so
+  the next manual browser reload runs the new code. Nothing is pushed to an
+  open page: there is no hot reload and no automatic reload, so a running
+  voice session isn't cut off (DEV_HMR=false in `compose.yaml`; the browser
+  console shows a failed WebSocket to the dev server on each load, which is
+  expected). When `package.json` or `package-lock.json` changes, the container
+  stops the dev server, runs `npm ci` and starts it again, without a
+  container restart; reload the browser once the log shows the server is
+  back. If `npm ci` fails (the two files out of sync), the container logs it
+  and waits for the next change to either file. Dependencies the dev server
+  finds only while running (a lazily imported package) can leave a page that
+  was already open with a failed module request until you reload it. There is
+  no in-app "new version" notice.
+- **Your user and group IDs (Linux).** The container user's UID/GID must match
+  yours, so the `.svelte-kit/` folder the dev server writes into the checkout
+  is yours. Compose reads `UID` and `GID`, but bash doesn't export `UID` (and
+  has no `GID`; zsh sets both, unexported), so Compose uses 1000 unless you
+  pass them. Pick one:
+  - per run: `env UID=$(id -u) GID=$(id -g) docker compose up --build` (a plain
+    `UID=... docker compose` doesn't work in bash: `UID` is read-only there);
+  - in your shell profile: `export UID GID=$(id -g)` (in zsh: `export UID GID`);
+  - once per checkout, in the git-ignored `.env` next to `compose.yaml`:
+    `printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" > .env`.
+
+  Changing them needs `--build`. If you change the UID after a run, reset
+  first: `docker compose down -v && sudo rm -rf .svelte-kit`. The container
+  says so when it detects this, and when the checkout isn't writable by the
+  container user. macOS and Windows don't need any of this. Docker also
+  creates an empty, root-owned `node_modules/` here as a mount point;
+  `rmdir node_modules` if you later want to run npm on the host. Rootless
+  Docker and Podman remap user IDs, so writes into the checkout may fail there
+  (Podman: add `userns_mode: keep-id`).
 
 - The port is published on `127.0.0.1` only. Open it as `localhost`: the
   microphone works there, but not over plain http on a LAN address.
   `DEV_PORT=5174 docker compose up` picks another host port.
-- `node_modules` lives in a Docker volume, not in your checkout. When
-  `package-lock.json` changes, the container runs `npm ci` on its next start.
-- Linux: the container user is UID/GID 1000. If yours differ (`id -u`), run
-  `DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose up --build`, so the
-  `.svelte-kit/` folder the dev server writes into the checkout is yours. If
-  you change the UID after a run, reset first:
-  `docker compose down -v && sudo rm -rf .svelte-kit` (the container says so when
-  it detects this). Docker also creates an empty, root-owned `node_modules/`
-  here as a mount point; `rmdir node_modules` if you later want to run npm on
-  the host. Rootless Docker and Podman remap user IDs, so writes into the
-  checkout may fail there (Podman: add `userns_mode: keep-id`).
-- If edits don't reload (Docker Desktop with the code on a Windows drive,
-  network shares), use polling: `CHOKIDAR_USEPOLLING=true docker compose up`.
+- `node_modules` lives in a Docker volume, not in your checkout, and also gets
+  refreshed when the container starts after a dependency change.
+- If the dev server doesn't notice edits (Docker Desktop with the code on a
+  Windows drive, network shares), use polling:
+  `CHOKIDAR_USEPOLLING=true docker compose up`.
 - The `VAR=value docker compose up` form is for POSIX shells. In PowerShell
   use `$env:CHOKIDAR_USEPOLLING='true'`, or put the settings (`DEV_PORT`,
-  `DEV_UID`, `DEV_GID`, `CHOKIDAR_USEPOLLING`) in a `.env` file next to
-  `compose.yaml`; it is git-ignored. Never put API keys there.
+  `CHOKIDAR_USEPOLLING`, and on Linux `UID`, `GID`) in a `.env` file next to
+  `compose.yaml`. Never put API keys there.
 - Run the checks in the container the same way, for example
   `docker compose run --rm dev npm test`.
 - `docker compose down -v` removes the container and the `node_modules`
