@@ -268,14 +268,21 @@ export class ToolCallTracker {
 			});
 		if (!done || call.status !== 'running') return;
 		const message = errorOf(item.error);
+		// The arguments may have been empty or partial when the call started (a streamed `added`).
+		const args =
+			item.arguments === undefined || item.arguments === null || item.arguments === ''
+				? {}
+				: { args: parseArgs(item.arguments).args };
 		if (message) {
 			this.update(id, {
+				...args,
 				status: 'error',
 				error: message,
 				endMs: this.deps.sinceStart()
 			});
 		} else {
 			this.update(id, {
+				...args,
 				status: 'done',
 				result: item.output ?? null,
 				label: name,

@@ -868,4 +868,30 @@ describe('ClientDelegation: streamed requests (#156)', () => {
 			result: { sources: [{ url: 'https://example.com/w' }] }
 		});
 	});
+
+	it('keeps the final arguments of a hosted call that started with none', async () => {
+		const mcp: JsonObject = {
+			type: 'mcp_call',
+			id: 'mcp_1',
+			server_label: 'github',
+			name: 'issue_read',
+			arguments: '{"issue":7}',
+			output: '[]'
+		};
+		const t = setup([
+			sseResponse([
+				added({ ...mcp, arguments: '', output: null }),
+				done(mcp),
+				completed(reply('r1', [mcp, message('Read it.')]))
+			])
+		]);
+		t.say('user', 'Read issue 7', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(t.mode.toolCalls()[0]).toMatchObject({
+			name: 'github.issue_read',
+			status: 'done',
+			args: { issue: 7 }
+		});
+	});
 });
