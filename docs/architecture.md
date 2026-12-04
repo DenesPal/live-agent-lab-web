@@ -1,6 +1,6 @@
 # live-agent-lab-web — architecture (PoC)
 
-Status: accepted for the PoC, 2026-11-22. Work plan: [roadmap.md](roadmap.md).
+Status: accepted for the PoC, 2026-11-22.
 API details: [gpt-live-protocol.md](gpt-live-protocol.md). Derived from an
 earlier prototype plan and architecture options comparison, kept privately.
 
