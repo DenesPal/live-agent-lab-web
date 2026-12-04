@@ -21,7 +21,7 @@ describe('MutedBanner', () => {
 		expect(overlay.classList.contains('pointer-events-none')).toBe(true);
 		// Semi-transparent, so the page shows through.
 		const alert = overlay.firstElementChild;
-		expect(alert?.classList.contains('bg-warning/85')).toBe(true);
+		expect(alert?.classList.contains('bg-warning/40')).toBe(true);
 		expect(alert?.classList.contains('backdrop-blur-sm')).toBe(true);
 	});
 });

@@ -14,7 +14,7 @@
 	<Alert.Root
 		variant="warning"
 		role={null}
-		class="bg-warning/85 border-2 px-4 py-3 text-base shadow-lg backdrop-blur-sm has-[>svg]:grid-cols-[calc(var(--spacing)*5.5)_1fr] [&>svg]:size-5.5 [&>svg]:translate-y-0"
+		class="bg-warning/40 border-2 px-4 py-3 text-base shadow-lg backdrop-blur-sm has-[>svg]:grid-cols-[calc(var(--spacing)*5.5)_1fr] [&>svg]:size-5.5 [&>svg]:translate-y-0"
 	>
 		<MicOffIcon aria-hidden="true" />
 		<Alert.Description class="text-base">
