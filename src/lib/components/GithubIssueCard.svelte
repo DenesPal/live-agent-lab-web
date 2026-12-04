@@ -5,9 +5,10 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import type { IssueCard } from '#lib/store/index.ts';
 	import IssueBody from './IssueBody.svelte';
+	import Stamp from './Stamp.svelte';
 
 	/** A real GitHub issue (#81): one the model read and showed, or created. Not a draft. */
-	let { card }: { card: IssueCard } = $props();
+	let { card, startedAt }: { card: IssueCard; startedAt?: number } = $props();
 
 	const open = $derived(card.state === 'open');
 </script>
@@ -22,7 +23,10 @@
 	aria-label="GitHub issue {card.repo}#{card.number}: {card.title}"
 >
 	<header class="text-muted-foreground flex items-center justify-between gap-2 text-xs">
-		<span class="min-w-0 truncate font-mono">{card.repo}</span>
+		<span class="flex min-w-0 items-baseline gap-2">
+			<span class="min-w-0 truncate font-mono">{card.repo}</span>
+			<Stamp {startedAt} ms={card.atMs} class="shrink-0" />
+		</span>
 		<span class="flex shrink-0 items-center gap-1.5">
 			{#if card.origin === 'created'}
 				<Badge variant="secondary">Created</Badge>

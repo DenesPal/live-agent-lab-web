@@ -107,6 +107,8 @@ export class ClientDelegation implements DelegationMode {
 	private requestAtMs: number | undefined;
 	private readonly seenDelegations = new Set<string>();
 	private running: Promise<void> | undefined;
+	/** The delegation the running request answers; null for typed input, which has none (#157). */
+	private runTarget: string | null = null;
 	private runs = 0;
 	/** Function calls of the run, by call id, waiting for their results. */
 	private readonly results = new Map<string, (output: JsonValue) => void>();
@@ -151,11 +153,16 @@ export class ClientDelegation implements DelegationMode {
 
 	handleSessionEvent(event: LiveEvent): void {
 		if (event.type === 'transcriptDelta') {
+			this.tracker.heard(event.speaker, event.startMs);
 			this.transcript.add(event.speaker, event.text, event.startMs, event.endMs);
 		} else if (event.type === 'delegation') {
 			if (event.target && event.target !== 'client') return;
 			if (this.seenDelegations.has(event.id)) return;
 			this.seenDelegations.add(event.id);
+			this.tracker.recordDelegation(event.id, {
+				target: event.target,
+				offsetMs: event.offsetMs
+			});
 			this.pendingDelegations.push(event.id);
 			this.requestAtMs = event.offsetMs ?? this.requestAtMs;
 			this.schedule();
@@ -228,6 +235,7 @@ export class ClientDelegation implements DelegationMode {
 		this.requestAtMs = undefined;
 		// Typed input answers without a delegation of its own: general session context.
 		const target = ids.at(-1) ?? null;
+		this.runTarget = target;
 		// Requests that came in together are answered once, for the newest.
 		for (const id of ids.slice(0, -1)) this.tell('thinking', id, MERGED_NOTE);
 		const run = ++this.runs;
@@ -242,7 +250,12 @@ export class ClientDelegation implements DelegationMode {
 			// A run that got as far as tool work resumes from there; else its typed input goes along next time.
 			this.carried = this.resume ? [] : items;
 			const reason = (e instanceof BackendError ? e.message : errorText(e)).slice(0, REASON_LIMIT);
-			this.tracker.recordFailure(`client-request-${run}`, 'Reasoning model request failed', reason);
+			this.tracker.recordFailure(
+				`client-request-${run}`,
+				'Reasoning model request failed',
+				reason,
+				target ?? undefined
+			);
 			this.tell('commentary', target, clipBytes(FAILED_SPOKEN(reason)));
 		}
 	}
@@ -435,6 +448,8 @@ export class ClientDelegation implements DelegationMode {
 
 	private deliver(eventType: string, fields: JsonObject, item?: JsonObject): void {
 		this.deps.deliver({
+			// What the loop delivers answers the request it runs for (#157).
+			delegationId: this.runTarget,
 			eventType,
 			event: { type: eventType, ...fields },
 			...(item && { item })

@@ -18,7 +18,8 @@
 		drafts = [],
 		issueCards = [],
 		live = false,
-		muted = false
+		muted = false,
+		startedAt
 	}: {
 		fragments: readonly TranscriptFragment[];
 		toolCalls?: readonly ToolCall[];
@@ -27,6 +28,8 @@
 		live?: boolean;
 		/** The mic is muted: the empty state shouldn't invite talking. */
 		muted?: boolean;
+		/** When the conversation started (epoch milliseconds): the base of the times shown (#157). */
+		startedAt?: number;
 	} = $props();
 
 	let transcriptOpen = $state(false);
@@ -139,7 +142,7 @@
 			]}
 			inert={shown !== 'work'}
 		>
-			<WorkPanel {toolCalls} {drafts} {issueCards} {live} />
+			<WorkPanel {toolCalls} {drafts} {issueCards} {live} {startedAt} />
 		</div>
 		{#if diagram}
 			<div
@@ -165,4 +168,4 @@
 	quiet={transcriptOpen}
 	onopen={() => (transcriptOpen = true)}
 />
-<TranscriptDrawer bind:open={transcriptOpen} {fragments} {live} {muted} />
+<TranscriptDrawer bind:open={transcriptOpen} {fragments} {live} {muted} {startedAt} />

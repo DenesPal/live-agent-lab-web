@@ -7,44 +7,61 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { untrack } from 'svelte';
 	import { formatSize, kindLabel } from '#lib/files.ts';
+	import { delegationTimelines, type DelegationTimeline } from '#lib/conversation/timeline.ts';
+	import { DELEGATION_NAME } from '#lib/tools/delegation-mark.ts';
 	import { REASONING_REPLY_NAME, replyText } from '#lib/tools/reasoning-reply.ts';
 	import { readInput, USER_INPUT_NAME, type SentInput } from '#lib/tools/user-input.ts';
 	import { linkSources } from '#lib/tools/web-search.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import DelegationTimelineView from './DelegationTimeline.svelte';
 	import DraftCard from './DraftCard.svelte';
 	import GithubIssueCard from './GithubIssueCard.svelte';
 	import IssueBody from './IssueBody.svelte';
+	import Stamp from './Stamp.svelte';
 
 	/**
 	 * The work of a conversation (#107): issue and draft cards, tool calls and the reasoning
 	 * model's answers, in order. Speech never moves it. It scrolls only when a new item arrives
 	 * and the reader is at the latest one; a reader who scrolled away stays put and gets a
-	 * "new" button instead.
+	 * "new" button instead. Each item shows when it started (#157), from the conversation's start
+	 * time, and a delegation's steps open under its answer.
 	 */
 	let {
 		toolCalls = [],
 		drafts = [],
 		issueCards = [],
-		live = false
+		live = false,
+		startedAt
 	}: {
 		toolCalls?: readonly ToolCall[];
 		drafts?: readonly IssueDraft[];
 		issueCards?: readonly IssueCard[];
 		live?: boolean;
+		/** When the conversation started, in epoch milliseconds: the base of every time shown. */
+		startedAt?: number;
 	} = $props();
 
 	type Entry =
-		| { kind: 'tool'; key: string; at: number; call: ToolCall }
-		| { kind: 'reply'; key: string; at: number; text: string }
+		| { kind: 'tool'; key: string; at: number; call: ToolCall; timeline?: DelegationTimeline }
+		| { kind: 'reply'; key: string; at: number; text: string; timeline?: DelegationTimeline }
 		| { kind: 'sent'; key: string; at: number; input: SentInput; label: string }
 		| { kind: 'draft'; key: string; at: number; draft: IssueDraft }
 		| { kind: 'issue'; key: string; at: number; card: IssueCard };
 
 	const order: Record<Entry['kind'], number> = { sent: -1, reply: 0, tool: 1, draft: 2, issue: 3 };
 
+	/** The timeline of each delegation, by the call it is shown under. */
+	const timelines = $derived(delegationTimelines(toolCalls));
+
+	/** How long a call took, once it ended later than it started (#157); an instant line has none. */
+	const took = (c: ToolCall) =>
+		c.endMs !== undefined && c.endMs > c.startMs ? c.endMs - c.startMs : undefined;
+
 	const entries = $derived(
 		[
 			...toolCalls.flatMap((c): Entry[] => {
+				// A delegation's mark is a timing, not work: it shows in the timeline.
+				if (c.name === DELEGATION_NAME) return [];
 				if (c.name === USER_INPUT_NAME) {
 					// What the user typed or pasted (#117).
 					const input = readInput(c.args);
@@ -52,11 +69,12 @@
 						? [{ kind: 'sent', key: `t${c.callId}`, at: c.startMs, input, label: c.label }]
 						: [];
 				}
+				const timeline = timelines.get(c.callId);
 				if (c.name !== REASONING_REPLY_NAME) {
-					return [{ kind: 'tool', key: `t${c.callId}`, at: c.startMs, call: c }];
+					return [{ kind: 'tool', key: `t${c.callId}`, at: c.startMs, call: c, timeline }];
 				}
 				const text = replyText(c.result);
-				return text ? [{ kind: 'reply', key: `t${c.callId}`, at: c.startMs, text }] : [];
+				return text ? [{ kind: 'reply', key: `t${c.callId}`, at: c.startMs, text, timeline }] : [];
 			}),
 			...drafts.map((d): Entry => ({ kind: 'draft', key: `d${d.id}`, at: d.atMs, draft: d })),
 			...issueCards.map((c): Entry => ({ kind: 'issue', key: `i${c.id}`, at: c.atMs, card: c }))
@@ -205,17 +223,20 @@
 		{#each entries as entry (entry.key)}
 			<div data-entry={entry.key}>
 				{#if entry.kind === 'draft'}
-					<DraftCard draft={entry.draft} />
+					<DraftCard draft={entry.draft} {startedAt} />
 				{:else if entry.kind === 'issue'}
-					<GithubIssueCard card={entry.card} />
+					<GithubIssueCard card={entry.card} {startedAt} />
 				{:else if entry.kind === 'sent'}
 					<article
 						class="sent bg-muted/60 mb-4 ml-auto max-w-160 rounded-lg border px-4 py-3"
 						aria-label={entry.label}
 					>
-						<h3 class="text-muted-foreground mb-1 text-xs font-semibold tracking-wide uppercase">
-							You sent
-						</h3>
+						<header class="mb-1 flex items-baseline justify-between gap-2">
+							<h3 class="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+								You sent
+							</h3>
+							<Stamp {startedAt} ms={entry.at} />
+						</header>
 						{#if entry.input.text}
 							<!-- Plain text, as typed: logs and code keep their line breaks. -->
 							<p class="text-sm break-words whitespace-pre-wrap">{entry.input.text}</p>
@@ -259,10 +280,16 @@
 						class="reply bg-card text-card-foreground mb-4 max-w-184 rounded-lg border px-4 py-3 shadow-xs"
 						aria-label="Reasoning model's answer"
 					>
-						<h3 class="text-primary mb-1 text-xs font-semibold tracking-wide uppercase">
-							Reasoning model
-						</h3>
+						<header class="mb-1 flex items-baseline justify-between gap-2">
+							<h3 class="text-primary text-xs font-semibold tracking-wide uppercase">
+								Reasoning model
+							</h3>
+							<Stamp {startedAt} ms={entry.at} />
+						</header>
 						<IssueBody markdown={entry.text} />
+						{#if entry.timeline}
+							<DelegationTimelineView timeline={entry.timeline} />
+						{/if}
 					</article>
 				{:else}
 					<!-- Web pages a search used or an answer cites, as links (OpenAI asks for clickable citations). -->
@@ -304,7 +331,13 @@
 						{#if call.kind !== 'builtin'}
 							<code class="text-muted-foreground/80 font-mono text-xs">{call.name}</code>
 						{/if}
+						<Stamp {startedAt} ms={entry.at} tookMs={took(call)} class="ml-auto" />
 					</p>
+					{#if entry.timeline}
+						<div class="mb-3 max-w-184 pl-3">
+							<DelegationTimelineView timeline={entry.timeline} />
+						</div>
+					{/if}
 				{/if}
 			</div>
 		{:else}

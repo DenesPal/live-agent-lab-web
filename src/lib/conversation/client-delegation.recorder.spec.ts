@@ -14,6 +14,7 @@ import { hostedTools } from '#lib/tools/hosted.ts';
 import type { JsonObject } from '#lib/live/index.ts';
 import { ConversationRecorder, type RecorderSnapshot } from './recorder';
 import { streamedReply } from './delegation/stream-fixture';
+import { delegationTimelines } from './timeline';
 
 const settings = { ...DEFAULT_SETTINGS, openaiKey: 'test-key', githubToken: 'ghp_faketoken' };
 const project: Project = {
@@ -164,9 +165,11 @@ describe('ConversationRecorder with client delegation', () => {
 		const done = t.snapshots.at(-1)!;
 		expect(done.drafts.map((d) => [d.status, d.number])).toEqual([['created', 9]]);
 		expect(done.toolCalls.map((c) => c.name)).toEqual([
+			'session.delegation',
 			'github.issue_read',
 			'draft_issues',
 			'reasoning.reply',
+			'session.delegation',
 			'github.issue_write',
 			'reasoning.reply'
 		]);
@@ -178,6 +181,37 @@ describe('ConversationRecorder with client delegation', () => {
 		// Three requests, counted like the session's own responses are.
 		expect(saved?.backendUsage).toMatchObject([{ requests: 3, inputTokens: 150 }]);
 		expect(saved?.endedAt).toBeDefined();
+	});
+
+	it('stores the delegation’s times, so a past conversation shows the same timeline (#157)', async () => {
+		// Every look at the clock is 100 ms later, so the order of the steps is what is measured.
+		let tick = 10_000;
+		const now = {
+			get t() {
+				return (tick += 100);
+			}
+		};
+		const t = await start([response('r1', [text('Two issues are open.')])], now);
+		t.user('List the issues', 0, 900);
+		t.delegate('item_1', 1000);
+		await vi.waitFor(() => expect(t.commentary()).toHaveLength(1));
+		t.dc.receive({ type: 'session.output_transcript.delta', delta: 'Two issues are open.' });
+		void t.recorder.stop();
+		await vi.waitFor(() => expect(t.dc.sentTypes()).toContain('session.close'));
+		t.dc.receive({ type: 'session.closed', usage: { seconds: 5 } });
+		await vi.waitFor(() => expect(t.snapshots.at(-1)!.status).toBe('ended'));
+
+		const calls = await t.store.listToolCalls('conv_1');
+		const reply = calls.find((c) => c.name === 'reasoning.reply')!;
+		const timeline = delegationTimelines(calls).get(reply.callId)!;
+		expect(timeline.steps.map((s) => s.label)).toEqual([
+			'Your last words arrived',
+			'Handed to the reasoning model',
+			'Reasoning model replied',
+			'Voice began the answer'
+		]);
+		expect(timeline.replyMs).toBeGreaterThan(0);
+		expect(timeline.voiceMs).toBeGreaterThan(timeline.replyMs!);
 	});
 
 	it('ends the session after the goodbye the model speaks about end_session', async () => {

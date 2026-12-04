@@ -103,6 +103,42 @@ describe('ConversationView', () => {
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	});
 
+	it('shows when each turn of the full transcript started, and when work started (#157)', async () => {
+		// A local time, whatever zone the tests run in.
+		const startedAt = new Date(2026, 11, 3, 14, 3, 20).getTime();
+		const turns = [
+			{ ...said(0, 'user', 'Can you show issue three?'), startMs: 2_000 },
+			{ ...said(1, 'assistant', 'Let me look.'), startMs: 4_400 },
+			// A tool call split this answer; it is one turn, started at its first words.
+			{ ...said(2, 'assistant', 'Here it is.'), startMs: 9_000 }
+		];
+		const search = {
+			conversationId: 'c1',
+			callId: 'ws',
+			name: 'web_search',
+			kind: 'builtin' as const,
+			args: {},
+			status: 'done' as const,
+			label: 'Searched the web',
+			startMs: 5_000,
+			endMs: 8_100
+		};
+		const { container } = render(ConversationView, {
+			fragments: turns,
+			toolCalls: [search],
+			startedAt
+		});
+		expect(
+			[...container.querySelectorAll('[aria-label="Work"] time')].map((t) => t.textContent?.trim())
+		).toEqual(['14:03:25 · 3.1 s']);
+		await fireEvent.click(screen.getByRole('button', { name: 'Open full transcript' }));
+		const dialog = screen.getByRole('dialog', { name: 'Transcript' });
+		expect([...dialog.querySelectorAll('time')].map((t) => t.textContent?.trim())).toEqual([
+			'14:03:22',
+			'14:03:24'
+		]);
+	});
+
 	it('lets the open transcript announce the speech instead of the strip', async () => {
 		render(ConversationView, { fragments: history, live: true });
 		const announcing = () =>

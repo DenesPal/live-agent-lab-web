@@ -152,6 +152,36 @@ ChatGPT/Claude-like layout:
   same layout. The reasoning model's `message` items are stored as tool calls
   named `reasoning.reply` (result `{ text }`, redacted), so no schema change;
   the stop hook leaves them out, since the colleague speaks them.
+- **Times and the delegation timeline** (#157): every work-panel item (tool call,
+  reasoning reply, "You sent" card, draft and issue card, whiteboard drawing) shows
+  when it started, and each turn of the full transcript does too, as secondary text
+  (`HH:MM:SS` on the local clock; durations in seconds with one decimal, `3.2 s`).
+  Calls that have ended also show how long they took. Nothing new is stored for these:
+  the records already hold milliseconds since the conversation started (`startMs`,
+  `endMs`, `atMs`), and the screen adds `Conversation.startedAt`, so a past conversation
+  shows the same times as a live one. A transcript turn starts at its first fragment.
+  The one time that was missing is when `session.delegation.created` arrived, so it is
+  kept as a **mark**: a tool call named `session.delegation` (kind `builtin`, `callId`
+  `delegation-<id>`, args `{ id, target?, offsetMs?, speechEndMs?, voiceMs?, answerMs? }`,
+  all times on the same clock but `offsetMs`, the server's own session timeline), so no
+  schema change. Both delegation modes record it, from the session's own events, and it
+  never reaches the work panel or the stop hook. `speechEndMs` is when the user's newest
+  words had arrived, unless the voice spoke since; transcript pieces that arrive after the
+  event but start before its `offsetMs` move it later (a delegation event without `offset_ms` can't tell, so late pieces wait for the next one) (their transcript can trail the
+  speech, so it is "last words arrived", not the end of the sound), `voiceMs` the voice's first words after the
+  mark, and `answerMs` its first words after the final reasoning reply (ignored when it
+  predates that reply). Only calls that end later than they start show a duration. Which
+  work belongs to which delegation is stored on the call: an optional
+  `ToolCall.delegationId` (an additive field, no upgrade), taken from the event's
+  `delegation_id` in Responses mode and from the request being answered in Client mode;
+  an event that names none goes to the newest delegation until the user types something,
+  and what a typed message starts has none. The **timeline**
+  (`delegationTimelines` in `src/lib/conversation/timeline.ts`) joins the mark with the
+  calls and replies that name it, so overlapping delegations and messages typed while one
+  works stay apart, and shows each step as a time from the delegation's start (`+2.0 s`, `−0.4 s` before
+  it) in a small closed `<details>` under the final reasoning reply (under the last
+  call when there is no reply). The drawing is "rendered" when its `draw_*` call ends:
+  the board draws from the stored call at once, but the app doesn't measure the paint.
 - **Whiteboard tab** (#136, #145): once a `draw_mermaid` or `draw_svg` call has succeeded, a tab
   strip (Work, Whiteboard) appears above the work panel; before that there is
   no strip, so a conversation without diagrams looks as before. The
