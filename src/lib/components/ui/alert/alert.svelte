@@ -8,7 +8,7 @@
 				default: 'bg-card text-card-foreground',
 				destructive:
 					'text-destructive bg-card *:data-[slot=alert-description]:text-destructive/90 [&>svg]:text-current',
-				// Added for this app: notices such as "Microphone muted" (not in upstream shadcn-svelte).
+				// Added for this app: warning notices (not in upstream shadcn-svelte).
 				warning:
 					'bg-warning text-warning-foreground border-warning-border *:data-[slot=alert-description]:text-warning-foreground/90'
 			}
