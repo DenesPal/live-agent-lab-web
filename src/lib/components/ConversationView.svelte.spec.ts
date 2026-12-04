@@ -19,23 +19,25 @@ const history = [
 ];
 
 describe('ConversationView', () => {
-	it('shows the colleague’s last message and what the user is saying now', () => {
-		const { container } = render(ConversationView, { fragments: history, live: true });
-		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe('Here it is.');
-		expect(container.querySelector('.user .text')?.textContent?.trim()).toBe('And the next one?');
-		// Not the earlier user line, and no full transcript until it is opened.
-		expect(container.textContent).not.toContain('Can you show issue three?');
-		expect(screen.queryByRole('dialog')).toBeNull();
-	});
-
-	it('shows only the colleague’s message once the colleague answers', () => {
-		const { container } = render(ConversationView, {
-			fragments: [...history, said(3, 'assistant', 'Next one is open.')],
+	it('shows the user’s words while they speak, and the colleague’s last message otherwise', async () => {
+		const { container, rerender } = render(ConversationView, {
+			fragments: history,
 			live: true
 		});
-		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe(
-			'Next one is open.'
-		);
+		// One caption, never two rows: the user's turn is the newest, so it is theirs.
+		const captions = () => container.querySelectorAll('[aria-label="Latest speech"] .caption');
+		expect(captions()).toHaveLength(1);
+		expect(container.querySelector('.user .text')?.textContent?.trim()).toBe('And the next one?');
+		expect(container.querySelector('.user')?.textContent).toContain('You');
+		expect(container.querySelector('.assistant')).toBeNull();
+		// Not the earlier lines, and no full transcript until it is opened.
+		expect(container.textContent).not.toContain('Here it is.');
+		expect(container.textContent).not.toContain('Can you show issue three?');
+		expect(screen.queryByRole('dialog')).toBeNull();
+		// The same turn, not live (a finished conversation): the colleague's last message.
+		await rerender({ fragments: history, live: false });
+		expect(captions()).toHaveLength(1);
+		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe('Here it is.');
 		expect(container.querySelector('.user')).toBeNull();
 	});
 
@@ -67,20 +69,79 @@ describe('ConversationView', () => {
 			container.querySelector<HTMLElement>('[aria-label="Latest speech"] [aria-live]')!;
 		const toggle = () => screen.getByRole('button', { name: /latest speech$/ });
 		expect(toggle().getAttribute('aria-expanded')).toBe('true');
-		expect(previews().className).not.toContain('hidden');
+		expect(previews().className).not.toContain('max-[720px]:hidden');
 		await fireEvent.click(toggle());
 		expect(toggle().getAttribute('aria-expanded')).toBe('false');
 		expect(toggle().getAttribute('aria-label')).toBe('Show latest speech');
 		expect(previews().className).toContain('max-[720px]:hidden');
 		expect(screen.getByRole('button', { name: 'Open full transcript' })).not.toBeNull();
 		await fireEvent.click(toggle());
-		expect(previews().className).not.toContain('hidden');
+		expect(previews().className).not.toContain('max-[720px]:hidden');
 	});
 
 	it('keeps the user’s last words out of a finished conversation', () => {
 		const { container } = render(ConversationView, { fragments: history });
 		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe('Here it is.');
 		expect(container.querySelector('.user')).toBeNull();
+	});
+
+	it('keeps the caption area two lines high whoever speaks and however much they say', async () => {
+		const long = 'word '.repeat(400);
+		const view = render(ConversationView, { fragments: [], live: true });
+		const area = () =>
+			view.container.querySelector<HTMLElement>('[aria-label="Latest speech"] [aria-live]')!;
+		const text = () =>
+			view.container.querySelector<HTMLElement>('[aria-label="Latest speech"] .text');
+		// Two lines of the 20px line height (leading-5), wide screens and narrow alike (no
+		// breakpoint prefix on the height), and clipped rather than grown.
+		const fixed = (el: HTMLElement) => {
+			const classes = el.className.split(/\s+/);
+			expect(classes).toContain('h-10');
+			expect(classes).toContain('overflow-hidden');
+			expect(classes.filter((c) => /(^|:)(max-h|min-h|h)-/.test(c) && c !== 'h-10')).toEqual([]);
+		};
+		// Empty, then a short and a very long turn by each speaker: always the same area.
+		fixed(area());
+		const turns: [TranscriptFragment['speaker'], string][] = [
+			['user', 'Hi'],
+			['user', long],
+			['assistant', 'Hello'],
+			['assistant', long]
+		];
+		for (const [i, [speaker, words]] of turns.entries()) {
+			await view.rerender({ fragments: [said(i, speaker, words)], live: true });
+			fixed(area());
+			fixed(text()!);
+			expect(view.container.querySelectorAll('[aria-label="Latest speech"] .caption')).toHaveLength(
+				1
+			);
+		}
+		// The empty states use the same area.
+		await view.rerender({ fragments: [], live: true, muted: true });
+		fixed(area());
+		await view.rerender({ fragments: [], live: false });
+		fixed(area());
+	});
+
+	it('names the assistant “Colleague” by default and by the label it is given', async () => {
+		const answered = [said(0, 'user', 'Hi'), said(1, 'assistant', 'Hello')];
+		const view = render(ConversationView, { fragments: answered });
+		const stripLabel = () =>
+			view.container
+				.querySelector('[aria-label="Latest speech"] .caption span')
+				?.textContent?.trim();
+		expect(stripLabel()).toBe('Colleague');
+		await fireEvent.click(screen.getByRole('button', { name: 'Open full transcript' }));
+		const dialog = () => screen.getByRole('dialog', { name: 'Transcript' });
+		expect(dialog().textContent).toContain('Colleague');
+		await fireEvent.click(screen.getByRole('button', { name: 'Close transcript' }));
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		await view.rerender({ fragments: answered, assistantLabel: 'Lecturer' });
+		expect(stripLabel()).toBe('Lecturer');
+		await fireEvent.click(screen.getByRole('button', { name: 'Open full transcript' }));
+		expect(dialog().textContent).toContain('Lecturer');
+		expect(dialog().textContent).not.toContain('Colleague');
+		expect(dialog().textContent).toContain('You');
 	});
 
 	it('says what is missing when nothing was said', async () => {
