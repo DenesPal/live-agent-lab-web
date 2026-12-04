@@ -1,6 +1,7 @@
 // The whiteboard's tools and what is on the board (#136, #145, #173): `draw_svg` is the default
 // for every drawing, diagrams and charts included; `draw_mermaid` is for when the user asks for
-// Mermaid by name. Each successful call from either tool replaces the board.
+// Mermaid by name (or to change a Mermaid diagram). Each successful call from either tool
+// replaces the board.
 import { redactText } from '#lib/redact.ts';
 import type { Settings, ToolCall } from '#lib/store/index.ts';
 import { DRAW_MERMAID_NAME, drawMermaidTool, isObject, unfence } from '#lib/tools/draw-mermaid.ts';
