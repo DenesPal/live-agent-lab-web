@@ -1,5 +1,6 @@
-// draw_mermaid (#136): the reasoning model draws one Mermaid diagram on the
-// whiteboard. The page checks the source first and returns the parser's message
+// draw_mermaid (#136): the reasoning model draws one Mermaid diagram on the whiteboard. Since
+// #173 the prompt offers it only for when the user asks for Mermaid; `draw_svg` is the default
+// for every drawing. The page checks the source first and returns the parser's message
 // on a syntax error, so the model can fix it and call again. A call that passes
 // is stored as a tool call (source + status); the Whiteboard tab shows the last
 // one that passed (`lastDiagram` in `whiteboard.ts`), so each good call replaces

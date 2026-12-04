@@ -39,7 +39,7 @@ export interface Settings {
 	apiBase: string;
 	/** Offer OpenAI's built-in `web_search` tool to the reasoning model (#52). */
 	webSearch: boolean;
-	/** Offer the `draw_mermaid` tool and the Whiteboard tab (#136). */
+	/** Offer the `draw_svg` and `draw_mermaid` tools and the Whiteboard tab (#136, #173). */
 	whiteboard: boolean;
 	/** How delegated work is run; projects can override it (#138). */
 	delegationMode: DelegationModeName;

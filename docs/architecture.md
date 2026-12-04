@@ -669,8 +669,8 @@ Built in #13 as pure functions in `src/lib/prompts/assemble.ts` (texts in
 | `draft_issues` | browser (function tool) | shows draft cards |
 | `show_issue` | browser (function tool) | shows a card for one existing issue the model read (#81) |
 | `end_session` | browser (function tool) | the user wants to leave: closes the session after the goodbye (#115) |
-| `draw_mermaid` | browser (function tool) | draws one Mermaid diagram on the whiteboard; on by default, off switch globally or per project (#136) |
-| `draw_svg` | browser (function tool) | draws one free-form SVG picture (illustration, sketch, graph, figure) on the whiteboard; same switch as `draw_mermaid` (#145) |
+| `draw_svg` | browser (function tool) | the default drawing tool (#173): draws one SVG picture (diagram, chart, illustration, sketch, graph, figure) on the whiteboard; on by default, off switch globally or per project (#145) |
+| `draw_mermaid` | browser (function tool) | draws one Mermaid diagram on the whiteboard, only when the user explicitly asks for Mermaid or wants to change a Mermaid diagram they asked for earlier; same switch as `draw_svg` (#136) |
 | GitHub MCP | OpenAI (hosted MCP) | read issues and files; create/edit issues (no gate) |
 | `web_search` | OpenAI (built-in tool) | search the web and read pages, incl. URLs the user gives; on by default, off switch globally or per project (#52) |
 
@@ -944,15 +944,22 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   (the prompt assembler drops a repeated voice line): the backend can draw, so
   requests to show, draw or explain something visually are handed over, and the
   voice then says in a sentence or two what the drawing shows. Each backend
-  line names the other tool: `draw_mermaid` for flows, architectures,
-  structures, sequences, state machines and dependencies, `draw_svg` for
-  illustrations, sketches, graphs and figures. Both say to keep it small, that
-  every call replaces the board, to fix errors and retry, and never to put the
-  source in the spoken reply; the SVG line adds: a `viewBox`, readable text,
-  white background, no external resources.
+  line names the other tool. **SVG is the default** (#173): `draw_svg` is for
+  everything drawn, flows, architectures, structures, sequences, state
+  machines, timelines and charts as well as illustrations, sketches, graphs and
+  figures; `draw_mermaid` is only for when the user explicitly asks for Mermaid
+  or wants to change a Mermaid diagram they asked for earlier (the voice line
+  passes "Mermaid" on in the hand-over). Both say to keep it
+  small, that every call replaces the board, to fix errors and retry, and never
+  to put the source in the spoken reply; the SVG line adds: a `viewBox` (best 400
+  to 800 units wide), readable text, white background, no external resources,
+  and for a diagram boxes with centred labels, arrows with a `<marker>`
+  arrowhead and room between the boxes. The tool list puts `draw_svg` first.
 - **`draw_svg { svg }`** (#145, `src/lib/tools/draw-svg.ts`,
-  `src/lib/whiteboard/svg.ts`): free-form drawings next to `draw_mermaid`,
-  which is unchanged. The board shows the last successful call of either tool
+  `src/lib/whiteboard/svg.ts`): the default drawing tool (#173), for diagrams
+  and charts as well as free-form drawings, next to `draw_mermaid`, which is
+  unchanged and now offered for explicit Mermaid requests (and changes to such a
+  diagram) only. The board shows the last successful call of either tool
   (`lastDiagram()` in `src/lib/tools/whiteboard.ts`, which also builds the
   tool list from the setting), so Mermaid then SVG shows the SVG and the
   reverse too. Stored like `draw_mermaid`: a tool call with args `{ svg }`, no
@@ -987,8 +994,9 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   redacted (`redactText`) before it is drawn or listed, like the Mermaid
   source. The same whiteboard switch covers both tools: off leaves out both
   definitions and all prompt lines (snapshot test).
-- ❓ Not verified live: whether the reasoning model draws when asked by voice and picks the right tool for a diagram and for an illustration (#145),
-  how long a draw takes from `session.delegation.created` to the rendered
+- ❓ Not verified live: whether the reasoning model draws when asked by voice,
+  draws diagrams and flows as SVG by default and uses Mermaid only when asked
+  (#145, #173), how long a draw takes from `session.delegation.created` to the rendered
   diagram, and whether the voice speaks while the drawing is being made or
   only after the reasoning reply is done. Narration pacing, multi-step
   presentations and a client-delegation mode are out of scope until a timing
