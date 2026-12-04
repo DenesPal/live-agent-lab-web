@@ -67,13 +67,15 @@
 			<Sidebar onnavigate={() => (drawerOpen = false)} />
 		</div>
 	</aside>
-	<div class="flex min-w-0 flex-1 flex-col overflow-y-auto">
+	<div class={['flex min-w-0 flex-1 flex-col overflow-y-auto', !open && 'min-[721px]:pl-8']}>
+		<!-- Wide screens: floats in the left margin, which the page makes room for (`pl-8` above), so
+		     hiding the sidebar costs width, not height. Small screens: its own row, as the Menu button was. -->
 		{#if !open}
 			<Button
 				bind:ref={showButton}
 				variant="ghost"
 				size="icon-sm"
-				class="m-2 shrink-0 self-start"
+				class="m-2 shrink-0 self-start min-[721px]:fixed min-[721px]:top-3 min-[721px]:left-2 min-[721px]:m-0"
 				aria-label="Show sidebar"
 				title="Show sidebar"
 				aria-expanded={open}

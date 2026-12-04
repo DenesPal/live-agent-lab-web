@@ -132,7 +132,10 @@ ChatGPT/Claude-like layout:
   color and reads "Live conversation" (#94).
 - **Hiding the sidebar** (#158): a "Hide sidebar" icon button sits at the top of
   the sidebar; once hidden, a "Show sidebar" icon button stays at the top left of
-  the page, so the conversation area uses the whole window width. Both are
+  the page, so the conversation area uses the whole window width. On wide screens
+  that button floats in the left margin and the page gets 32px of left padding
+  while the sidebar is hidden (it costs width, not height); on small screens it
+  has its own row above the page. Both are
   buttons with `aria-expanded` and `aria-controls="sidebar"`, and focus moves to
   the other one after a toggle. On wide screens the choice is a UI preference
   (`Store.getUiPrefs` / `saveUiPrefs`, the `ui` key of the `kv` store, not a
