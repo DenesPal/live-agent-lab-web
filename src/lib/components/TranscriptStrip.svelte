@@ -40,7 +40,7 @@
 	 */
 	const caption = $derived.by(() => {
 		const last = turns.at(-1);
-		if (live && last?.speaker === 'user') return last;
+		if (live && last?.speaker === 'user' && last.text.trim()) return last;
 		return lastAssistant ?? last;
 	});
 
@@ -59,7 +59,7 @@
 		class={['h-10 overflow-hidden', collapsed && 'max-[720px]:hidden']}
 	>
 		{#if caption}
-			<div class={['caption flex gap-2', caption.speaker]}>
+			<div class={['caption flex items-end gap-2', caption.speaker]}>
 				<span
 					class={[
 						'w-24 shrink-0 text-xs leading-5 font-semibold tracking-wide uppercase',
@@ -79,7 +79,7 @@
 				</p>
 			</div>
 		{:else}
-			<p class="empty text-muted-foreground leading-5">
+			<p class="empty text-muted-foreground flex h-10 items-end leading-5">
 				{#if !live}
 					No transcript.
 				{:else if muted}

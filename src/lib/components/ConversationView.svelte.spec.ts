@@ -85,6 +85,15 @@ describe('ConversationView', () => {
 		expect(container.querySelector('.user')).toBeNull();
 	});
 
+	it('keeps the colleague’s message while the user’s turn holds only whitespace', () => {
+		const { container } = render(ConversationView, {
+			fragments: [said(0, 'user', 'Hi'), said(1, 'assistant', 'Hello'), said(2, 'user', ' ')],
+			live: true
+		});
+		expect(container.querySelector('.assistant .text')?.textContent?.trim()).toBe('Hello');
+		expect(container.querySelector('.user')).toBeNull();
+	});
+
 	it('keeps the caption area two lines high whoever speaks and however much they say', async () => {
 		const long = 'word '.repeat(400);
 		const view = render(ConversationView, { fragments: [], live: true });
