@@ -15,7 +15,8 @@
 		live = false,
 		muted = false,
 		startAtEnd = false,
-		startedAt
+		startedAt,
+		assistantLabel = 'Colleague'
 	}: {
 		fragments: readonly TranscriptFragment[];
 		live?: boolean;
@@ -25,6 +26,8 @@
 		startAtEnd?: boolean;
 		/** When the conversation started (epoch milliseconds): each turn shows when it began (#157). */
 		startedAt?: number;
+		/** What the assistant is called here (a lecturer, say); the user is always "You". */
+		assistantLabel?: string;
 	} = $props();
 
 	let container: HTMLElement | undefined = $state();
@@ -132,7 +135,7 @@
 	const turns = $derived(groupTurns(fragments));
 
 	const label = (speaker: TranscriptFragment['speaker']) =>
-		speaker === 'user' ? 'You' : 'Colleague';
+		speaker === 'user' ? 'You' : assistantLabel;
 </script>
 
 <div class="relative flex min-h-0 flex-1 flex-col">

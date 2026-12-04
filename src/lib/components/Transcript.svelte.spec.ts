@@ -44,6 +44,16 @@ describe('Transcript', () => {
 		).toEqual(['You Hi', 'Colleague Hello']);
 	});
 
+	it('calls the assistant by the label it is given, and the user “You”', () => {
+		const { container } = render(Transcript, {
+			fragments: [{ ...said('Hi', 0), speaker: 'user' }, said('Hello', 1)],
+			assistantLabel: 'Lecturer'
+		});
+		expect(
+			[...container.querySelectorAll('p')].map((p) => p.textContent?.replace(/\s+/g, ' ').trim())
+		).toEqual(['You Hi', 'Lecturer Hello']);
+	});
+
 	it('reads an answer a tool call split as one answer', () => {
 		const { container } = render(Transcript, {
 			fragments: [

@@ -11,13 +11,15 @@
 		fragments,
 		live = false,
 		muted = false,
-		startedAt
+		startedAt,
+		assistantLabel
 	}: {
 		open?: boolean;
 		fragments: readonly TranscriptFragment[];
 		live?: boolean;
 		muted?: boolean;
 		startedAt?: number;
+		assistantLabel?: string;
 	} = $props();
 </script>
 
@@ -43,7 +45,7 @@
 				</Dialog.Close>
 			</header>
 			<div class="flex min-h-0 flex-1 flex-col px-4">
-				<Transcript {fragments} {live} {muted} {startedAt} startAtEnd />
+				<Transcript {fragments} {live} {muted} {startedAt} {assistantLabel} startAtEnd />
 			</div>
 		</Dialog.Content>
 	</Dialog.Portal>

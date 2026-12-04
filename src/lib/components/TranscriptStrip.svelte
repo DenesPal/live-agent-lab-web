@@ -5,16 +5,19 @@
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
 
 	/**
-	 * The slim transcript (#107): the colleague's last message and, while the user is speaking,
-	 * what they have said so far. A click opens the full transcript. Long text is clipped at the
-	 * top, so the newest words stay in view. On phones the previews can be hidden to give the work
-	 * panel the room; the bar stays, with a way to open the full transcript.
+	 * The slim transcript (#107): one caption area, exactly two lines high whatever is in it
+	 * (#167), so the work above it never resizes. Like subtitles it shows whoever speaks now: the
+	 * user's words while they speak, otherwise the assistant's last message. A click opens the
+	 * full transcript. Long text is clipped at the top, so the newest words stay in view. On
+	 * phones the caption can be hidden to give the work panel the room; the bar stays, with a way
+	 * to open the full transcript.
 	 */
 	let {
 		fragments,
 		live = false,
 		muted = false,
 		quiet = false,
+		assistantLabel = 'Colleague',
 		onopen
 	}: {
 		fragments: readonly TranscriptFragment[];
@@ -22,6 +25,8 @@
 		muted?: boolean;
 		/** The full transcript is open and announces the speech: don't say it twice. */
 		quiet?: boolean;
+		/** What the assistant is called here (a lecturer, say); the user is always "You". */
+		assistantLabel?: string;
 		onopen: () => void;
 	} = $props();
 
@@ -29,13 +34,14 @@
 	const turns = $derived(groupTurns(fragments));
 	const lastAssistant = $derived(turns.findLast((t) => t.speaker === 'assistant'));
 	/**
-	 * The user's words to show: while they are speaking (the newest turn is theirs), or, when
-	 * the colleague never answered, the last thing they said.
+	 * The one turn to show: the user's while they are speaking (the newest turn is theirs),
+	 * otherwise the assistant's last message, or, when the assistant never answered, the last
+	 * thing the user said.
 	 */
 	const caption = $derived.by(() => {
 		const last = turns.at(-1);
-		if (live && last?.speaker === 'user') return last;
-		return lastAssistant ? undefined : last;
+		if (live && last?.speaker === 'user' && last.text.trim()) return last;
+		return lastAssistant ?? last;
 	});
 
 	/** Phones only: the previews are hidden (a class, so a wider window shows them again). */
@@ -50,39 +56,30 @@
 	<div
 		aria-live={live && !quiet ? 'polite' : 'off'}
 		aria-atomic="false"
-		class={['grid gap-1', collapsed && 'max-[720px]:hidden']}
+		class={['h-10 overflow-hidden', collapsed && 'max-[720px]:hidden']}
 	>
-		{#if lastAssistant}
-			<div class="assistant flex gap-2">
+		{#if caption}
+			<div class={['caption flex items-end gap-2', caption.speaker]}>
 				<span
-					class="text-primary w-24 shrink-0 text-xs leading-5 font-semibold tracking-wide uppercase"
+					class={[
+						'w-24 shrink-0 text-xs leading-5 font-semibold tracking-wide uppercase',
+						caption.speaker === 'assistant' ? 'text-primary' : 'text-muted-foreground'
+					]}
 				>
-					Colleague
+					{caption.speaker === 'assistant' ? assistantLabel : 'You'}
 				</span>
 				<!-- column-reverse anchors the text to the bottom, so a long message is clipped at the top. -->
 				<p
-					class="text flex max-h-20 min-w-0 flex-col-reverse overflow-hidden leading-5 [overflow-wrap:anywhere] min-[721px]:max-h-15"
-				>
-					<span>{lastAssistant.text}</span>
-				</p>
-			</div>
-		{/if}
-		{#if caption}
-			<div class="user flex gap-2">
-				<span
-					class="text-muted-foreground w-24 shrink-0 text-xs leading-5 font-semibold tracking-wide uppercase"
-				>
-					You
-				</span>
-				<p
-					class="text text-muted-foreground flex max-h-10 min-w-0 flex-col-reverse overflow-hidden leading-5 [overflow-wrap:anywhere] min-[721px]:max-h-15"
+					class={[
+						'text flex h-10 min-w-0 flex-col-reverse overflow-hidden leading-5 [overflow-wrap:anywhere]',
+						caption.speaker === 'user' && 'text-muted-foreground'
+					]}
 				>
 					<span>{caption.text}</span>
 				</p>
 			</div>
-		{/if}
-		{#if fragments.length === 0}
-			<p class="empty text-muted-foreground leading-5">
+		{:else}
+			<p class="empty text-muted-foreground flex h-10 items-end leading-5">
 				{#if !live}
 					No transcript.
 				{:else if muted}

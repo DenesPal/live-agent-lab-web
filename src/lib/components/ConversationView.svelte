@@ -19,7 +19,8 @@
 		issueCards = [],
 		live = false,
 		muted = false,
-		startedAt
+		startedAt,
+		assistantLabel
 	}: {
 		fragments: readonly TranscriptFragment[];
 		toolCalls?: readonly ToolCall[];
@@ -30,6 +31,8 @@
 		muted?: boolean;
 		/** When the conversation started (epoch milliseconds): the base of the times shown (#157). */
 		startedAt?: number;
+		/** What the assistant is called in the transcript (default "Colleague"). */
+		assistantLabel?: string;
 	} = $props();
 
 	let transcriptOpen = $state(false);
@@ -166,6 +169,14 @@
 	{live}
 	{muted}
 	quiet={transcriptOpen}
+	{assistantLabel}
 	onopen={() => (transcriptOpen = true)}
 />
-<TranscriptDrawer bind:open={transcriptOpen} {fragments} {live} {muted} {startedAt} />
+<TranscriptDrawer
+	bind:open={transcriptOpen}
+	{fragments}
+	{live}
+	{muted}
+	{startedAt}
+	{assistantLabel}
+/>
