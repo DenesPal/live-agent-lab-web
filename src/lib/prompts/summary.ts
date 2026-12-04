@@ -1,6 +1,7 @@
 // Stop-hook prompt (docs/architecture.md §6): one Responses call after a
 // conversation that writes a summary and the new memory documents.
 import type { ToolCall, TranscriptFragment } from '#lib/store/index.ts';
+import { DELEGATION_NAME } from '#lib/tools/delegation-mark.ts';
 import { REASONING_REPLY_NAME } from '#lib/tools/reasoning-reply.ts';
 import { inputTranscriptLine, USER_INPUT_NAME } from '#lib/tools/user-input.ts';
 import { userText } from './backend';
@@ -43,9 +44,10 @@ export function transcriptText(
 ): string {
 	const lines = [
 		...fragments.map((f) => ({ at: f.startMs, text: `${speakerName[f.speaker]}: ${f.text}` })),
-		// The reasoning model's answers are spoken, so they are already in the fragments.
+		// The reasoning model's answers are spoken, so they are already in the fragments; a
+		// delegation mark is a timing, not a call (#157).
 		...toolCalls
-			.filter((c) => c.name !== REASONING_REPLY_NAME)
+			.filter((c) => c.name !== REASONING_REPLY_NAME && c.name !== DELEGATION_NAME)
 			.map((c) => ({
 				at: c.startMs,
 				// What the user typed is their own line; its image previews stay out.

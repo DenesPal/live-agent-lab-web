@@ -68,9 +68,14 @@ export class ResponsesDelegation implements DelegationMode {
 		this.usage.count(envelope.eventType, envelope.event);
 	}
 
-	/** GPT-Live runs the delegation itself: nothing in the session's own events is needed. */
+	/** GPT-Live runs the delegation itself: the session's own events only give the timeline (#157). */
 	handleSessionEvent(event: LiveEvent): void {
-		void event;
+		if (event.type === 'transcriptDelta') this.tracker.heard(event.speaker, event.startMs);
+		else if (event.type === 'delegation')
+			this.tracker.recordDelegation(event.id, {
+				target: event.target,
+				offsetMs: event.offsetMs
+			});
 	}
 
 	sessionError(): void {

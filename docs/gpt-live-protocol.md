@@ -441,11 +441,20 @@ yet; ✅ marks only what the real session log below already shows.
   non-null `delegation_id` must be a known client delegation. ❓ Whether commentary with
   `delegation_id: null` is spoken, which typed input relies on.
 - 💎 Typed text and images need no event to GPT-Live: they go to the backend the app runs.
-- 💎 The app's own backend requests are ordinary `POST /v1/responses` calls
-  (§7) with the Responses API's tool formats; the hosted `mcp` and `web_search` tools and
+- 💎 The app's own backend requests are `POST /v1/responses` calls
+  (§7) with `stream: true` (#156) and the Responses API's tool formats; the hosted `mcp` and `web_search` tools and
   function tools are the same definitions as in §2. ❓ `include:
   ['web_search_call.action.sources']` and `service_tier: 'priority'` are accepted as the
   Responses API reference says; both are sent only when wanted.
+
+- 💎 **The stream (#156).** `text/event-stream`: blocks separated by a blank line, each with
+  `event:` and `data:` lines (the JSON in `data` has the same `type`; `data: [DONE]` is
+  ignored). Used (docs: Responses API streaming events; ❓ not yet seen from this app):
+  `response.output_item.added` and `.done` with `item` (`mcp_call`, `web_search_call`,
+  `mcp_list_tools` shown at once; `function_call` and `message` wait), and the terminal
+  `response.completed`, `response.incomplete` and `response.failed` with the whole `response`
+  (output, `usage`, `error`). `error` (`code`, `message`) fails the request. Everything else
+  (`response.created`, `…delta`, `response.web_search_call.searching` …) is ignored.
 
 ## Logs of a real session from the browser's console
 

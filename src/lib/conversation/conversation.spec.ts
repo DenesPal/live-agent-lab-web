@@ -10,6 +10,7 @@ import {
 } from '#lib/store/index.ts';
 import { ConversationRecorder, type RecorderDeps, type RecorderSnapshot } from './recorder';
 import { TranscriptBuilder, groupTurns, titleFrom } from './transcript';
+import { delegationTimelines } from './timeline';
 import { createFragmentWriter } from './writer';
 import { GATE_SETTLE_MS } from './response-gate';
 import { adoptOrphans, repairUnfinished } from './repair';
@@ -64,7 +65,7 @@ describe('groupTurns', () => {
 		conversationId: 'c',
 		seq,
 		speaker,
-		startMs: 0,
+		startMs: seq * 1000,
 		endMs: 0,
 		text
 	});
@@ -79,10 +80,15 @@ describe('groupTurns', () => {
 				f(5, 'assistant', 'Bye')
 			])
 		).toEqual([
-			{ seq: 0, speaker: 'user', text: 'Show it' },
-			{ seq: 1, speaker: 'assistant', text: 'Let me look. Here it is. Anything else?' },
-			{ seq: 4, speaker: 'user', text: 'No' },
-			{ seq: 5, speaker: 'assistant', text: 'Bye' }
+			{ seq: 0, speaker: 'user', text: 'Show it', startMs: 0 },
+			{
+				seq: 1,
+				speaker: 'assistant',
+				text: 'Let me look. Here it is. Anything else?',
+				startMs: 1000
+			},
+			{ seq: 4, speaker: 'user', text: 'No', startMs: 4000 },
+			{ seq: 5, speaker: 'assistant', text: 'Bye', startMs: 5000 }
 		]);
 	});
 	it('joins the user’s pieces too, but never across speakers', () => {
@@ -93,8 +99,8 @@ describe('groupTurns', () => {
 				f(2, 'assistant', 'Ok')
 			])
 		).toEqual([
-			{ seq: 0, speaker: 'user', text: 'Open issue 5 and issue 6' },
-			{ seq: 2, speaker: 'assistant', text: 'Ok' }
+			{ seq: 0, speaker: 'user', text: 'Open issue 5 and issue 6', startMs: 0 },
+			{ seq: 2, speaker: 'assistant', text: 'Ok', startMs: 2000 }
 		]);
 	});
 	it('keeps the first fragment’s seq as more words arrive, and does not change its input', () => {
@@ -222,6 +228,55 @@ describe('ConversationRecorder', () => {
 		expect(t.last().fragments.map((f) => f.text)).toEqual(["Sure, I'll note that.", 'Done.']);
 		expect(t.last().toolCalls[0].startMs).toBeGreaterThan(t.last().fragments[0].startMs);
 		expect(t.last().toolCalls[0].startMs).toBeLessThan(t.last().fragments[1].startMs);
+	});
+
+	it('stores a delegation’s times with the conversation, so a past one shows its timeline (#157)', async () => {
+		const t = await live();
+		const dc = t.dc();
+		const backend = (type: string, item: object) =>
+			dc.receive({ type: 'response.event', delegation_id: 'd1', event: { type, item } });
+		t.tick(1_000);
+		dc.receive({ type: 'session.input_transcript.delta', delta: 'Look it up' });
+		t.tick(500);
+		dc.receive({
+			type: 'session.delegation.created',
+			offset_ms: 1_300,
+			delegation: { id: 'd1', type: 'delegation', target: 'responses' }
+		});
+		t.tick(700);
+		dc.receive({ type: 'session.output_transcript.delta', delta: 'One moment.' });
+		t.tick(1_000);
+		const search = { type: 'web_search_call', id: 'ws1', action: { type: 'search', query: 'x' } };
+		backend('response.output_item.added', search);
+		t.tick(2_000);
+		backend('response.output_item.done', { ...search, status: 'completed' });
+		t.tick(500);
+		backend('response.output_item.done', {
+			type: 'message',
+			id: 'msg1',
+			role: 'assistant',
+			content: [{ type: 'output_text', text: 'Here it is.' }]
+		});
+		t.tick(800);
+		dc.receive({ type: 'session.output_transcript.delta', delta: 'Here it is.' });
+		const stopping = t.recorder.stop();
+		await new Promise((r) => setTimeout(r, 0));
+		dc.receive({ type: 'session.closed' });
+		await stopping;
+
+		// What a past conversation reads back from the store.
+		const calls = await t.store.listToolCalls('conv_1');
+		const reply = calls.find((c) => c.name === 'reasoning.reply')!;
+		const timeline = delegationTimelines(calls).get(reply.callId)!;
+		expect(timeline.steps.map((s) => [s.label, s.atMs, s.tookMs])).toEqual([
+			['Your last words arrived', -500, undefined],
+			['Handed to the reasoning model', 0, undefined],
+			['Voice began speaking', 700, undefined],
+			[expect.stringContaining('web') as unknown as string, 1_700, 2_000],
+			['Reasoning model replied', 4_200, undefined],
+			['Voice began the answer', 5_000, undefined]
+		]);
+		expect(timeline).toMatchObject({ startMs: 1_500, replyMs: 4_200, voiceMs: 5_000 });
 	});
 
 	it('does not send a tool result after Stop, but still records it', async () => {

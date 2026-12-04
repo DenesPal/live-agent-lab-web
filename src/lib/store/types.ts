@@ -153,6 +153,8 @@ export interface ToolCall {
 	/** Milliseconds since the conversation started. */
 	startMs: number;
 	endMs?: number;
+	/** The delegation this call or reply belongs to, when known (#157); typed input has none. */
+	delegationId?: string;
 }
 
 /** An issue drafted in a conversation (`draft_issues`), shown as a card until it's created. */

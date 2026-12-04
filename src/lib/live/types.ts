@@ -12,7 +12,8 @@ export type LiveSessionConfig = JsonObject & { model: string };
 
 /** The `response.event` envelope carrying backend (Responses delegation) events. */
 export interface BackendEnvelope {
-	delegationId?: string;
+	/** The delegation the event belongs to; `null` when it is known to belong to none (typed input). */
+	delegationId?: string | null;
 	/** `envelope.event.type`, e.g. `response.output_item.done`. */
 	eventType: string;
 	/** `envelope.event`. */

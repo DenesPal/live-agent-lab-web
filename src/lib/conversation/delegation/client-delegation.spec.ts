@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, type Settings } from '#lib/store/index.ts';
 import { createRegistry, ToolError, type FunctionTool } from '#lib/tools/registry.ts';
 import { ClientDelegation, MAX_ROUNDS } from './client-delegation';
 import type { DelegationDeps } from './mode';
+import { replyEvents, sseResponse, streamedReply } from './stream-fixture';
 
 const settings: Settings = {
 	...DEFAULT_SETTINGS,
@@ -69,7 +70,7 @@ function setup(
 		const next = queue.shift();
 		if (next === undefined) return Promise.reject(new Error('unexpected request'));
 		if (next instanceof Error) return Promise.reject(next);
-		return Promise.resolve(next instanceof Response ? next : Response.json(next));
+		return Promise.resolve(next instanceof Response ? next : streamedReply(next));
 	});
 	const live = options.live ?? true;
 	const session = {
@@ -121,7 +122,21 @@ function setup(
 		mode.handleSessionEvent({ type: 'transcriptDelta', speaker, text, startMs, endMs });
 	const delegate = (id: string, offsetMs = 1000) =>
 		mode.handleSessionEvent({ type: 'delegation', id, offsetMs, target: 'client' });
-	return { mode, sent, bodies, fetchMock, resultSent, onUsage, warnings, idle, say, delegate };
+	/** The activity lines, without the delegation marks (#157), which have their own tests. */
+	const calls = () => mode.toolCalls().filter((c) => c.name !== 'session.delegation');
+	return {
+		mode,
+		sent,
+		bodies,
+		fetchMock,
+		resultSent,
+		onUsage,
+		warnings,
+		idle,
+		say,
+		delegate,
+		calls
+	};
 }
 
 const speech = (sent: Sent[]) => sent.filter((e) => e.type === 'session.commentary.append');
@@ -148,7 +163,7 @@ describe('ClientDelegation: the tool loop', () => {
 		expect(JSON.stringify(body.instructions)).toContain('How requests reach you');
 		expect(JSON.stringify(body.input)).toContain('User: List the open issues');
 		// The full answer is in the work panel; the voice gets the lead and a pointer to the screen.
-		expect(t.mode.toolCalls().map((c) => c.name)).toEqual(['reasoning.reply']);
+		expect(t.calls().map((c) => c.name)).toEqual(['reasoning.reply']);
 		expect(speech(t.sent)).toEqual([
 			{
 				type: 'session.commentary.append',
@@ -176,7 +191,7 @@ describe('ClientDelegation: the tool loop', () => {
 		expect(t.bodies[1].input).toEqual([
 			{ type: 'function_call_output', call_id: 'call_1', output: '{"saved":true}' }
 		]);
-		expect(t.mode.toolCalls().map((c) => [c.name, c.status])).toEqual([
+		expect(t.calls().map((c) => [c.name, c.status])).toEqual([
 			['save_memory', 'done'],
 			['reasoning.reply', 'done']
 		]);
@@ -236,7 +251,7 @@ describe('ClientDelegation: the tool loop', () => {
 		t.say('user', 'Anything open?', 0, 900);
 		t.delegate('item_1');
 		await t.idle();
-		expect(t.mode.toolCalls().map((c) => [c.name, c.kind, c.status])).toEqual([
+		expect(t.calls().map((c) => [c.name, c.kind, c.status])).toEqual([
 			['github.list_issues', 'mcp', 'done'],
 			['web_search', 'builtin', 'done'],
 			['reasoning.reply', 'builtin', 'done']
@@ -372,7 +387,7 @@ describe('ClientDelegation: the tool loop', () => {
 		t.delegate('item_1');
 		await t.idle();
 
-		const [line] = t.mode.toolCalls();
+		const [line] = t.calls();
 		expect(line).toMatchObject({ name: 'client.request', status: 'error' });
 		expect(line.error).toContain('HTTP 401');
 		expect(JSON.stringify([line, t.sent])).not.toContain('abcdefghijklmnop');
@@ -392,7 +407,7 @@ describe('ClientDelegation: the tool loop', () => {
 		t.delegate('item_1');
 		await t.idle();
 		expect(t.bodies).toHaveLength(MAX_ROUNDS);
-		expect(t.mode.toolCalls().at(-1)).toMatchObject({ name: 'client.request', status: 'error' });
+		expect(t.calls().at(-1)).toMatchObject({ name: 'client.request', status: 'error' });
 	});
 
 	it('reports a failed response and one without an answer', async () => {
@@ -501,7 +516,7 @@ describe('ClientDelegation: requests and typed input', () => {
 		t.fetchMock.mockImplementation(async (_url, init) => {
 			t.bodies.push(bodyOf(init));
 			if (t.bodies.length === 1) await gate;
-			return Response.json(replies[t.bodies.length - 1]);
+			return streamedReply(replies[t.bodies.length - 1]);
 		});
 		t.say('user', 'First', 0, 500);
 		t.delegate('item_1', 600);
@@ -559,7 +574,337 @@ describe('ClientDelegation: requests and typed input', () => {
 		await t.idle();
 		void release;
 		expect(t.sent).toEqual([]);
-		expect(t.mode.toolCalls()).toEqual([]);
+		expect(t.calls()).toEqual([]);
 		await t.mode.settle(Promise.resolve());
+	});
+});
+
+/** A streamed reply the test feeds by hand: events arrive when it says. */
+function openStream() {
+	const encoder = new TextEncoder();
+	let controller!: ReadableStreamDefaultController<Uint8Array>;
+	const body = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) });
+	return {
+		response: new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+		push: (...events: JsonObject[]) => {
+			for (const e of events)
+				controller.enqueue(
+					encoder.encode(`event: ${e.type as string}\ndata: ${JSON.stringify(e)}\n\n`)
+				);
+		},
+		close: () => controller.close(),
+		fail: (e: Error) => controller.error(e)
+	};
+}
+
+const search = (id: string, extra: JsonObject = {}): JsonObject => ({
+	type: 'web_search_call',
+	id,
+	status: 'in_progress',
+	action: { type: 'search', query: 'weather in Pest' },
+	...extra
+});
+const added = (item: JsonObject): JsonObject => ({ type: 'response.output_item.added', item });
+const done = (item: JsonObject): JsonObject => ({ type: 'response.output_item.done', item });
+const completed = (response: JsonObject): JsonObject => ({ type: 'response.completed', response });
+const lines = (t: ReturnType<typeof setup>) => t.calls().map((c) => [c.name, c.status] as const);
+
+describe('ClientDelegation: streamed requests (#156)', () => {
+	it('asks for a stream', async () => {
+		const t = setup([reply('r1', [message('Hi.')])]);
+		t.say('user', 'Hello', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(t.bodies[0].stream).toBe(true);
+	});
+
+	it('shows searches and hosted calls while they run, in order, before the answer arrives', async () => {
+		const t = setup([]);
+		const stream = openStream();
+		t.fetchMock.mockResolvedValueOnce(stream.response);
+		t.say('user', 'Is it raining?', 0, 900);
+		t.delegate('item_1');
+		await vi.waitFor(() => expect(t.fetchMock).toHaveBeenCalled());
+
+		stream.push(
+			{ type: 'response.created', response: { id: 'r1', status: 'in_progress' } },
+			added({ type: 'mcp_list_tools', id: 'mcpl_1', server_label: 'github', tools: [] }),
+			added(search('ws_1', { action: {} }))
+		);
+		await vi.waitFor(() => expect(lines(t)).toEqual([['web_search', 'running']]));
+
+		const found = search('ws_1', {
+			status: 'completed',
+			action: {
+				type: 'search',
+				query: 'weather in Pest',
+				sources: [{ type: 'url', url: 'https://example.com/w' }]
+			}
+		});
+		const mcp: JsonObject = {
+			type: 'mcp_call',
+			id: 'mcp_1',
+			server_label: 'github',
+			name: 'list_issues',
+			arguments: '{}',
+			output: '[]'
+		};
+		stream.push(
+			{ type: 'response.web_search_call.searching', item_id: 'ws_1' }, // not an item event: ignored
+			done(found),
+			added({ ...mcp, output: null }),
+			{ type: 'response.output_text.delta', delta: 'Not ' }
+		);
+		await vi.waitFor(() =>
+			expect(lines(t)).toEqual([
+				['web_search', 'done'],
+				['github.list_issues', 'running']
+			])
+		);
+		// Nothing is told to the voice, and the answer isn't there yet.
+		expect(speech(t.sent)).toEqual([]);
+
+		const answer = message('No rain today.\n\nA longer note.');
+		const final = reply('r1', [found, mcp, answer]);
+		stream.push(done(mcp), done(answer), completed(final));
+		stream.close();
+		await t.idle();
+
+		expect(lines(t)).toEqual([
+			['web_search', 'done'],
+			['github.list_issues', 'done'],
+			['reasoning.reply', 'done']
+		]);
+		// Delivered once each, not again with the whole response; usage counted once.
+		expect(t.calls()).toHaveLength(3);
+		expect(t.mode.backendUsage()).toHaveLength(1);
+		expect(t.onUsage).toHaveBeenCalledTimes(1);
+		expect(speech(t.sent)[0]).toMatchObject({
+			delegation_id: 'item_1',
+			content: expect.stringContaining('No rain today.') as unknown
+		});
+	});
+
+	it('runs a function call when its response is whole, and continues from it', async () => {
+		runMemory.mockClear();
+		const t = setup([]);
+		const stream = openStream();
+		const memoryCall = call('save_memory', 'c1', '{"scope":"project","text":"x"}');
+		t.fetchMock
+			.mockResolvedValueOnce(stream.response)
+			.mockResolvedValueOnce(streamedReply(reply('r2', [message('Saved.')])));
+		t.say('user', 'Remember x', 0, 900);
+		t.delegate('item_1');
+		await vi.waitFor(() => expect(t.fetchMock).toHaveBeenCalled());
+
+		stream.push(added(memoryCall), done(memoryCall));
+		await new Promise((r) => setTimeout(r, 10));
+		// The model may still fail: its call waits for the response to finish.
+		expect(runMemory).not.toHaveBeenCalled();
+		stream.push(completed(reply('r1', [memoryCall])));
+		stream.close();
+		await t.idle();
+
+		expect(runMemory).toHaveBeenCalledTimes(1);
+		const second = bodyOf(t.fetchMock.mock.calls[1][1]);
+		expect(second.previous_response_id).toBe('r1');
+		expect(second.input).toEqual([
+			expect.objectContaining({ type: 'function_call_output', call_id: 'c1' })
+		]);
+		expect(speech(t.sent)[0]).toMatchObject({ content: 'Saved.' });
+		expect(t.mode.backendUsage()[0]).toMatchObject({ requests: 2 });
+	});
+
+	it('reads events split across chunks, CRLF line ends and a [DONE] marker', async () => {
+		const final = reply('r1', [search('ws_1', { status: 'completed' }), message('Done.')]);
+		const events = replyEvents(final);
+		const raw = events.map((e) => `data: ${JSON.stringify(e)}\r\n\r\n`);
+		const t = setup([sseResponse([...raw, 'data: [DONE]\n\n'], { chunkSize: 7 })]);
+		t.say('user', 'Search', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(lines(t)).toEqual([
+			['web_search', 'done'],
+			['reasoning.reply', 'done']
+		]);
+		expect(speech(t.sent)[0]).toMatchObject({ content: 'Done.' });
+	});
+
+	it('reports an error event in the stream, and ends the call that was running', async () => {
+		const t = setup([
+			sseResponse([
+				added(search('ws_1')),
+				{
+					type: 'error',
+					code: 'server_error',
+					message: 'The model fell over sk-abcdefghijklmnop1234'
+				}
+			])
+		]);
+		t.say('user', 'Search', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+
+		expect(lines(t)).toEqual([
+			['web_search', 'error'],
+			['client.request', 'error']
+		]);
+		const spoken = JSON.stringify(speech(t.sent)[0].content);
+		expect(spoken).toContain('fell over');
+		expect(spoken).not.toContain('sk-abcdefghijklmnop1234');
+		expect(t.warnings).toEqual([]);
+	});
+
+	it('reports a failed response event, counts its usage and runs none of its calls', async () => {
+		runMemory.mockClear();
+		const failed = reply('r1', [], { status: 'failed', error: { message: 'Overloaded' } });
+		const t = setup([
+			sseResponse([
+				added(search('ws_1')),
+				added(call('save_memory', 'c1')),
+				done(call('save_memory', 'c1')),
+				{ type: 'response.failed', response: failed }
+			])
+		]);
+		t.say('user', 'Search', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(runMemory).not.toHaveBeenCalled();
+		expect(lines(t)).toEqual([
+			['web_search', 'error'],
+			['client.request', 'error']
+		]);
+		expect(JSON.stringify(speech(t.sent)[0].content)).toContain('Overloaded');
+		expect(t.mode.backendUsage()).toHaveLength(1);
+	});
+
+	it('reports a stream that is cut off, whether it ends early or the connection drops', async () => {
+		const ended = setup([sseResponse([added(search('ws_1'))])]);
+		ended.say('user', 'Search', 0, 900);
+		ended.delegate('item_1');
+		await ended.idle();
+		expect(lines(ended)).toEqual([
+			['web_search', 'error'],
+			['client.request', 'error']
+		]);
+		expect(JSON.stringify(speech(ended.sent)[0].content)).toContain('ended before');
+
+		const dropped = setup([
+			sseResponse([added(search('ws_1'))], { error: new TypeError('network error') })
+		]);
+		dropped.say('user', 'Search', 0, 900);
+		dropped.delegate('item_1');
+		await dropped.idle();
+		expect(JSON.stringify(speech(dropped.sent)[0].content)).toContain('cut off');
+		expect(lines(dropped)[0]).toEqual(['web_search', 'error']);
+	});
+
+	it('picks up again after a cut-off stream that had made calls', async () => {
+		runMemory.mockClear();
+		const memoryCall = call('save_memory', 'c1', '{"scope":"project","text":"x"}');
+		const t = setup([
+			reply('r1', [memoryCall]),
+			sseResponse([added(search('ws_1'))]),
+			reply('r3', [message('All done.')])
+		]);
+		t.say('user', 'Remember x', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		t.say('user', 'Try again', 3000, 3500);
+		t.delegate('item_2', 3600);
+		await t.idle();
+		expect(runMemory).toHaveBeenCalledTimes(1);
+		expect(t.bodies[2].previous_response_id).toBe('r1');
+		expect(speech(t.sent)[1]).toMatchObject({ content: 'All done.' });
+	});
+
+	it('stops reading when the session ends mid-stream: nothing is sent', async () => {
+		const t = setup([]);
+		const stream = openStream();
+		t.fetchMock.mockImplementationOnce((_url, init) => {
+			init?.signal?.addEventListener('abort', () =>
+				stream.fail(new DOMException('aborted', 'AbortError'))
+			);
+			return Promise.resolve(stream.response);
+		});
+		t.say('user', 'Search', 0, 900);
+		t.delegate('item_1');
+		await vi.waitFor(() => expect(t.fetchMock).toHaveBeenCalled());
+		stream.push(added(search('ws_1')));
+		await vi.waitFor(() => expect(lines(t)).toEqual([['web_search', 'running']]));
+		t.mode.sessionEnded();
+		await t.idle();
+		expect(t.sent).toEqual([]);
+		expect(t.warnings).toEqual([]);
+		await t.mode.settle(Promise.resolve());
+		expect(lines(t)).toEqual([['web_search', 'error']]);
+	});
+
+	it('reads an error event whose fields are nested, and a response that ends incomplete', async () => {
+		const nested = setup([
+			sseResponse([{ type: 'error', error: { code: 'rate_limit_exceeded', message: 'Slow down' } }])
+		]);
+		nested.say('user', 'Hi', 0, 900);
+		nested.delegate('item_1');
+		await nested.idle();
+		expect(JSON.stringify(speech(nested.sent)[0].content)).toContain('Slow down');
+
+		const cut = reply('r1', [message('Part of it.')], { status: 'incomplete' });
+		const incomplete = setup([sseResponse([...replyEvents(cut).slice(0, -1), completed(cut)])]);
+		incomplete.say('user', 'Hi', 0, 900);
+		incomplete.delegate('item_1');
+		await incomplete.idle();
+		expect(speech(incomplete.sent)[0]).toMatchObject({ content: 'Part of it.' });
+		expect(incomplete.mode.backendUsage()).toHaveLength(1);
+	});
+
+	it('takes the sources of a search from the whole response when the streamed item has none', async () => {
+		const sources = [{ type: 'url', url: 'https://example.com/w' }];
+		const bare = search('ws_1', { status: 'completed' });
+		const full = search('ws_1', {
+			status: 'completed',
+			action: { type: 'search', query: 'weather in Pest', sources }
+		});
+		const t = setup([
+			sseResponse([
+				added(search('ws_1')),
+				done(bare),
+				completed(reply('r1', [full, message('Dry.')]))
+			])
+		]);
+		t.say('user', 'Search', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(t.calls()[0]).toMatchObject({
+			name: 'web_search',
+			status: 'done',
+			result: { sources: [{ url: 'https://example.com/w' }] }
+		});
+	});
+
+	it('keeps the final arguments of a hosted call that started with none', async () => {
+		const mcp: JsonObject = {
+			type: 'mcp_call',
+			id: 'mcp_1',
+			server_label: 'github',
+			name: 'issue_read',
+			arguments: '{"issue":7}',
+			output: '[]'
+		};
+		const t = setup([
+			sseResponse([
+				added({ ...mcp, arguments: '', output: null }),
+				done(mcp),
+				completed(reply('r1', [mcp, message('Read it.')]))
+			])
+		]);
+		t.say('user', 'Read issue 7', 0, 900);
+		t.delegate('item_1');
+		await t.idle();
+		expect(t.calls()[0]).toMatchObject({
+			name: 'github.issue_read',
+			status: 'done',
+			args: { issue: 7 }
+		});
 	});
 });

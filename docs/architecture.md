@@ -168,6 +168,36 @@ ChatGPT/Claude-like layout:
   same layout. The reasoning model's `message` items are stored as tool calls
   named `reasoning.reply` (result `{ text }`, redacted), so no schema change;
   the stop hook leaves them out, since the colleague speaks them.
+- **Times and the delegation timeline** (#157): every work-panel item (tool call,
+  reasoning reply, "You sent" card, draft and issue card, whiteboard drawing) shows
+  when it started, and each turn of the full transcript does too, as secondary text
+  (`HH:MM:SS` on the local clock; durations in seconds with one decimal, `3.2 s`).
+  Calls that have ended also show how long they took. Nothing new is stored for these:
+  the records already hold milliseconds since the conversation started (`startMs`,
+  `endMs`, `atMs`), and the screen adds `Conversation.startedAt`, so a past conversation
+  shows the same times as a live one. A transcript turn starts at its first fragment.
+  The one time that was missing is when `session.delegation.created` arrived, so it is
+  kept as a **mark**: a tool call named `session.delegation` (kind `builtin`, `callId`
+  `delegation-<id>`, args `{ id, target?, offsetMs?, speechEndMs?, voiceMs?, answerMs? }`,
+  all times on the same clock but `offsetMs`, the server's own session timeline), so no
+  schema change. Both delegation modes record it, from the session's own events, and it
+  never reaches the work panel or the stop hook. `speechEndMs` is when the user's newest
+  words had arrived, unless the voice spoke since; transcript pieces that arrive after the
+  event but start before its `offsetMs` move it later (a delegation event without `offset_ms` can't tell, so late pieces wait for the next one) (their transcript can trail the
+  speech, so it is "last words arrived", not the end of the sound), `voiceMs` the voice's first words after the
+  mark, and `answerMs` its first words after the final reasoning reply (ignored when it
+  predates that reply). Only calls that end later than they start show a duration. Which
+  work belongs to which delegation is stored on the call: an optional
+  `ToolCall.delegationId` (an additive field, no upgrade), taken from the event's
+  `delegation_id` in Responses mode and from the request being answered in Client mode;
+  an event that names none goes to the newest delegation until the user types something,
+  and what a typed message starts has none. The **timeline**
+  (`delegationTimelines` in `src/lib/conversation/timeline.ts`) joins the mark with the
+  calls and replies that name it, so overlapping delegations and messages typed while one
+  works stay apart, and shows each step as a time from the delegation's start (`+2.0 s`, `−0.4 s` before
+  it) in a small closed `<details>` under the final reasoning reply (under the last
+  call when there is no reply). The drawing is "rendered" when its `draw_*` call ends:
+  the board draws from the stored call at once, but the app doesn't measure the paint.
 - **Whiteboard tab** (#136, #145): once a `draw_mermaid` or `draw_svg` call has succeeded, a tab
   strip (Work, Whiteboard) appears above the work panel; before that there is
   no strip, so a conversation without diagrams looks as before. The
@@ -986,8 +1016,8 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   the new speech, so a `save_memory` that already ran is not asked for again. If the API says
   the stored response is gone, the app starts over once from the whole window. Instructions
   and tools are sent on every request (they don't carry over).
-- **The tool loop.** `POST /v1/responses` from the browser, as the stop hook does, not streamed:
-  model, instructions, input, the same tools as Responses mode (hosted GitHub MCP, `web_search`
+- **The tool loop.** `POST /v1/responses` from the browser with `stream: true` (#156; the stop
+  hook's call stays a plain one): model, instructions, input, the same tools as Responses mode (hosted GitHub MCP, `web_search`
   when on, and the function tools), `tool_choice: 'auto'`, `parallel_tool_calls: false`,
   `service_tier` when set, `include: ['web_search_call.action.sources']` with web search. The
   hosted tools run on OpenAI's side inside the response. A `function_call` item is run by
@@ -997,9 +1027,22 @@ Built in #138 (`src/lib/conversation/delegation/client-delegation.ts`), client d
   delegation gets** (`response.created`, `response.output_item.added`/`done`,
   `response.completed`, through `DelegationDeps.deliver` into the recorder): activity lines,
   `reasoning.reply`, sources, draft and issue cards, `backendUsage` (per response id, so the
-  cost views work for both modes) and the goodbye follow from that. Not streaming means the
-  work panel updates when a response is whole, not while it is made; ❓ streaming is the
-  likely follow-up if the latency checks ask for it.
+  cost views work for both modes) and the goodbye follow from that.
+  **Streaming (#156).** The server-sent events are read as they arrive, so what OpenAI runs
+  itself shows while it runs: `response.output_item.added`/`done` of `mcp_call` and
+  `web_search_call` (and `done` of `mcp_list_tools`) are delivered at once, and the tracker
+  stamps the call's start and end from that moment. The rest waits for the terminal event
+  (`response.completed`, `.incomplete` or `.failed`, which carries the whole response and its
+  usage): then its remaining items go through the same path (not again the ones shown
+  live), so the final reply, usage and cost are what a non-streamed call gives. Function
+  calls are deliberately **not** run at their `output_item.done`: a response that fails
+  later must not have run its calls, as before. Text deltas are ignored (the answer is shown
+  whole). An `error` event, a stream that ends without a terminal event and a connection
+  that drops are `BackendError`s like an HTTP error, and the calls started in the stream
+  that never finished get an error line. A search that finishes in the stream without
+  `action.sources` (❓ not checked against the live API) is completed from the whole response
+  instead, so its sources aren't lost. Usage only arrives with the terminal event, so a
+  stream cut off half way counts none, even for work OpenAI already did and bills.
 - **The result to the voice.** The full answer goes to the work panel (`reasoning.reply`). The
   voice gets the answer's first paragraph (the backend prompt asks for a spoken lead there,
   as for Responses mode), cleaned of Markdown, links and URLs, cut at 1,000 characters
@@ -1072,8 +1115,8 @@ Tooling choices (decided 2026-11-22, #4):
 | IndexedDB wrapper | `idb` (added in #5) |
 | Diagrams | `mermaid` (added in #136), loaded by dynamic `import()` on the first `draw_mermaid` call only; rendered in the browser at `securityLevel: 'strict'` (§8). `draw_svg` (#145) needs no library: the browser's own `DOMParser` and `<img>` |
 | CI | GitHub Actions: `npm ci`, check, lint, test, build on push to main and on PRs |
-| Code review | CodeRabbit, configured in `.coderabbit.yaml` (#55): chill profile, one automatic review per PR (`auto_incremental_review: false`, #111; the coding agent comments `@coderabbitai review` for a re-review after significant logic changes, see AGENTS.md), path instructions from AGENTS.md and this doc. `docs/` is skipped in reviews for now (this doc is still read as a guideline for all files). Its ESLint tool is off (CodeRabbit runs it without `svelte-kit sync`, so `$app/tsconfig` is missing); Biome and oxc are off as duplicate linters without our config. CI's `npm run lint` is the linter of record, and CodeRabbit sees CI results through its github-checks tool |
-| Styling | Tailwind CSS 4 (`@tailwindcss/vite`) and shadcn-svelte components on Bits UI (#50), replacing plain scoped CSS. The components are copied into `src/lib/components/ui/` (Button, Input, Textarea, Label, NativeSelect, Switch, Card, Badge, Alert) and are ours to edit; two local changes are marked in the files (an Alert `warning` variant, and NativeSelect's `class` sizing its wrapper). They were added from the shadcn-svelte registry source on GitHub with `#lib/...` imports, since the CLI can't resolve aliases with SvelteKit 3's `$app/tsconfig`; to add one, copy it from the registry the same way. Theme tokens (shadcn names plus `warning`) live in `src/app.css`, with the app's blue as `primary`; dark mode still follows the system setting (`prefers-color-scheme`), no theme switch. Selects stay native (`NativeSelect`) for accessibility and optgroups. Icons: `@lucide/svelte`. Scoped `<style>` is kept only where utilities don't fit (rendered markdown in `DraftCard`). ESLint relaxes two rules for `src/lib/components/ui/**` to keep it close to upstream; CodeRabbit skips that folder. `runed` (a Bits UI dependency) is overridden in `package.json` to use our SvelteKit 3 instead of installing SvelteKit 2 for its optional peer |
+| Code review | Codex reviews each PR automatically (when opened or marked ready, and on every new commit) and follows `docs/code-review-rules.md`, which `AGENTS.md` points to. The coding agent's own review before the first push uses `docs/review-guide.md` with a fresh-context reviewer (an Opus subagent in Claude Code). CI's `npm run lint` is the linter of record |
+| Styling | Tailwind CSS 4 (`@tailwindcss/vite`) and shadcn-svelte components on Bits UI (#50), replacing plain scoped CSS. The components are copied into `src/lib/components/ui/` (Button, Input, Textarea, Label, NativeSelect, Switch, Card, Badge, Alert) and are ours to edit; two local changes are marked in the files (an Alert `warning` variant, and NativeSelect's `class` sizing its wrapper). They were added from the shadcn-svelte registry source on GitHub with `#lib/...` imports, since the CLI can't resolve aliases with SvelteKit 3's `$app/tsconfig`; to add one, copy it from the registry the same way. Theme tokens (shadcn names plus `warning`) live in `src/app.css`, with the app's blue as `primary`; dark mode still follows the system setting (`prefers-color-scheme`), no theme switch. Selects stay native (`NativeSelect`) for accessibility and optgroups. Icons: `@lucide/svelte`. Scoped `<style>` is kept only where utilities don't fit (rendered markdown in `DraftCard`). ESLint relaxes two rules for `src/lib/components/ui/**` to keep it close to upstream; `runed` (a Bits UI dependency) is overridden in `package.json` to use our SvelteKit 3 instead of installing SvelteKit 2 for its optional peer |
 | UI language | English first; strings kept simple so a Hungarian UI can follow |
 | Docker (dev only) | `Dockerfile` + `compose.yaml` (project named after the folder) run the Vite dev server with the checkout bind-mounted (#35), meant to be started once and left running across `git pull`s (#153). Vite on `0.0.0.0` in the container, published on `127.0.0.1:5173` (mic needs localhost or HTTPS). `DEV_HMR=false` turns Vite's WebSocket server off (`server.ws: false` in `vite.config.ts`), so nothing is pushed to an open page and a restart can't make the client reload: a running session is never cut, and a manual browser reload serves the code on disk. (`hmr: false` is no substitute: it stops module invalidation too.) `docker/dev-server.sh` (the default command) watches `package.json` and `package-lock.json` by polling, runs `npm ci` and restarts the server when they change, and waits for the next change if `npm ci` fails. `node_modules` in a named volume, re-synced by `docker/dev-install.sh` when those files, the Node version or the CPU architecture change; the entrypoint stops with reset instructions if the volume belongs to another UID, or with the `UID`/`GID` hint if the checkout isn't writable. Container user set by the `UID`/`GID` build args (Compose variables of the same name, default 1000; bash doesn't export them, so the README passes them with `env`). Polling for file events via `CHOKIDAR_USEPOLLING`. No in-app "new version" notice (the owner pulls by hand). No production image: the build is static files for any static host. No secrets in image or Compose |
 
