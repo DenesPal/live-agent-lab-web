@@ -75,7 +75,7 @@
 				bind:ref={showButton}
 				variant="ghost"
 				size="icon-sm"
-				class="m-2 shrink-0 self-start min-[721px]:fixed min-[721px]:top-3 min-[721px]:left-2 min-[721px]:m-0"
+				class="m-2 shrink-0 self-start min-[721px]:fixed min-[721px]:top-3 min-[721px]:left-2 min-[721px]:z-10 min-[721px]:m-0"
 				aria-label="Show sidebar"
 				title="Show sidebar"
 				aria-expanded={open}
@@ -86,7 +86,14 @@
 			</Button>
 		{/if}
 		{#if settings.error}
-			<p class="bg-warning text-warning-foreground m-0 px-4 py-2.5" role="alert">
+			<p
+				class={[
+					'bg-warning text-warning-foreground m-0 px-4 py-2.5',
+					// Spans the whole width again, over the column's left padding.
+					!open && 'min-[721px]:-ml-8 min-[721px]:pl-12'
+				]}
+				role="alert"
+			>
 				{settings.error} Nothing will be saved. Private windows and blocked site data cause this; if the
 				app is open in another tab, close it and reload.
 			</p>
