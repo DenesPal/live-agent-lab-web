@@ -28,7 +28,7 @@ the loop that works:
    goes into a new issue, not into your PR.
 2. **Start from the latest `main`.** Before you report the PR as ready,
    merge `main` into your branch again if it moved, in the same push as
-   your CodeRabbit fixes (or in a push of its own if there are none). Don't
+   your Codex fixes (or in a push of its own if there are none). Don't
    rebase or force-push a branch that already has a PR.
 3. **Verify locally before pushing.** `npm run check`, `npm run lint`,
    `npm test` and `npm run build` must all pass. Browser-test UI changes on
@@ -46,18 +46,18 @@ the loop that works:
    the issue text and this file, not your own reasoning, so it isn't
    anchored on it. Fix everything it finds; if you disagree with a finding,
    say why in the PR. Then push once and open the PR.
-5. **Apply CodeRabbit's review in one push.** CodeRabbit reviews a PR
-   automatically once, when it is opened or marked ready for review
-   (`auto_incremental_review` is off, so later pushes are not reviewed). It
-   is rate-limited (about 10 reviews an hour across all PRs on the current
-   plan) and paid, so wait for that review, then fix all its findings in a
-   single push; don't push small follow-ups one by one. If that push, or
-   any later one, changes logic (not nits, tests or docs), comment
-   `@coderabbitai review` once on it to get a re-review. The `path_filters`
-   in `.coderabbit.yaml` exclude `docs/` and some generated or vendored
-   files, so a PR whose changed files are all excluded gets no CodeRabbit
-   review and doesn't wait for one.
-6. **Never merge.** Report the PR with the review outcome, CodeRabbit and CI
+5. **Wait for Codex, then apply its review in one push.** Codex reviews a PR
+   automatically when it is opened or marked ready for review and on every
+   new commit, following [Code Review Rules](#code-review-rules). A review
+   takes a few minutes. Its "Codex Review Summary" comment on the PR shows
+   the status and the commit it covers; don't call the PR ready until that
+   comment says Completed for your latest commit. Findings come as inline
+   comments with a P1 or P2 badge; no findings means a 👍 reaction on the PR.
+   Fix all real findings in a single push; don't push small follow-ups one
+   by one. A finding that is out of date (a later commit already fixed it) or
+   wrong gets a reply with the reason, and your PR report names it. If a
+   review never starts, comment `@codex review` once.
+6. **Never merge.** Report the PR with the review outcome, Codex and CI
    status, and what wasn't verified live (anything that needs a real key, a
    microphone or api.openai.com). Only the owner, or a coordinating agent
    the owner has told to merge, squash-merges.
@@ -73,16 +73,12 @@ When you hand issues to other agents instead of coding yourself:
 - Give each agent one issue, the files it may touch, and what is already
   decided, so it doesn't have to ask.
 - Merge only when the PR's own changes have had a fresh-context review that
-  covers the latest commit, CodeRabbit has done its first (automatic)
-  review with its findings addressed (unless every changed file is
-  excluded by `path_filters` in `.coderabbit.yaml`, such as a PR that only
-  touches `docs/`), CI is green on the latest commit and the branch is up
-  to date with `main`. "Covers the latest commit" means every commit since that review
-  is either a merge of `main` without conflict edits or a CodeRabbit fix
-  that doesn't change behaviour. CodeRabbit does not have to review the
-  latest commit; it only does when the coding agent commented
-  `@coderabbitai review` after significant logic changes, and then that
-  review must be in too. Otherwise send the PR back with what's missing.
+  covers the latest commit, Codex's review of the latest commit is Completed
+  and each of its findings is fixed or answered with a reason, CI is green
+  on the latest commit and the branch is up to date with `main`. "Covers the
+  latest commit" means every commit since that review is either a merge of
+  `main` without conflict edits or a fix that doesn't change behaviour.
+  Otherwise send the PR back with what's missing.
 - After each wave, update `docs/handoff.md` (local and git-ignored; create
   it if missing, never commit it) and collect open questions for the owner
   into one message.
