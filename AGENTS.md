@@ -18,11 +18,11 @@ is for coding agents.
 Several agents work on this repo at the same time, one issue each. This is
 the loop that works:
 
-1. **One issue, one branch, one PR.** Take issues in roadmap order unless
-   told otherwise. Read the issue and its comments first, and put
-   `Closes #N` in the PR body. Stay inside the issue's scope, since
-   other agents are editing other files in parallel. Anything else you find
-   goes into a new issue, not into your PR.
+1. **One issue, one branch, one PR.** Work on the issue you were given.
+   Read the issue and its comments first, and put `Closes #N` in the PR
+   body. Stay inside the issue's scope, since other agents are editing
+   other files in parallel. Anything else you find goes into a new issue,
+   not into your PR.
 2. **Start from the latest `main`.** Before you report the PR as ready,
    merge `main` into your branch again if it moved, in the same push as
    your Codex fixes (or in a push of its own if there are none). Don't
