@@ -4,9 +4,11 @@
 	import { tick, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Sidebar from '#lib/components/Sidebar.svelte';
+	import SidebarResizer from '#lib/components/SidebarResizer.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
+	import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '#lib/store/index.ts';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -24,6 +26,14 @@
 	});
 	const open = $derived(small.current ? drawerOpen : !ui.sidebarHidden);
 
+	/** The sidebar never takes more than half the window, however wide it was made on a bigger one. */
+	let windowWidth = $state(1280);
+	const maxWidth = $derived(
+		Math.max(SIDEBAR_WIDTH_MIN, Math.min(SIDEBAR_WIDTH_MAX, Math.floor(windowWidth / 2)))
+	);
+	/** The remembered width, held to what fits now; a smaller window doesn't overwrite it. */
+	const width = $derived(Math.min(ui.sidebarWidth, maxWidth));
+
 	let hideButton: HTMLButtonElement | null = $state(null);
 	let showButton: HTMLButtonElement | null = $state(null);
 
@@ -37,14 +47,17 @@
 	}
 </script>
 
+<svelte:window bind:innerWidth={windowWidth} />
+
 <div class="flex h-dvh">
 	<!-- Always mounted, so hiding it keeps its open histories; `inert` and `display: none` take it
 	     out of the tab order while hidden. The page beside it is not touched by the toggle. -->
 	<aside
 		id="sidebar"
 		inert={!open}
+		style:width={small.current ? undefined : `${width}px`}
 		class={[
-			'bg-sidebar text-sidebar-foreground border-sidebar-border flex w-68 shrink-0 flex-col border-r',
+			'bg-sidebar text-sidebar-foreground border-sidebar-border flex w-68 shrink-0 flex-col border-r min-[721px]:relative',
 			'max-[721px]:fixed max-[721px]:inset-y-0 max-[721px]:left-0 max-[721px]:z-10 max-[721px]:shadow-lg max-[721px]:transition-transform max-[721px]:duration-150 motion-reduce:transition-none',
 			!open && 'max-[721px]:-translate-x-full min-[721px]:hidden'
 		]}
@@ -66,6 +79,14 @@
 		<div class="min-h-0 flex-1">
 			<Sidebar onnavigate={() => (drawerOpen = false)} />
 		</div>
+		{#if !small.current}
+			<SidebarResizer
+				{width}
+				max={maxWidth}
+				onresize={(w: number) => void ui.setSidebarWidth(w, false)}
+				oncommit={() => void ui.save()}
+			/>
+		{/if}
 	</aside>
 	<div class={['flex min-w-0 flex-1 flex-col overflow-y-auto', !open && 'min-[721px]:pl-8']}>
 		<!-- Wide screens: floats in the left margin, which the page makes room for (`pl-8` above), so
