@@ -158,12 +158,13 @@ describe('the setting', () => {
 		const mermaid = lines.find((l) => l.includes('draw_mermaid: ')) ?? '';
 		const svg = lines.find((l) => l.includes('draw_svg: ')) ?? '';
 		expect(mermaid).toMatch(/only when the user explicitly asks for a Mermaid/);
+		expect(mermaid).toMatch(/change a Mermaid diagram they asked for earlier/);
 		expect(mermaid).toMatch(/flows and other diagrams included, goes to draw_svg/);
 		expect(svg).toMatch(/the default for anything the user wants drawn/);
 		expect(svg).toMatch(/flows, architectures/);
 		const definitions = JSON.stringify(config(true));
 		expect(definitions).toMatch(
-			/Only when the user explicitly asks for Mermaid; otherwise use draw_svg/
+			/Only when the user explicitly asks for Mermaid, or to change a Mermaid diagram they asked for earlier; otherwise use draw_svg/
 		);
 		expect(definitions).toMatch(/This is the default drawing tool/);
 		expect(definitions).not.toMatch(/use draw_mermaid instead|go to draw_mermaid/);

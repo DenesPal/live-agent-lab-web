@@ -1,5 +1,6 @@
-// draw_svg (#145, #173): the reasoning model draws one SVG picture on the whiteboard: the default
-// for every drawing, diagrams and charts too; `draw_mermaid` is only for when the user asks for it. The page checks the SVG first and returns the reason as a tool error when it
+// draw_svg (#145, #173): the reasoning model draws one SVG picture on the whiteboard: the
+// default for every drawing, diagrams and charts too; `draw_mermaid` is only for when the user
+// asks for it. The page checks the SVG first and returns the reason as a tool error when it
 // can't be used (invalid XML, no viewBox, something external), so the model can fix it and call
 // again. A call that passes is stored as a tool call (svg + status) like `draw_mermaid`; the
 // board shows the last one of either tool that passed (`lastDiagram` in `whiteboard.ts`).

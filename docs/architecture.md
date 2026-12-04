@@ -957,8 +957,8 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
 - **`draw_svg { svg }`** (#145, `src/lib/tools/draw-svg.ts`,
   `src/lib/whiteboard/svg.ts`): the default drawing tool (#173), for diagrams
   and charts as well as free-form drawings, next to `draw_mermaid`, which is
-  unchanged and now offered for explicit Mermaid requests only. The board shows the last successful call of either tool
-  (`lastDiagram()` in `src/lib/tools/whiteboard.ts`, which also builds the
+  unchanged and now offered for explicit Mermaid requests only. The board shows
+  the last successful call of either tool (`lastDiagram()` in `src/lib/tools/whiteboard.ts`, which also builds the
   tool list from the setting), so Mermaid then SVG shows the SVG and the
   reverse too. Stored like `draw_mermaid`: a tool call with args `{ svg }`, no
   schema change, and a past conversation shows its last drawing whichever tool
@@ -992,7 +992,7 @@ Built in #136 (`src/lib/tools/draw-mermaid.ts`, `src/lib/whiteboard/mermaid.ts`)
   redacted (`redactText`) before it is drawn or listed, like the Mermaid
   source. The same whiteboard switch covers both tools: off leaves out both
   definitions and all prompt lines (snapshot test).
-- ❓ Not verified live: whether the reasoning model draws when asked by voice and picks the right tool for a diagram and for an illustration (#145),
+- ❓ Not verified live: whether the reasoning model draws when asked by voice and draws diagrams and flows as SVG by default and uses Mermaid only when asked (#145, #173),
   how long a draw takes from `session.delegation.created` to the rendered
   diagram, and whether the voice speaks while the drawing is being made or
   only after the reasoning reply is done. Narration pacing, multi-step
