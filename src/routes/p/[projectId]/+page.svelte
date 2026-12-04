@@ -9,7 +9,6 @@
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import ConversationView from '#lib/components/ConversationView.svelte';
 	import LiveInput from '#lib/components/LiveInput.svelte';
-	import MutedBanner from '#lib/components/MutedBanner.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -28,7 +27,7 @@
 	const busyElsewhere = $derived(live.active && !mine);
 	const snapshot = $derived(mine ? live.snapshot : IDLE);
 	const status = $derived(snapshot.status);
-	/** Show the muted banner only while this project's session runs. */
+	/** True only while this project's session runs and is muted; shown in the status badge and controls. */
 	const muted = $derived(mine && live.active && snapshot.muted);
 	const otherProject = $derived(live.projectId ? projects.get(live.projectId) : undefined);
 
@@ -89,10 +88,6 @@
 			{/if}
 		</Badge>
 	</header>
-
-	{#if muted}
-		<MutedBanner />
-	{/if}
 
 	{#if snapshot.error}
 		<Alert.Root variant="destructive" class="mb-3 border-destructive">
