@@ -3,7 +3,13 @@ import { createRawSnippet, flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '#lib/state/ui.svelte.ts';
 import { createMemoryStore } from '#lib/store/memory.ts';
-import { setStoreForTesting, type Store } from '#lib/store/index.ts';
+import {
+	SIDEBAR_WIDTH_DEFAULT,
+	SIDEBAR_WIDTH_MAX,
+	SIDEBAR_WIDTH_MIN,
+	setStoreForTesting,
+	type Store
+} from '#lib/store/index.ts';
 import AppShell from './AppShell.svelte';
 
 // Plain stand-ins for the sidebar's state modules and SvelteKit's $app modules.
@@ -235,6 +241,142 @@ describe('AppShell on a small screen', () => {
 		resize(false);
 		resize(true);
 		expect(inert(container)).toBe(true);
+	});
+});
+
+describe('AppShell sidebar width (#170)', () => {
+	const handle = () => screen.queryByRole('separator', { name: 'Sidebar width' });
+	const widthOf = (container: HTMLElement) => aside(container)?.style.width;
+	/** jsdom has no pointer capture. */
+	function stubCapture() {
+		HTMLElement.prototype.setPointerCapture = () => {};
+	}
+	const pointer = (type: string, clientX: number) =>
+		new MouseEvent(type, { clientX, button: 0, bubbles: true, cancelable: true });
+
+	beforeEach(() => {
+		stubCapture();
+		vi.stubGlobal('innerWidth', 1600);
+		window.dispatchEvent(new Event('resize'));
+	});
+
+	it('starts at the default width, with a separator that reports its limits', () => {
+		const { container } = render(AppShell, { children: pageContent().children });
+
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT}px`);
+		expect(handle()?.getAttribute('aria-valuenow')).toBe(String(SIDEBAR_WIDTH_DEFAULT));
+		expect(handle()?.getAttribute('aria-valuemin')).toBe(String(SIDEBAR_WIDTH_MIN));
+		expect(handle()?.getAttribute('aria-valuemax')).toBe(String(SIDEBAR_WIDTH_MAX));
+		expect(handle()?.getAttribute('tabindex')).toBe('0');
+	});
+
+	it('follows a drag and remembers the width once it ends', async () => {
+		const { container } = render(AppShell, { children: pageContent().children });
+		const el = handle() as HTMLElement;
+
+		await fireEvent(el, pointer('pointerdown', 272));
+		await fireEvent(el, pointer('pointermove', 372));
+		expect(widthOf(container)).toBe('372px');
+		// Not saved while the pointer is still down.
+		expect((await store.getUiPrefs()).sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+
+		await fireEvent(el, pointer('pointerup', 372));
+		await waitFor(async () => expect((await store.getUiPrefs()).sidebarWidth).toBe(372));
+		// Moving after the drop does nothing.
+		await fireEvent(el, pointer('pointermove', 500));
+		expect(widthOf(container)).toBe('372px');
+	});
+
+	it('holds the width to the minimum and the maximum', async () => {
+		const { container } = render(AppShell, { children: pageContent().children });
+		const el = handle() as HTMLElement;
+
+		await fireEvent(el, pointer('pointerdown', 272));
+		await fireEvent(el, pointer('pointermove', -500));
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_MIN}px`);
+		await fireEvent(el, pointer('pointermove', 5000));
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_MAX}px`);
+		await fireEvent(el, pointer('pointerup', 5000));
+	});
+
+	it('never takes more than half of a narrower window, without forgetting the wider choice', async () => {
+		await ui.setSidebarWidth(500);
+		vi.stubGlobal('innerWidth', 800);
+		window.dispatchEvent(new Event('resize'));
+		const { container } = render(AppShell, { children: pageContent().children });
+
+		expect(widthOf(container)).toBe('400px');
+		expect(handle()?.getAttribute('aria-valuemax')).toBe('400');
+		expect(ui.sidebarWidth).toBe(500);
+		expect((await store.getUiPrefs()).sidebarWidth).toBe(500);
+	});
+
+	it('works from the keyboard', async () => {
+		const { container } = render(AppShell, { children: pageContent().children });
+		const el = handle() as HTMLElement;
+
+		await fireEvent.keyDown(el, { key: 'ArrowRight' });
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT + 16}px`);
+		await fireEvent.keyDown(el, { key: 'ArrowLeft', shiftKey: true });
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT + 16 - 64}px`);
+		await fireEvent.keyDown(el, { key: 'End' });
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_MAX}px`);
+		await fireEvent.keyDown(el, { key: 'Home' });
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_MIN}px`);
+		await waitFor(async () =>
+			expect((await store.getUiPrefs()).sidebarWidth).toBe(SIDEBAR_WIDTH_MIN)
+		);
+	});
+
+	it('goes back to the default width on a double click', async () => {
+		const { container } = render(AppShell, { children: pageContent().children });
+		await fireEvent.keyDown(handle() as HTMLElement, { key: 'End' });
+
+		await fireEvent.dblClick(handle() as HTMLElement);
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT}px`);
+		await waitFor(async () =>
+			expect((await store.getUiPrefs()).sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT)
+		);
+	});
+
+	it('remembers the width across reloads, and keeps it while the sidebar is hidden and shown', async () => {
+		const first = render(AppShell, { children: pageContent().children });
+		await fireEvent.keyDown(handle() as HTMLElement, { key: 'End' });
+		await fireEvent.click(hide());
+		await fireEvent.click(show() as HTMLElement);
+		expect(aside(first.container)?.style.width).toBe(`${SIDEBAR_WIDTH_MAX}px`);
+		// Hiding saves the width along with the choice, it doesn't reset it.
+		await waitFor(async () =>
+			expect(await store.getUiPrefs()).toEqual({
+				sidebarHidden: false,
+				sidebarWidth: SIDEBAR_WIDTH_MAX
+			})
+		);
+		first.unmount();
+
+		ui.forget();
+		ui.loaded = false;
+		await ui.load();
+		const { container } = render(AppShell, { children: pageContent().children });
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_MAX}px`);
+	});
+
+	it('still resizes when the browser storage fails', async () => {
+		store.saveUiPrefs = () => Promise.reject(new Error('blocked'));
+		const { container } = render(AppShell, { children: pageContent().children });
+
+		await fireEvent.keyDown(handle() as HTMLElement, { key: 'ArrowRight' });
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT + 16}px`);
+	});
+
+	it('leaves the small-screen drawer alone: no handle and no inline width', async () => {
+		await ui.setSidebarWidth(500);
+		stubScreen(true);
+		const { container } = render(AppShell, { children: pageContent().children });
+		await fireEvent.click(show() as HTMLElement);
+
+		expect(handle()).toBeNull();
+		expect(widthOf(container)).toBe('');
 	});
 });
 

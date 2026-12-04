@@ -64,6 +64,17 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 	serviceTier: ''
 });
 
+/** The sidebar's width in pixels on wide screens (#170): 17rem by default, `w-68` before it could change. */
+export const SIDEBAR_WIDTH_DEFAULT = 272;
+export const SIDEBAR_WIDTH_MIN = 200;
+export const SIDEBAR_WIDTH_MAX = 600;
+
+/** A width the sidebar may have: whole pixels from the minimum to the maximum. */
+export function clampSidebarWidth(width: number): number {
+	if (!Number.isFinite(width)) return SIDEBAR_WIDTH_DEFAULT;
+	return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(width)));
+}
+
 /**
  * Interface preferences of this browser (#158). Unlike `Settings` they are not configuration of
  * the assistant, and a project never overrides them.
@@ -71,13 +82,24 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 export interface UiPrefs {
 	/** The left sidebar is hidden on wide screens. Small screens use a drawer that always starts closed. */
 	sidebarHidden: boolean;
+	/** Width of the left sidebar on wide screens, in pixels (#170). Small screens always use the default. */
+	sidebarWidth: number;
 }
 
-export const DEFAULT_UI_PREFS: Readonly<UiPrefs> = Object.freeze({ sidebarHidden: false });
+export const DEFAULT_UI_PREFS: Readonly<UiPrefs> = Object.freeze({
+	sidebarHidden: false,
+	sidebarWidth: SIDEBAR_WIDTH_DEFAULT
+});
 
 /** A stored record that is missing, or holds something unexpected, falls back to the defaults. */
 export function withUiDefaults(stored: Partial<UiPrefs> | undefined): UiPrefs {
-	return { sidebarHidden: stored?.sidebarHidden === true };
+	return {
+		sidebarHidden: stored?.sidebarHidden === true,
+		sidebarWidth:
+			typeof stored?.sidebarWidth === 'number'
+				? clampSidebarWidth(stored.sidebarWidth)
+				: SIDEBAR_WIDTH_DEFAULT
+	};
 }
 
 export type Speaker = 'user' | 'assistant';
