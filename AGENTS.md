@@ -7,9 +7,6 @@ GPT-Live over WebRTC straight from the browser.
 
 - `docs/architecture.md`: decisions (the source of truth for design)
 - `docs/gpt-live-protocol.md`: API calls and event shapes that worked
-- `docs/handoff.md` and `docs/roadmap.md`: where things stand, and milestones
-  → GitHub issues (#3 M1, #9 M2, #10 M3). Both are git-ignored working notes,
-  so a fresh clone won't have them; the GitHub issues are then the plan.
 
 **If you are the fresh-context reviewer before the first push** (workflow
 step 4), follow [`docs/review-guide.md`](docs/review-guide.md). Automated PR
