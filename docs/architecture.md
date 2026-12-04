@@ -146,6 +146,16 @@ ChatGPT/Claude-like layout:
   the whiteboard. On narrow screens (720px and under) the sidebar is a drawer that
   starts closed; the same two buttons open and close it, and that state isn't
   remembered. The drawer's slide respects `prefers-reduced-motion`.
+- **Resizing the sidebar** (#170): on wide screens (721px and up) a handle on the
+  sidebar's right edge changes its width, so long project names fit. It is a
+  focusable `separator` (window splitter pattern): drag it, press Left/Right
+  (Shift for bigger steps), Home/End for the limits, or double-click it to go back to
+  the default 272px. The width is held between 200px and 600px, and never above half
+  the window; a smaller window only limits what is drawn and does not overwrite the
+  remembered width. Like the hide choice it is a UI preference (`UiPrefs.sidebarWidth`,
+  clamped again when read from the store), saved when a drag ends or after a key
+  press, never per project, and reset by "delete all data". The drawer on small
+  screens keeps its fixed width and has no handle.
 - **Project header** (#76): every screen of a project (conversation, Memory,
   Project settings, a past conversation) starts with the project's name over
   a tab strip: Conversation, Memory, Settings. The tab on show is underlined

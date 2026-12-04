@@ -7,13 +7,17 @@ import {
 	DEFAULT_PROJECT_ID,
 	DEFAULT_SETTINGS,
 	DEFAULT_UI_PREFS,
+	SIDEBAR_WIDTH_DEFAULT,
+	SIDEBAR_WIDTH_MAX,
+	SIDEBAR_WIDTH_MIN,
 	defaultProject,
 	type Conversation,
 	type IssueCard,
 	type IssueDraft,
 	type Store,
 	type ToolCall,
-	type TranscriptFragment
+	type TranscriptFragment,
+	type UiPrefs
 } from './types';
 
 let dbCounter = 0;
@@ -398,19 +402,35 @@ describe.each(implementations)('Store contract: %s', (_name, create) => {
 	it('keeps interface preferences apart from the settings, and defaults them (#158)', async () => {
 		const store = create();
 		expect(await store.getUiPrefs()).toEqual(DEFAULT_UI_PREFS);
-		await store.saveUiPrefs({ sidebarHidden: true });
-		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: true });
+		await store.saveUiPrefs({ sidebarHidden: true, sidebarWidth: 340 });
+		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: true, sidebarWidth: 340 });
 		expect(await store.getSettings()).toEqual(DEFAULT_SETTINGS);
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
-		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: true });
-		await store.saveUiPrefs({ sidebarHidden: false });
-		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: false });
+		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: true, sidebarWidth: 340 });
+		await store.saveUiPrefs({ sidebarHidden: false, sidebarWidth: 340 });
+		expect(await store.getUiPrefs()).toEqual({ sidebarHidden: false, sidebarWidth: 340 });
+	});
+
+	it('holds a stored sidebar width to the limits, and ignores nonsense (#170)', async () => {
+		const store = create();
+		await store.saveUiPrefs({ sidebarHidden: false, sidebarWidth: 5000 });
+		expect((await store.getUiPrefs()).sidebarWidth).toBe(SIDEBAR_WIDTH_MAX);
+		await store.saveUiPrefs({ sidebarHidden: false, sidebarWidth: 10 });
+		expect((await store.getUiPrefs()).sidebarWidth).toBe(SIDEBAR_WIDTH_MIN);
+		await store.saveUiPrefs({ sidebarHidden: false, sidebarWidth: Number.NaN });
+		expect((await store.getUiPrefs()).sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
+		// A record from before the width existed (#158) keeps its other value.
+		await store.saveUiPrefs({ sidebarHidden: true } as UiPrefs);
+		expect(await store.getUiPrefs()).toEqual({
+			sidebarHidden: true,
+			sidebarWidth: SIDEBAR_WIDTH_DEFAULT
+		});
 	});
 
 	it('clears all data', async () => {
 		const store = create();
 		await store.saveSettings({ ...DEFAULT_SETTINGS, openaiKey: 'k' });
-		await store.saveUiPrefs({ sidebarHidden: true });
+		await store.saveUiPrefs({ sidebarHidden: true, sidebarWidth: 400 });
 		await store.saveConversation(conversation('a', 1));
 		await store.saveFragment(fragment('a', 0, 'x'));
 		await store.saveMemory({ scope: 'global', body: 'x', updatedAt: 1 });
