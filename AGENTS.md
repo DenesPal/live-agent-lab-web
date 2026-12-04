@@ -55,8 +55,8 @@ the loop that works:
    comments with a P1 or P2 badge; no findings means a 👍 reaction on the PR.
    Fix all real findings in a single push; don't push small follow-ups one
    by one. A finding that is out of date (a later commit already fixed it) or
-   wrong gets a reply with the reason, and your PR report names it. If a
-   review never starts, comment `@codex review` once.
+   wrong gets a reply with the reason (and its thread resolved), and your PR
+   report names it. If a review never starts, comment `@codex review` once.
 6. **Never merge.** Report the PR with the review outcome, Codex and CI
    status, and what wasn't verified live (anything that needs a real key, a
    microphone or api.openai.com). Only the owner, or a coordinating agent
@@ -76,9 +76,9 @@ When you hand issues to other agents instead of coding yourself:
   covers the latest commit, Codex's review of the latest commit is Completed
   and each of its findings is fixed or answered with a reason, CI is green
   on the latest commit and the branch is up to date with `main`. "Covers the
-  latest commit" means every commit since that review is either a merge of
-  `main` without conflict edits or a fix that doesn't change behaviour.
-  Otherwise send the PR back with what's missing.
+  latest commit" means every commit since the fresh-context review is either
+  a merge of `main` without conflict edits or a fix that doesn't change
+  behaviour. Otherwise send the PR back with what's missing.
 - After each wave, update `docs/handoff.md` (local and git-ignored; create
   it if missing, never commit it) and collect open questions for the owner
   into one message.
