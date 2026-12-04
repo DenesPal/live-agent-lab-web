@@ -27,7 +27,7 @@
 	const busyElsewhere = $derived(live.active && !mine);
 	const snapshot = $derived(mine ? live.snapshot : IDLE);
 	const status = $derived(snapshot.status);
-	/** Show the muted banner only while this project's session runs. */
+	/** True only while this project's session runs and is muted; shown in the status badge and controls. */
 	const muted = $derived(mine && live.active && snapshot.muted);
 	const otherProject = $derived(live.projectId ? projects.get(live.projectId) : undefined);
 
@@ -88,21 +88,6 @@
 			{/if}
 		</Badge>
 	</header>
-
-	{#if muted}
-		<Alert.Root
-			variant="warning"
-			role={null}
-			class="mb-3 border-2 px-4 py-3 text-base has-[>svg]:grid-cols-[calc(var(--spacing)*5.5)_1fr] [&>svg]:size-5.5 [&>svg]:translate-y-0"
-		>
-			<MicOffIcon aria-hidden="true" />
-			<Alert.Description class="text-base">
-				<span>
-					<strong>Microphone muted.</strong> The colleague can't hear you. Press Unmute to talk.
-				</span>
-			</Alert.Description>
-		</Alert.Root>
-	{/if}
 
 	{#if snapshot.error}
 		<Alert.Root variant="destructive" class="mb-3 border-destructive">
