@@ -7,6 +7,7 @@ import {
 	byStart,
 	toPlain,
 	withDefaults,
+	withUiDefaults,
 	defaultProject,
 	emptyMemory,
 	addToTotals,
@@ -20,11 +21,13 @@ import {
 	type Store,
 	type ToolCall,
 	type TranscriptFragment,
+	type UiPrefs,
 	type UsageTotals
 } from './types';
 
 export function createMemoryStore(): Store {
 	let settings: Partial<Settings> | undefined;
+	let uiPrefs: Partial<UiPrefs> | undefined;
 	const projects = new Map<string, Project>();
 	const conversations = new Map<string, Conversation>();
 	const fragments = new Map<string, TranscriptFragment>();
@@ -59,6 +62,12 @@ export function createMemoryStore(): Store {
 		},
 		async saveSettings(s) {
 			settings = toPlain(s);
+		},
+		async getUiPrefs() {
+			return withUiDefaults(uiPrefs && toPlain(uiPrefs));
+		},
+		async saveUiPrefs(prefs) {
+			uiPrefs = toPlain(prefs);
 		},
 		async listProjects() {
 			if (projects.size === 0) projects.set(defaultProject().id, defaultProject());
@@ -173,6 +182,7 @@ export function createMemoryStore(): Store {
 		},
 		async clearAll() {
 			settings = undefined;
+			uiPrefs = undefined;
 			totals = undefined;
 			for (const c of collections) c.clear();
 		}

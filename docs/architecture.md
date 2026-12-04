@@ -130,6 +130,22 @@ ChatGPT/Claude-like layout:
   open a new tab) starts nothing. The project name link only opens the screen.
   While that project's conversation runs, the icon takes the Stop button's
   color and reads "Live conversation" (#94).
+- **Hiding the sidebar** (#158): a "Hide sidebar" icon button sits at the top of
+  the sidebar; once hidden, a "Show sidebar" icon button stays at the top left of
+  the page, so the conversation area uses the whole window width. On wide screens
+  that button floats in the left margin and the page gets 32px of left padding
+  while the sidebar is hidden (it costs width, not height); on small screens it
+  has its own row above the page. Both are
+  buttons with `aria-expanded` and `aria-controls="sidebar"`, and focus moves to
+  the other one after a toggle. On wide screens the choice is a UI preference
+  (`Store.getUiPrefs` / `saveUiPrefs`, the `ui` key of the `kv` store, not a
+  setting and never per project), loaded with the layout and so kept across
+  reloads. The sidebar stays mounted while hidden (`display: none` and `inert`),
+  and the page content is rendered in the same place either way, so toggling never
+  restarts or remounts a live conversation, the work panel's scroll position or
+  the whiteboard. On narrow screens (720px and under) the sidebar is a drawer that
+  starts closed; the same two buttons open and close it, and that state isn't
+  remembered. The drawer's slide respects `prefers-reduced-motion`.
 - **Project header** (#76): every screen of a project (conversation, Memory,
   Project settings, a past conversation) starts with the project's name over
   a tab strip: Conversation, Memory, Settings. The tab on show is underlined
@@ -385,7 +401,9 @@ Implemented in `src/lib/store` (#5). Decisions made while building it:
 - Stores deep-copy plain data on write (`toPlain`), which also strips Svelte
   `$state` proxies that IndexedDB can't clone.
 - `getSettings()` merges stored values over `DEFAULT_SETTINGS`, so new
-  settings fields get defaults without a migration.
+  settings fields get defaults without a migration. `getUiPrefs()` does the
+  same for the browser's interface preferences (#158), stored under their own
+  `ui` key in `kv`, so no schema version was needed.
 - `getStore()` returns the IndexedDB store, or the in-memory one where
   IndexedDB doesn't exist (tests).
 - `updateConversation(id, patch)` merges fields in one transaction, so the
