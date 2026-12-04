@@ -9,6 +9,7 @@
 	import ProjectNav from '#lib/components/ProjectNav.svelte';
 	import ConversationView from '#lib/components/ConversationView.svelte';
 	import LiveInput from '#lib/components/LiveInput.svelte';
+	import MutedBanner from '#lib/components/MutedBanner.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -90,18 +91,7 @@
 	</header>
 
 	{#if muted}
-		<Alert.Root
-			variant="warning"
-			role={null}
-			class="mb-3 border-2 px-4 py-3 text-base has-[>svg]:grid-cols-[calc(var(--spacing)*5.5)_1fr] [&>svg]:size-5.5 [&>svg]:translate-y-0"
-		>
-			<MicOffIcon aria-hidden="true" />
-			<Alert.Description class="text-base">
-				<span>
-					<strong>Microphone muted.</strong> The colleague can't hear you. Press Unmute to talk.
-				</span>
-			</Alert.Description>
-		</Alert.Root>
+		<MutedBanner />
 	{/if}
 
 	{#if snapshot.error}

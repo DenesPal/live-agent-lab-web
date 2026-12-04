@@ -218,8 +218,9 @@ ChatGPT/Claude-like layout:
 - **Controls:** **Start** and **Stop** session buttons. Hands-free by default
   (GPT-Live does turn detection). No push-to-talk in the PoC.
 - **Mute** (#40): a Mute/Unmute toggle next to Stop while a session is
-  connecting or live, with a prominent "Microphone muted" banner. Muting
-  disables the mic track (`track.enabled = false`), so WebRTC keeps sending
+  connecting or live, with a prominent "Microphone muted" banner that floats
+  over the page (#169), so it never moves or resizes the transcript or a slide.
+  Muting disables the mic track (`track.enabled = false`), so WebRTC keeps sending
   silence and the session, transcript and model audio carry on; nothing is
   sent over the data channel. Every conversation starts unmuted.
 - **Typed text, images and files** (#117, #133): while a conversation is live,
