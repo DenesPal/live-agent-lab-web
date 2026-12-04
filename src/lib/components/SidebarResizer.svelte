@@ -23,24 +23,27 @@
 	const STEP = 16;
 	const BIG_STEP = 64;
 
-	let drag: { startX: number; startWidth: number } | undefined = $state();
+	let drag: { pointerId: number; startX: number; startWidth: number } | undefined = $state();
 
 	function down(e: PointerEvent) {
 		// Primary button or touch only; keeps the text under the pointer from being selected.
-		if (e.button !== 0) return;
+		if (e.button !== 0 || drag) return;
 		e.preventDefault();
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		drag = { startX: e.clientX, startWidth: width };
+		drag = { pointerId: e.pointerId, startX: e.clientX, startWidth: width };
 	}
 	function move(e: PointerEvent) {
-		if (drag) onresize(Math.min(max, drag.startWidth + e.clientX - drag.startX));
+		if (drag?.pointerId === e.pointerId)
+			onresize(Math.min(max, drag.startWidth + e.clientX - drag.startX));
 	}
-	function end() {
-		if (!drag) return;
+	function end(e: PointerEvent) {
+		if (!drag || drag.pointerId !== e.pointerId) return;
 		drag = undefined;
 		oncommit();
 	}
 	function key(e: KeyboardEvent) {
+		// Leave browser shortcuts such as Alt+Left (back) alone.
+		if (e.altKey || e.ctrlKey || e.metaKey) return;
 		const step = e.shiftKey ? BIG_STEP : STEP;
 		let next: number;
 		if (e.key === 'ArrowLeft') next = width - step;
@@ -49,11 +52,16 @@
 		else if (e.key === 'End') next = max;
 		else return;
 		e.preventDefault();
-		onresize(Math.min(max, next));
-		oncommit();
+		change(next);
 	}
 	function reset() {
-		onresize(Math.min(max, SIDEBAR_WIDTH_DEFAULT));
+		change(SIDEBAR_WIDTH_DEFAULT);
+	}
+	/** Nothing is saved when the width does not change, so a wider remembered choice survives a narrow window. */
+	function change(next: number) {
+		const target = Math.min(max, next);
+		if (target === width) return;
+		onresize(target);
 		oncommit();
 	}
 </script>
@@ -65,6 +73,7 @@
 <div
 	role="separator"
 	aria-orientation="vertical"
+	aria-controls="sidebar"
 	aria-label="Sidebar width"
 	aria-valuemin={SIDEBAR_WIDTH_MIN}
 	aria-valuemax={max}

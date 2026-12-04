@@ -247,15 +247,16 @@ describe('AppShell on a small screen', () => {
 describe('AppShell sidebar width (#170)', () => {
 	const handle = () => screen.queryByRole('separator', { name: 'Sidebar width' });
 	const widthOf = (container: HTMLElement) => aside(container)?.style.width;
-	/** jsdom has no pointer capture. */
-	function stubCapture() {
-		HTMLElement.prototype.setPointerCapture = () => {};
-	}
-	const pointer = (type: string, clientX: number) =>
-		new MouseEvent(type, { clientX, button: 0, bubbles: true, cancelable: true });
+	/** jsdom has no PointerEvent, so a MouseEvent carries the pointer's id. */
+	const pointer = (type: string, clientX: number, init: { button?: number; id?: number } = {}) =>
+		Object.assign(
+			new MouseEvent(type, { clientX, button: init.button ?? 0, bubbles: true, cancelable: true }),
+			{ pointerId: init.id ?? 1 }
+		);
 
 	beforeEach(() => {
-		stubCapture();
+		// jsdom has no pointer capture.
+		HTMLElement.prototype.setPointerCapture = () => {};
 		vi.stubGlobal('innerWidth', 1600);
 		window.dispatchEvent(new Event('resize'));
 	});
@@ -285,6 +286,46 @@ describe('AppShell sidebar width (#170)', () => {
 		// Moving after the drop does nothing.
 		await fireEvent(el, pointer('pointermove', 500));
 		expect(widthOf(container)).toBe('372px');
+	});
+
+	it('ends and saves a drag that is cancelled or loses the pointer, and ignores other pointers and buttons', async () => {
+		const { container } = render(AppShell, { children: pageContent().children });
+		const el = handle() as HTMLElement;
+
+		await fireEvent(el, pointer('pointerdown', 272, { button: 2 }));
+		await fireEvent(el, pointer('pointermove', 400));
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT}px`);
+
+		await fireEvent(el, pointer('pointerdown', 272));
+		await fireEvent(el, pointer('pointermove', 372, { id: 2 }));
+		expect(widthOf(container)).toBe(`${SIDEBAR_WIDTH_DEFAULT}px`);
+		await fireEvent(el, pointer('pointermove', 332));
+		expect(widthOf(container)).toBe('332px');
+		await fireEvent(el, pointer('pointercancel', 332));
+		await waitFor(async () => expect((await store.getUiPrefs()).sidebarWidth).toBe(332));
+		await fireEvent(el, pointer('pointermove', 500));
+		expect(widthOf(container)).toBe('332px');
+	});
+
+	it('does not overwrite a wider remembered width when a key changes nothing', async () => {
+		await ui.setSidebarWidth(500);
+		vi.stubGlobal('innerWidth', 800);
+		window.dispatchEvent(new Event('resize'));
+		render(AppShell, { children: pageContent().children });
+
+		await fireEvent.keyDown(handle() as HTMLElement, { key: 'ArrowRight' });
+		await fireEvent.keyDown(handle() as HTMLElement, { key: 'End' });
+		expect((await store.getUiPrefs()).sidebarWidth).toBe(500);
+		// Browser shortcuts are not swallowed.
+		const back = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true });
+		handle()?.dispatchEvent(back);
+		expect(back.defaultPrevented).toBe(false);
+	});
+
+	it('goes back to the default width after "delete all data"', async () => {
+		await ui.setSidebarWidth(500);
+		ui.forget();
+		expect(ui.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT);
 	});
 
 	it('holds the width to the minimum and the maximum', async () => {
